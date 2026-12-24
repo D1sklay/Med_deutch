@@ -1,6 +1,7 @@
 import { getSettings, setSetting, exportData, importData, resetAll, getState } from '../store.js';
 import { icon } from '../ui/icons.js';
-import { allVoicesForUI, speak, ttsAvailable } from '../audio.js';
+import { allVoicesForUI, speak, ttsAvailable, germanVoices } from '../audio.js';
+import { THEMES, resolveTheme, themeIcon } from '../ui/themes.js';
 import { esc } from '../ui/common.js';
 
 export function renderSettings(root, ctx) {
@@ -9,14 +10,29 @@ export function renderSettings(root, ctx) {
   const s = getSettings();
   const voices = allVoicesForUI();
   const st = getState();
+  const activeTheme = resolveTheme(s.theme);
+  const themeCards = THEMES.map((t) => `<button class="theme-card${t.id === activeTheme.id ? ' active' : ''}" data-pick-theme="${t.id}" type="button">
+    <span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+    <strong>${t.name}</strong><span>${t.note}</span>
+  </button>`).join('');
 
   root.innerHTML = `<div class="section" style="max-width:720px">
     <h1 class="page-head__title">${icon('settings', 'head-ico')}<span>Настройки</span></h1>
     <p class="lead">Всё хранится только в этом браузере. Регулярно делайте экспорт JSON — это ваша единственная копия прогресса.</p>
 
     <div class="card" style="margin-bottom:16px">
+      <h2 class="card__title">${icon('palette')} Тема оформления</h2>
+      <p class="small muted" style="margin-bottom:12px">Выберите атмосферу работы: все темы сохраняют цветовые печати артиклей и контрастность подсказок.</p>
+      <div class="theme-grid">${themeCards}</div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('volume')} Произношение и речь</h2>
-      ${ttsAvailable() ? '' : '<div class="tip">Немецкий голос не найден в системе. Установите голос de-DE в настройках ОС или браузера — тогда заработает озвучка.</div>'}
+      ${!ttsAvailable()
+        ? '<div class="tip">Этот браузер не поддерживает синтез речи. Откройте сайт в Chrome, Edge или Safari.</div>'
+        : !germanVoices().length
+          ? '<div class="tip">Немецкий голос пока не загружен. На телефоне он появляется после первого нажатия на экран или в настройках ОС (голос de-DE).</div>'
+          : ''}
       <div class="grid cols2" style="margin-top:12px">
         <div class="field"><label class="small muted">Голос (de-DE)</label>
           <select id="voiceSel" style="width:100%;margin-top:4px">
@@ -70,6 +86,12 @@ export function renderSettings(root, ctx) {
     </div>
   </div>`;
 
+  root.querySelectorAll('[data-pick-theme]').forEach((b) => b.addEventListener('click', () => {
+    setSetting('theme', b.dataset.pickTheme);
+    ctx.applyTheme();
+    ctx.rerender();
+    ctx.toast('Тема: ' + resolveTheme(b.dataset.pickTheme).name);
+  }));
   root.querySelector('#voiceSel').addEventListener('change', (e) => setSetting('voiceURI', e.target.value));
   root.querySelector('#rateRange').addEventListener('input', (e) => {
     setSetting('rate', Number(e.target.value));

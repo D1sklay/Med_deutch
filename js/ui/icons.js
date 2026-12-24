@@ -49,6 +49,7 @@ const PATHS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   play: '<path d="M7.5 4.8v14.4L19.5 12 7.5 4.8Z"/>',
   shield: '<path d="M12 3.2 4.8 6v5.6c0 4.4 3 7.9 7.2 9.2 4.2-1.3 7.2-4.8 7.2-9.2V6L12 3.2Z"/><path d="m9 12 2.2 2.2L15.4 10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 };
 
