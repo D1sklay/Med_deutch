@@ -1,5 +1,7 @@
 import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
+import { THEMES, resolveTheme, themeIcon } from './ui/themes.js';
+import { primeSpeech } from './audio.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
@@ -86,9 +88,9 @@ const ctx = {
   },
   rerender: () => render(),
   applyTheme: () => {
-    document.documentElement.dataset.theme = getSettings().theme === 'light' ? 'light' : 'dark';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
-      getSettings().theme === 'light' ? '#f4f2ec' : '#0b1220');
+    const t = resolveTheme(getSettings().theme);
+    document.documentElement.dataset.theme = t.id;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.meta);
   },
   startSession: (mode, entries) => {
     const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, entries, Math.min(15, entries.length), {});
@@ -125,17 +127,43 @@ backdrop.addEventListener('click', closeMenu);
 document.getElementById('menuBtn').innerHTML = icon('menu');
 document.getElementById('menuBtn').addEventListener('click', () =>
   sidebar.classList.contains('open') ? closeMenu() : openMenu());
-document.getElementById('themeBtn').addEventListener('click', () => {
-  setSetting('theme', getSettings().theme === 'light' ? 'dark' : 'light');
-  ctx.applyTheme();
-  updateShellIcons();
-});
-const speechBtn = document.getElementById('speechStatus');
 const themeBtn = document.getElementById('themeBtn');
+const themePopover = document.getElementById('themePopover');
+const swatchesHTML = (t) => `<span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
+const closeThemeMenu = () => { themePopover.hidden = true; };
+const renderThemeMenu = () => {
+  const active = resolveTheme(getSettings().theme);
+  themePopover.innerHTML = `<div class="eyebrow theme-popover-title">Тема оформления</div>` +
+    THEMES.map((t) => `<button class="theme-option${t.id === active.id ? ' active' : ''}" data-theme-id="${t.id}" role="menuitemradio" aria-checked="${t.id === active.id}">
+      ${swatchesHTML(t)}
+      <span class="theme-option-text"><strong>${t.name}</strong><span>${t.note}</span></span>
+      ${icon('check')}
+    </button>`).join('');
+  themePopover.querySelectorAll('[data-theme-id]').forEach((b) => b.addEventListener('click', () => {
+    setSetting('theme', b.dataset.themeId);
+    ctx.applyTheme();
+    updateShellIcons();
+    renderThemeMenu();
+    if (currentMode() === 'settings') ctx.rerender();
+    closeThemeMenu();
+    ctx.toast('Тема: ' + resolveTheme(b.dataset.themeId).name);
+  }));
+};
+themeBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!themePopover.hidden) { closeThemeMenu(); return; }
+  renderThemeMenu();
+  themePopover.hidden = false;
+});
+document.addEventListener('click', (e) => {
+  if (!themePopover.hidden && !themePopover.contains(e.target) && e.target !== themeBtn) closeThemeMenu();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeThemeMenu(); });
+const speechBtn = document.getElementById('speechStatus');
 const updateShellIcons = () => {
-  const light = document.documentElement.dataset.theme === 'light';
-  themeBtn.innerHTML = icon(light ? 'moon' : 'sun');
-  themeBtn.title = light ? 'Тёмная тема «Ночная смена»' : 'Светлая тема «Бумага»';
+  const t = resolveTheme(getSettings().theme);
+  themeBtn.innerHTML = icon(themeIcon(t.id));
+  themeBtn.title = 'Тема: ' + t.name + ' · выбрать другую';
 };
 const updateSpeechStatus = () => {
   speechBtn.innerHTML = icon(ttsAvailable() ? 'volume' : 'mute');
@@ -202,6 +230,13 @@ function render() {
 
 window.addEventListener('hashchange', render);
 window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
+// iOS Safari / Android Chrome: первый жест разблокирует синтез речи, возврат на
+// вкладку обновляет список голосов (на телефоне они часто грузятся с задержкой).
+document.addEventListener('pointerdown', primeSpeech, { capture: true, once: true, passive: true });
+document.addEventListener('touchstart', primeSpeech, { capture: true, once: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { primeSpeech(); updateSpeechStatus(); }
+});
 buildNav();
 render();
 

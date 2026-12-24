@@ -1,4 +1,4 @@
-import { currentEntries, esc, filtersHTML, bindFilters, redrawPreservingFilter, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
 import { recognize, compareSpoken, speechRecognitionAvailable, beep } from '../audio.js';
@@ -8,29 +8,24 @@ export function renderShadow(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup = null;
 
-  const draw = () => {
+  const renderResults = () => {
     const entries = currentEntries(ctx);
-    root.innerHTML = `<div class="section">
-      <h1 class="page-head__title">${icon('mic', 'head-ico')}<span>Shadowing · повторение за диктором</span></h1>
-      <p class="lead">Слушайте фразу и повторяйте её вслух одновременно или сразу после. Микрофон сравнит слова, но можно заниматься и без него — просто оцените себя честно.</p>
-      ${filtersHTML(ctx)}
-      <div class="card">
-        <div class="row">
-          <label class="small muted">Материал
-            <select id="srcSel" class="btn sm" style="margin-left:6px">
-              <option value="phrase">Фразы и слова</option>
-              <option value="example">Примеры в контексте</option>
-              <option value="mix">Смешанно</option>
-            </select>
-          </label>
-          <button class="btn primary" id="startBtn" ${entries.length ? '' : 'disabled'}>Начать (12 фраз)</button>
-          ${speechRecognitionAvailable() ? `<span class="pill ok">${icon('mic')} микрофон доступен</span>` : '<span class="pill warn">микрофон не поддерживается — самопроверка</span>'}
-        </div>
+    const box = root.querySelector('#resultsMount');
+    box.innerHTML = `<div class="card">
+      <div class="row">
+        <label class="small muted">Материал
+          <select id="srcSel" class="btn sm" style="margin-left:6px">
+            <option value="phrase">Фразы и слова</option>
+            <option value="example">Примеры в контексте</option>
+            <option value="mix">Смешанно</option>
+          </select>
+        </label>
+        <button class="btn primary" id="startBtn" ${entries.length ? '' : 'disabled'}>${icon('play')} Начать (12 фраз)</button>
+        ${speechRecognitionAvailable() ? `<span class="pill ok">${icon('mic')} микрофон доступен</span>` : '<span class="pill warn">микрофон не поддерживается — самопроверка</span>'}
       </div>
     </div>`;
-    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
-    root.querySelector('#startBtn').addEventListener('click', () => {
-      const src = root.querySelector('#srcSel').value;
+    box.querySelector('#startBtn').addEventListener('click', () => {
+      const src = box.querySelector('#srcSel').value;
       const items = shuffle(entries).slice(0, 12).map((e) => {
         const text = src === 'example' && e.ex ? e.ex.de
           : src === 'mix' && e.ex && Math.random() < 0.5 ? e.ex.de : e.de;
@@ -40,7 +35,16 @@ export function renderShadow(root, ctx) {
       start(root, ctx, items);
     });
   };
-  draw();
+
+  root.innerHTML = `<div class="section">
+    <h1 class="page-head__title">${icon('mic', 'head-ico')}<span>Shadowing · повторение за диктором</span></h1>
+    <p class="lead">Слушайте фразу и повторяйте её вслух одновременно или сразу после. Микрофон сравнит слова, но можно заниматься и без него — просто оцените себя честно.</p>
+    <div id="filterMount"></div>
+    <div id="resultsMount"></div>
+  </div>`;
+  root.querySelector('#filterMount').innerHTML = filtersHTML(ctx);
+  bindFilters(root, ctx, renderResults);
+  renderResults();
 }
 
 function start(root, ctx, items) {

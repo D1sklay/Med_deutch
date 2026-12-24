@@ -1,7 +1,7 @@
 import { buildQuestions, makeNumberDrill } from '../exercises.js';
 import { getState, clearMistake, getSettings } from '../store.js';
 import { allEntries } from '../data/index.js';
-import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, emptyState } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
 import { icon } from '../ui/icons.js';
@@ -59,7 +59,11 @@ export function renderDrillLauncher(root, ctx, mode) {
   ctx.cleanup = null;
   const cfg = DRILL_CONFIG[mode];
   const st = getState();
-  const draw = () => {
+  const showFilters = !['numbers', 'mistakes'].includes(mode);
+
+  // Панель фильтров монтируется один раз; при смене select перерисовывается
+  // только блок запуска (#resultsMount), без потери фокуса и мерцания списков.
+  const renderResults = () => {
     const entries = currentEntries(ctx);
     const nounEntries = entries.filter((e) => e.type === 'noun' && e.plural && e.plural !== '-');
     const used = mode === 'article' || mode === 'plural' ? nounEntries : entries;
@@ -95,43 +99,36 @@ export function renderDrillLauncher(root, ctx, mode) {
         </select></label>`;
     }
 
-    const showFilters = !['numbers', 'mistakes'].includes(mode);
     const count = mode === 'sprint' ? 40 : 12;
+    const box = root.querySelector('#resultsMount');
+    box.innerHTML = mode === 'mistakes'
+      ? `<div class="card">
+          <div class="row between"><h2>Очередь ошибок: ${mistakes.length}</h2>
+            ${mistakes.length ? '<button class="btn danger sm" id="clearMistakes">Очистить всё</button>' : ''}
+          </div>
+          ${mistakes.length ? `<div class="list" style="margin-top:12px">${mistakes.slice(0, 40).map(({ entry, m }) => `
+            <div class="list-row">
+              <div style="flex:1"><div class="word-de">${deHTML(entry)}</div>
+                <div class="small muted">${esc(entry.ru)} · ошибок: ${m.count}${m.modes?.length ? ` · режимы: ${esc(m.modes.join(', '))}` : ''}</div></div>
+              ${speakBtn(entry.de, ctx)}
+              <button class="btn sm ghost" data-clear-id="${esc(entry.id)}" title="Убрать из очереди">✓</button>
+            </div>`).join('')}</div>` : '<p class="muted">Пока ошибок нет. Ошибки из квиза, ввода, диктанта и карточек появятся здесь автоматически.</p>'}
+          ${mistakes.length ? `<button class="btn primary" id="startBtn" style="margin-top:16px">Разобрать ошибки (${Math.min(mistakes.length, 20)})</button>` : ''}
+        </div>`
+      : `<div class="card">
+          <div class="row" style="margin-bottom:12px">${extra}
+            <span class="pill">${used.length} слов в выборке</span>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="startBtn" ${used.length || mode === 'numbers' ? '' : 'disabled'}>${icon('play')} Начать</button>
+            <span class="small muted">${mode === 'sprint' ? '60 секунд · ' + esc(st.stats.sprintBest ? `рекорд: ${st.stats.sprintBest}` : 'рекорд ещё не установлен') : `${count} упражнений за раунд`}</span>
+          </div>
+        </div>`;
+    bindSpeak(box, ctx);
 
-    root.innerHTML = `<div class="section">
-      <h1 class="page-head__title">${icon(cfg.icon, 'head-ico')}<span>${esc(cfg.title)}</span></h1>
-      <p class="lead">${esc(cfg.subtitle)}</p>
-      ${showFilters ? filtersHTML(ctx, { showLevel: mode !== 'numbers' }) : ''}
-      ${mode === 'mistakes'
-        ? `<div class="card">
-            <div class="row between"><h2>Очередь ошибок: ${mistakes.length}</h2>
-              ${mistakes.length ? '<button class="btn danger sm" id="clearMistakes">Очистить всё</button>' : ''}
-            </div>
-            ${mistakes.length ? `<div class="list" style="margin-top:12px">${mistakes.slice(0, 40).map(({ entry, m }) => `
-              <div class="list-row">
-                <div style="flex:1"><div class="word-de">${deHTML(entry)}</div>
-                  <div class="small muted">${esc(entry.ru)} · ошибок: ${m.count}${m.modes?.length ? ` · режимы: ${esc(m.modes.join(', '))}` : ''}</div></div>
-                ${speakBtn(entry.de, ctx)}
-                <button class="btn sm ghost" data-clear-id="${esc(entry.id)}" title="Убрать из очереди">✓</button>
-              </div>`).join('')}</div>` : '<p class="muted">Пока ошибок нет. Ошибки из квиза, ввода, диктанта и карточек появятся здесь автоматически.</p>'}
-            ${mistakes.length ? `<button class="btn primary" id="startBtn" style="margin-top:16px">Разобрать ошибки (${Math.min(mistakes.length, 20)})</button>` : ''}
-          </div>`
-        : `<div class="card">
-            <div class="row" style="margin-bottom:12px">${extra}
-              <span class="pill">${used.length} слов в выборке</span>
-            </div>
-            <div class="row">
-              <button class="btn primary" id="startBtn" ${used.length || mode === 'numbers' ? '' : 'disabled'}>Начать</button>
-              <span class="small muted">${mode === 'sprint' ? '60 секунд · ' + esc(st.stats.sprintBest ? `рекорд: ${st.stats.sprintBest}` : 'рекорд ещё не установлен') : `${count} упражнений за раунд`}</span>
-            </div>
-          </div>`}
-    </div>`;
-    bindSpeak(root, ctx);
-    if (showFilters) bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
-
-    root.querySelector('#startBtn')?.addEventListener('click', () => {
+    box.querySelector('#startBtn')?.addEventListener('click', () => {
       if (mode === 'numbers') {
-        const kind = root.querySelector('#numKind')?.value || 'mix';
+        const kind = box.querySelector('#numKind')?.value || 'mix';
         const kinds = kind === 'mix' ? ['number', 'time', 'date', 'dosage'] : [kind];
         const qs = Array.from({ length: 16 }, (_, i) => makeNumberDrill(kinds[i % kinds.length]));
         runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle, icon: cfg.icon });
@@ -145,12 +142,12 @@ export function renderDrillLauncher(root, ctx, mode) {
       }
       let qs = [];
       if (mode === 'quiz') {
-        const f = root.querySelector('#quizFormat').value;
+        const f = box.querySelector('#quizFormat').value;
         const formats = f === 'mix' ? undefined : [f];
         qs = buildQuestions('quiz', used, Math.min(count, used.length), { formats });
         if (f === 'listen') qs.forEach((q) => { q.speak = q.entry?.de; });
       } else if (mode === 'typing') {
-        const dir = root.querySelector('#typeDir').value;
+        const dir = box.querySelector('#typeDir').value;
         qs = buildQuestions('typing', used, Math.min(count, used.length), { showHints: getSettings().showHints, direction: dir });
       } else {
         qs = buildQuestions(mode, used, Math.min(count, used.length), {});
@@ -161,23 +158,34 @@ export function renderDrillLauncher(root, ctx, mode) {
         mode,
         title: cfg.title,
         subtitle: cfg.subtitle,
-        scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
         icon: cfg.icon,
+        scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
         timed: mode === 'sprint',
         seconds: 60,
       });
     });
 
-    root.querySelector('#clearMistakes')?.addEventListener('click', () => {
+    box.querySelector('#clearMistakes')?.addEventListener('click', () => {
       Object.keys(st.mistakes).forEach((id) => clearMistake(id));
       ctx.toast('Очередь ошибок очищена');
-      draw();
+      renderResults();
     });
-    root.querySelectorAll('[data-clear-id]').forEach((b) => b.addEventListener('click', () => {
+    box.querySelectorAll('[data-clear-id]').forEach((b) => b.addEventListener('click', () => {
       clearMistake(b.dataset.clearId);
-      draw();
+      renderResults();
     }));
   };
-  draw();
+
+  root.innerHTML = `<div class="section">
+    <h1 class="page-head__title">${icon(cfg.icon, 'head-ico')}<span>${esc(cfg.title)}</span></h1>
+    <p class="lead">${esc(cfg.subtitle)}</p>
+    <div id="filterMount"></div>
+    <div id="resultsMount"></div>
+  </div>`;
+  if (showFilters) {
+    root.querySelector('#filterMount').innerHTML = filtersHTML(ctx);
+    bindFilters(root, ctx, renderResults);
+  }
+  renderResults();
 }
 
