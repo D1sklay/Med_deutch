@@ -21,7 +21,7 @@ export function deHTML(entry, large = false) {
 }
 
 export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '' } = {}) {
-  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${title}" aria-label="${title}">${label || icon('volume')}</button>`;
+  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${esc(title)}" aria-label="${esc(title)}">${label || icon('volume')}</button>`;
 }
 
 export function bindSpeak(root, ctx) {
@@ -200,6 +200,7 @@ export function emptyState(title, hint = '') {
 export function formatDate(ts) {
   if (!ts) return '—';
   const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 

@@ -189,6 +189,7 @@ export function renderDrillLauncher(root, ctx, mode) {
     });
 
     box.querySelector('#clearMistakes')?.addEventListener('click', () => {
+      if (!confirm('Очистить всю очередь ошибок? Это действие нельзя отменить.')) return;
       Object.keys(st.mistakes).forEach((id) => clearMistake(id));
       ctx.toast('Очередь ошибок очищена');
       renderResults();

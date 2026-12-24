@@ -1,5 +1,5 @@
 import { allEntries, TOPICS, TRACKS } from '../data/index.js';
-import { getState } from '../store.js';
+import { getState, getStreak } from '../store.js';
 import { summarize, isAnchored } from '../srs.js';
 import { LESSONS } from '../data/lessons.js';
 import { DIALOGUES } from '../data/dialogues.js';
@@ -68,8 +68,8 @@ export function renderDashboard(root, ctx) {
     <div class="grid cols4" style="margin-bottom:18px">
       <div class="card metric accent"><div class="row between"><div class="stat-num">${s.due}</div><span class="metric-ico">${icon('clock')}</span></div><div class="stat-label">повторить</div></div>
       <div class="card metric ok"><div class="row between"><div class="stat-num">${s.anchored}</div><span class="metric-ico">${icon('checkCircle')}</span></div><div class="stat-label">закреплено</div></div>
-      <div class="card metric"><div class="row between"><div class="stat-num">${st.stats.streak}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
-      <div class="card metric"><div class="row between"><div class="stat-num">${acc}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${esc(getStreak(st.stats))}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${esc(acc)}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
     </div>
 
     <div class="tip-note" style="margin-bottom:26px">

@@ -1,6 +1,6 @@
 import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
-import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
+import { getState, getCardState, addCustomCard, deleteCustomCard, schedule, getLastSaveError } from '../store.js';
 import { isAnchored } from '../srs.js';
 import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
@@ -33,12 +33,13 @@ export function renderDictionary(root, ctx) {
     box.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; renderResults(); });
     box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
       schedule(b.dataset.add, 'good');
-      ctx.toast('Карточка отправлена в повторение');
+      ctx.toast(getLastSaveError() ? 'Добавлено в сессию, но браузер не сохранил данные' : 'Карточка отправлена в повторение');
       renderResults();
     }));
     box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('Удалить эту карточку?')) return;
       deleteCustomCard(b.dataset.del);
-      ctx.toast('Карточка удалена');
+      ctx.toast(getLastSaveError() ? 'Удалено, но браузер не сохранил изменение' : 'Карточка удалена');
       renderResults();
     }));
   }
@@ -96,7 +97,7 @@ export function renderDictionary(root, ctx) {
         tip: val('tip'),
       });
       showForm = false;
-      ctx.toast('Карточка добавлена');
+      ctx.toast(getLastSaveError() ? 'Карточка добавлена, но не сохранилась в браузере' : 'Карточка добавлена');
       drawShell();
       renderResults();
     });

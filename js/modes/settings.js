@@ -1,7 +1,7 @@
-import { getSettings, setSetting, exportData, importData, resetAll, getState } from '../store.js';
+import { getSettings, setSetting, exportData, importData, resetAll, getState, getStreak, getLastSaveError, hasProgress } from '../store.js';
 import { icon } from '../ui/icons.js';
-import { allVoicesForUI, speak, ttsAvailable, germanVoices } from '../audio.js';
-import { THEMES, resolveTheme, themeIcon } from '../ui/themes.js';
+import { allVoicesForUI, ttsAvailable, germanVoices } from '../audio.js';
+import { THEMES, resolveTheme } from '../ui/themes.js';
 import { esc } from '../ui/common.js';
 
 export function renderSettings(root, ctx) {
@@ -10,6 +10,8 @@ export function renderSettings(root, ctx) {
   const s = getSettings();
   const voices = allVoicesForUI();
   const st = getState();
+  const streak = getStreak(st.stats);
+  const saveErr = getLastSaveError();
   const activeTheme = resolveTheme(s.theme);
   const themeCards = THEMES.map((t) => `<button class="theme-card${t.id === activeTheme.id ? ' active' : ''}" data-pick-theme="${t.id}" type="button">
     <span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
@@ -19,6 +21,7 @@ export function renderSettings(root, ctx) {
   root.innerHTML = `<div class="section" style="max-width:720px">
     <h1 class="page-head__title">${icon('settings', 'head-ico')}<span>Настройки</span></h1>
     <p class="lead">Всё хранится только в этом браузере. Регулярно делайте экспорт JSON — это ваша единственная копия прогресса.</p>
+    ${saveErr ? `<div class="tip" style="margin-bottom:16px">Не удалось сохранить данные в браузере (${esc(saveErr)}). Возможно, хранилище заполнено или отключено — сделайте экспорт JSON.</div>` : ''}
 
     <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('palette')} Тема оформления</h2>
@@ -40,8 +43,8 @@ export function renderSettings(root, ctx) {
             ${voices.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === s.voiceURI ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label class="small muted">Скорость речи: <span id="rateVal">${Number(s.rate).toFixed(2).replace('.', ',')}×</span></label>
-          <input id="rateRange" type="range" min="0.55" max="1.25" step="0.05" value="${s.rate}" style="width:100%;margin-top:12px">
+        <div class="field"><label class="small muted">Скорость речи: <span id="rateVal">${esc(Number(s.rate).toFixed(2).replace('.', ','))}×</span></label>
+          <input id="rateRange" type="range" min="0.55" max="1.25" step="0.05" value="${esc(s.rate)}" style="width:100%;margin-top:12px">
         </div>
       </div>
       <div class="row" style="margin-top:14px">
@@ -54,7 +57,7 @@ export function renderSettings(root, ctx) {
       <h2 class="card__title">${icon('target')} Сессии</h2>
       <div class="grid cols2">
         <div class="field"><label class="small muted">Новых карточек за сессию повторения</label>
-          <input id="newPerSession" type="number" min="1" max="60" value="${s.newPerSession}" style="width:100%;margin-top:4px">
+          <input id="newPerSession" type="number" min="1" max="60" value="${esc(s.newPerSession)}" style="width:100%;margin-top:4px">
           <div class="tiny muted">Мягкий ориентир, не жёсткий лимит</div>
         </div>
         <div class="field"><label class="small muted">Подсказки при вводе</label>
@@ -65,7 +68,7 @@ export function renderSettings(root, ctx) {
 
     <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('download')} Данные и перенос</h2>
-      <p class="small muted">Прогресс: ${st.stats.totalAnswers} ответов, ${Object.keys(st.srs).length} карточек в расписании, ${st.custom.length} своих слов, серия ${st.stats.streak} дн.</p>
+      <p class="small muted">Прогресс: ${esc(st.stats.totalAnswers)} ответов, ${esc(Object.keys(st.srs).length)} карточек в расписании, ${esc(st.custom.length)} своих слов, серия ${esc(streak)} дн.</p>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" id="exportBtn">⬇ Экспорт прогресса (JSON)</button>
         <button class="btn" id="importBtn">⬆ Импорт JSON</button>
@@ -116,12 +119,18 @@ export function renderSettings(root, ctx) {
   root.querySelector('#importFile').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (hasProgress(st) && !confirm('Импорт заменит текущий прогресс, ошибки и свои карточки. Продолжить?')) {
+      e.target.value = '';
+      return;
+    }
     try {
       importData(await file.text());
-      ctx.toast('Прогресс восстановлен');
+      ctx.toast(getLastSaveError() ? 'Прогресс загружен, но не сохранился в браузере' : 'Прогресс восстановлен');
       ctx.go('home');
     } catch (err) {
       ctx.toast('Ошибка импорта: ' + err.message);
+    } finally {
+      e.target.value = '';
     }
   });
   root.querySelector('#checkUpdate').addEventListener('click', async () => {
