@@ -127,4 +127,28 @@ await check('store.schedule с тем же rng даёт подпись как п
   const preview = reviewCard(newCardState(0), 'easy', 0, () => 0.5);
   assert.equal(store.getCardState('srsCard').interval, preview.state.interval);
 });
+console.log('\n4. Exercises: полнота раундов');
+const { makeChoice } = await import('../js/exercises.js');
+await check('quiz из существительных всегда даёт ровно count вопросов', () => {
+  const nouns = VOCAB.filter((e) => e.type === 'noun');
+  for (let i = 0; i < 5; i++) assert.equal(buildQuestions('quiz', nouns, 12, {}).length, 12);
+});
+await check('build: все вопросы раунда действительно kind=build', () => {
+  const qs = buildQuestions('build', VOCAB, 6, {});
+  assert.equal(qs.length, 6);
+  assert.ok(qs.every((q) => q.kind === 'build'), qs.map((q) => q.kind).join(','));
+});
+await check('candidates берутся из entries, а не из pool дистракторов', () => {
+  const subset = VOCAB.filter((e) => ['der Arzt', 'der Müll'].includes(e.de));
+  assert.equal(subset.length, 2);
+  const qs = buildQuestions('quiz', subset, 2, { pool: VOCAB });
+  assert.ok(qs.length >= 1);
+  assert.ok(qs.every((q) => subset.some((e) => e.id === q.entryId)));
+});
+await check('существительное без мн. числа: нет «die -» в разборе', () => {
+  const e = VOCAB.find((x) => x.de === 'der Müll');
+  assert.equal(e.plural, '-');
+  assert.ok(!makeChoice(e, 'ru_de', VOCAB).explain.includes('die -'));
+  assert.ok(!makeChoice(e, 'article', VOCAB).explain.includes('die -'));
+});
 console.log(`\nПройдено юнит-проверок: ${passed}`);

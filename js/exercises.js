@@ -3,6 +3,7 @@ import { norm, shuffle } from './answer.js';
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
 const cleanPromptWord = (s) => s.replace(/[.?!,;:„“"]+$/, '');
+const hasPlural = (e) => !!e.plural && e.plural !== '-';
 
 function distractors(entry, pool, getAnswer, n = 3) {
   const target = norm(getAnswer(entry));
@@ -52,12 +53,12 @@ export function makeChoice(entry, format, pool) {
       break;
     case 'ru_de':
       prompt = `Как по-немецки: ${entry.ru}`;
-      explain = `${entry.ru} → ${entry.de}${entry.plural ? ` (мн. die ${entry.plural})` : ''}`;
+      explain = `${entry.ru} → ${entry.de}${hasPlural(entry) ? ` (мн. die ${entry.plural})` : ''}`;
       break;
     case 'article':
       prompt = `Артикль: ${entry.stem || entry.de}`;
       sub = entry.ru;
-      explain = `${entry.article} ${entry.stem} (${entry.ru})${entry.plural ? `, мн. die ${entry.plural}` : ''}`;
+      explain = `${entry.article} ${entry.stem} (${entry.ru})${hasPlural(entry) ? `, мн. die ${entry.plural}` : ''}`;
       break;
     case 'plural':
       prompt = `Множественное число: ${entry.article} ${entry.stem}`;
@@ -112,8 +113,14 @@ export function makeDictation(entry) {
   };
 }
 
+function buildText(entry) {
+  return (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+}
+
+const isBuildable = (entry) => buildText(entry).split(/\s+/).filter(Boolean).length >= 3;
+
 export function makeBuild(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+  const text = buildText(entry);
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length < 3) return makeTyping(entry);
   return {
@@ -233,24 +240,34 @@ export function makeNumberQuestion() {
   return { ...makeNumberDrill(k), drillKind: k };
 }
 
-/** Собирает список вопросов для тренировочной сессии */
+/**
+ * Собирает список вопросов для тренировочной сессии.
+ * Кандидаты берутся из entries, pool используется только как источник
+ * дистракторов. Идём по всему перемешанному списку и добираем до count,
+ * пропуская карточки, для которых вопрос данного формата не строится, —
+ * раньше slice(0, count) до фильтрации терял вопросы на раунд.
+ */
 export function buildQuestions(mode, entries, count = 12, opts = {}) {
   const pool = (opts.pool || entries).filter(Boolean);
-  if (!pool.length) return [];
-  const chosen = shuffle(pool).slice(0, count);
+  const source = (entries || []).filter(Boolean);
+  if (!pool.length || !source.length) return [];
+  const candidates = mode === 'build' ? source.filter(isBuildable) : source;
   const qs = [];
-  for (const e of chosen) {
+  for (const e of shuffle(candidates)) {
+    if (qs.length >= count) break;
     let q = null;
     if (mode === 'quiz') {
       const formats = opts.formats?.length
         ? opts.formats
-        : (e.type === 'noun' ? ['ru_de', 'de_ru', 'article', 'plural'] : ['ru_de', 'de_ru']);
+        : (e.type === 'noun'
+            ? (hasPlural(e) ? ['ru_de', 'de_ru', 'article', 'plural'] : ['ru_de', 'de_ru', 'article'])
+            : ['ru_de', 'de_ru']);
       q = makeChoice(e, pick(formats), pool);
     } else if (mode === 'typing') q = makeTyping(e, { withHint: opts.showHints, direction: opts.direction });
     else if (mode === 'dictation') q = makeDictation(e);
     else if (mode === 'build') q = makeBuild(e);
     else if (mode === 'article') q = e.type === 'noun' ? makeChoice(e, 'article', pool) : null;
-    else if (mode === 'plural') q = e.type === 'noun' && e.plural && e.plural !== '-' ? makeChoice(e, 'plural', pool) : null;
+    else if (mode === 'plural') q = e.type === 'noun' && hasPlural(e) ? makeChoice(e, 'plural', pool) : null;
     else if (mode === 'sprint') q = makeChoice(e, pick(['ru_de', 'de_ru']), pool);
     if (q) qs.push(q);
   }

@@ -39,7 +39,7 @@ export const DRILL_CONFIG = {
   },
   numbers: {
     title: 'Числа, время, даты и дозы',
-    subtitle: 'Бесконечный генератор: 1–1000, «halb acht», даты и назначения вида «1-0-1».',
+    subtitle: 'Бесконечный генератор: 1–100, «halb acht», даты и назначения вида «1-0-1».',
     icon: 'hash',
   },
   sprint: {
