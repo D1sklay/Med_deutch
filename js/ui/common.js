@@ -88,7 +88,6 @@ export function bindFilters(root, ctx, onChange) {
           ts.innerHTML = `<option value="all">Все темы</option>` + Object.entries(TOPICS)
             .filter(([, t]) => ctx.filter.track === 'all' || t.track === ctx.filter.track)
             .map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
-          ts.value = 'all';
         }
       }
       onChange?.();

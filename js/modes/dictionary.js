@@ -1,8 +1,8 @@
-import { allEntries, TOPICS, TRACKS, LEVELS } from '../data/index.js';
+import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
 import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
 import { isAnchored } from '../srs.js';
-import { esc, filtersHTML, bindFilters, redrawPreservingFilter, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
 export function renderDictionary(root, ctx) {
   root.onkeydown = null;
@@ -17,9 +17,33 @@ export function renderDictionary(root, ctx) {
     return `<span class="pill">через ${Math.max(1, Math.round((s.due - Date.now()) / 86400000))} дн.</span>`;
   }
 
-  function draw() {
+  // Обновляет только сетку карточек и счётчик — фильтры и форма не перерисовываются.
+  function renderResults() {
     const all = currentEntries(ctx);
     const shown = all.slice(0, limit);
+    const box = root.querySelector('#resultsMount');
+    box.innerHTML = `
+      <div class="row" style="margin-bottom:12px"><span class="pill" id="shownCounter">Показано ${shown.length} из ${all.length}</span></div>
+      <div class="grid cols2">${shown.map((e) => `<div>
+        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
+      </div>`).join('')}</div>
+      ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}`;
+    bindSpeak(box, ctx);
+    root.querySelector('#headerCounter').textContent = `${allEntries(getState().custom).length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.`;
+    box.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; renderResults(); });
+    box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
+      schedule(b.dataset.add, 'good');
+      ctx.toast('Карточка отправлена в повторение');
+      renderResults();
+    }));
+    box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      deleteCustomCard(b.dataset.del);
+      ctx.toast('Карточка удалена');
+      renderResults();
+    }));
+  }
+
+  function drawShell() {
     const form = showForm ? `<div class="card" style="margin-bottom:20px">
       <h2>Добавить свою карточку</h2>
       <p class="small muted">Свои слова учатся наравне со встроенными и сохраняются в вашем прогрессе.</p>
@@ -41,38 +65,22 @@ export function renderDictionary(root, ctx) {
 
     root.innerHTML = `<div class="section">
       <div class="row between">
-        <div><h1 class="page-head__title">${icon('book', 'head-ico')}<span>Словарь</span></h1><p class="lead">${all.length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.</p></div>
+        <div><h1 class="page-head__title">${icon('book', 'head-ico')}<span>Словарь</span></h1><p class="lead" id="headerCounter"></p></div>
         <button class="btn primary" id="toggleForm">${showForm ? 'Закрыть форму' : '+ Своя карточка'}</button>
       </div>
-      ${form}
-      ${filtersHTML(ctx)}
-      <div class="row" style="margin-bottom:12px"><span class="pill">Показано ${shown.length} из ${all.length}</span></div>
-      <div class="grid cols2">${shown.map((e) => `<div>
-        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">+</button>` })}
-      </div>`).join('')}</div>
-      ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}
+      <div id="formMount">${form}</div>
+      <div id="filterMount"></div>
+      <div id="resultsMount"></div>
     </div>`;
-    bindSpeak(root, ctx);
-    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
+    root.querySelector('#filterMount').innerHTML = filtersHTML(ctx);
+    bindFilters(root, ctx, renderResults);
 
-    root.querySelector('#toggleForm').addEventListener('click', () => { showForm = !showForm; draw(); });
-    root.querySelector('#cancelForm')?.addEventListener('click', () => { showForm = false; draw(); });
-    root.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; draw(); });
-
-    root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-      schedule(b.dataset.add, 'good');
-      ctx.toast('Карточка отправлена в повторение');
-      draw();
-    }));
-    root.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
-      deleteCustomCard(b.dataset.del);
-      ctx.toast('Карточка удалена');
-      draw();
-    }));
+    root.querySelector('#toggleForm').addEventListener('click', () => { showForm = !showForm; drawShell(); renderResults(); });
+    root.querySelector('#cancelForm')?.addEventListener('click', () => { showForm = false; drawShell(); renderResults(); });
     root.querySelector('#addForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      const form = e.target;
-      const val = (name) => form.querySelector(`[name="${name}"]`)?.value || '';
+      const f = e.target;
+      const val = (name) => f.querySelector(`[name="${name}"]`)?.value || '';
       const article = val('article');
       const rawDe = val('de').trim();
       const de = rawDe.replace(new RegExp(`^${article}\\s+`, 'i'), '');
@@ -89,8 +97,11 @@ export function renderDictionary(root, ctx) {
       });
       showForm = false;
       ctx.toast('Карточка добавлена');
-      draw();
+      drawShell();
+      renderResults();
     });
+    renderResults();
   }
-  draw();
+
+  drawShell();
 }

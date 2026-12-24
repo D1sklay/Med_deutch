@@ -1,8 +1,8 @@
 import { reviewCard, summarize, isDue, pluralDays } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
-import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
-import { shuffle } from '../answer.js';
+import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
+import { shuffle } from '../answer.js';
 
 const RATINGS = [
   ['again', 'Снова', 'rate-again'],
@@ -14,39 +14,51 @@ const RATINGS = [
 export function renderCards(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup = null;
-  const draw = () => {
+
+  const renderStats = () => {
+    const s = summarize(getState().srs, currentEntries(ctx));
+    root.querySelector('#statsMount').innerHTML = `
+      <div class="card metric accent"><div class="row between"><div class="stat-num">${s.due}</div><span class="metric-ico">${icon('clock')}</span></div><div class="stat-label">готовы сейчас</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${s.fresh}</div><span class="metric-ico">${icon('cards')}</span></div><div class="stat-label">новых слов</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${s.known}</div><span class="metric-ico">${icon('check')}</span></div><div class="stat-label">в долгой памяти</div></div>
+      <div class="card metric ok"><div class="row between"><div class="stat-num">${s.anchored}</div><span class="metric-ico">${icon('checkCircle')}</span></div><div class="stat-label">закреплено (≥21 дн.)</div></div>`;
+  };
+
+  const renderResults = () => {
     const entries = currentEntries(ctx);
     const s = summarize(getState().srs, entries);
-    root.innerHTML = `<div class="section">
-      <h1>Карточки · интервальное повторение</h1>
-      <p class="lead">Карточка приходит ровно тогда, когда вы начинаете её забывать. Артикль и множественное число — часть карточки.</p>
-      <div class="grid cols4" style="margin-bottom:18px">
-        <div class="card"><div class="stat-num" style="color:var(--accent)">${s.due}</div><div class="stat-label">готовы сейчас</div></div>
-        <div class="card"><div class="stat-num">${s.fresh}</div><div class="stat-label">новых слов</div></div>
-        <div class="card"><div class="stat-num">${s.known}</div><div class="stat-label">в долгой памяти</div></div>
-        <div class="card"><div class="stat-num" style="color:var(--ok)">${s.anchored}</div><div class="stat-label">закреплено (≥21 дн.)</div></div>
+    const box = root.querySelector('#resultsMount');
+    box.innerHTML = `<div class="card">
+      <div class="row" style="margin-bottom:14px">
+        <label class="small muted">Направление
+          <select id="dirSel" class="btn sm" style="margin-left:6px">
+            <option value="ru_de"${ctx.cardDir === 'ru_de' ? ' selected' : ''}>Русский → Немецкий</option>
+            <option value="de_ru"${ctx.cardDir === 'de_ru' ? ' selected' : ''}>Немецкий → Русский (перевод)</option>
+            <option value="mix"${!ctx.cardDir || ctx.cardDir === 'mix' ? ' selected' : ''}>Смешанно</option>
+          </select>
+        </label>
+        <button class="btn primary" id="startBtn" ${s.due + s.fresh === 0 ? 'disabled' : ''}>${icon('play')} Начать сессию</button>
+        ${s.due + s.fresh === 0 ? '<span class="small muted">Всё повторено на сегодня — можно тренировать другие режимы</span>' : ''}
       </div>
-      ${filtersHTML(ctx)}
-      <div class="card">
-        <div class="row" style="margin-bottom:14px">
-          <label class="small muted">Направление
-            <select id="dirSel" class="btn sm" style="margin-left:6px">
-              <option value="ru_de"${ctx.cardDir === 'ru_de' ? ' selected' : ''}>Русский → Немецкий</option>
-              <option value="de_ru"${ctx.cardDir === 'de_ru' ? ' selected' : ''}>Немецкий → Русский (перевод)</option>
-              <option value="mix"${!ctx.cardDir || ctx.cardDir === 'mix' ? ' selected' : ''}>Смешанно</option>
-            </select>
-          </label>
-          <button class="btn primary" id="startBtn" ${s.due + s.fresh === 0 ? 'disabled' : ''}>Начать сессию</button>
-          ${s.due + s.fresh === 0 ? '<span class="small muted">Всё повторено на сегодня — можно тренировать другие режимы</span>' : ''}
-        </div>
-        <div class="small muted">Оценки: <strong>Снова</strong> — не вспомнил(а), <strong>Трудно</strong> — с усилием, <strong>Хорошо</strong> — вспомнил(а), <strong>Легко</strong> — сразу. Кнопка показывает следующий интервал.</div>
-      </div>
+      <div class="small muted">Оценки: <strong>Снова</strong> — не вспомнил(а), <strong>Трудно</strong> — с усилием, <strong>Хорошо</strong> — вспомнил(а), <strong>Легко</strong> — сразу. Кнопка показывает следующий интервал.</div>
     </div>`;
-    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
-    root.querySelector('#dirSel').addEventListener('change', (e) => { ctx.cardDir = e.target.value; });
-    root.querySelector('#startBtn').addEventListener('click', () => startSession(root, entries, ctx));
+    box.querySelector('#dirSel').addEventListener('change', (e) => { ctx.cardDir = e.target.value; });
+    box.querySelector('#startBtn').addEventListener('click', () => startSession(root, entries, ctx));
   };
-  draw();
+
+  // Каркас и панель фильтров создаются один раз: смена select не трогает ни их,
+  // ни заголовок — перерисовываются только показатели и блок запуска сессии.
+  root.innerHTML = `<div class="section">
+    <h1 class="page-head__title">${icon('cards', 'head-ico')}<span>Карточки · интервальное повторение</span></h1>
+    <p class="lead">Карточка приходит ровно тогда, когда вы начинаете её забывать. Артикль и множественное число — часть карточки.</p>
+    <div class="grid cols4" id="statsMount" style="margin-bottom:18px"></div>
+    <div id="filterMount"></div>
+    <div id="resultsMount"></div>
+  </div>`;
+  root.querySelector('#filterMount').innerHTML = filtersHTML(ctx);
+  bindFilters(root, ctx, () => { renderStats(); renderResults(); });
+  renderStats();
+  renderResults();
 }
 
 function startSession(root, entries, ctx) {
