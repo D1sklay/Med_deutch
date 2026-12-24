@@ -14,7 +14,7 @@ export function renderLessons(root, ctx) {
     const groups = ['A0', 'A1', 'A2'];
     root.innerHTML = `<div class="section">
       <h1>Пошаговый путь: от нуля к первым диалогам</h1>
-      <p class="lead">18 коротких уроков: сначала звуки, артикли и «фразы-спасатели», затем быт и клинический минимум. После проверки слова попадают в интервальное повторение.</p>
+      <p class="lead">17 коротких уроков: вежливость, цветные артикли и «фразы-спасатели», затем быт и клинический минимум. После проверки слова попадают в интервальное повторение.</p>
       <div class="card" style="margin-bottom:20px">
         <div class="row between"><strong>Пройдено уроков: ${done.length} из ${LESSONS.length}</strong><span class="pill accent">${pct}%</span></div>
         ${progressBar(pct)}
@@ -24,7 +24,7 @@ export function renderLessons(root, ctx) {
         if (!items.length) return '';
         return `<div class="section"><h2>${lv}${lv === 'A0' ? ' · фундамент до А1' : ''}</h2>
           <div class="grid cols2">${items.map((l, i) => `<div class="card clickable lesson-tile" data-id="${l.id}">
-            <div class="row between"><span class="pill ${isDone('doneLessons', l.id) ? 'ok' : ''}">${isDone('doneLessons', l.id) ? '✓ пройден' : `${l.items.length || 7} слов`}</span><span class="small muted">${esc(l.track === 'klinik' ? 'Клиника' : l.track === 'alltag' ? 'Быт' : 'Фундамент')}</span></div>
+            <div class="row between"><span class="pill ${isDone('doneLessons', l.id) ? 'ok' : ''}">${isDone('doneLessons', l.id) ? '✓ пройден' : `${l.items.length} слов`}</span><span class="small muted">${esc(l.track === 'klinik' ? 'Клиника' : l.track === 'alltag' ? 'Быт' : 'Фундамент')}</span></div>
             <h3 style="margin-top:10px">${i + 1}. ${esc(l.title)}</h3>
             <div class="small muted">${esc(l.intro.slice(0, 105))}${l.intro.length > 105 ? '…' : ''}</div>
           </div>`).join('')}</div></div>`;

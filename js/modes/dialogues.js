@@ -75,7 +75,7 @@ export function renderDialogues(root, ctx) {
         root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(currentNPC.choices[+b.dataset.ci])));
         root.querySelector('#freeBtn').addEventListener('click', () => {
           root.querySelector('#freeBox').innerHTML = `<div class="row" style="margin-top:10px">
-            <input id="freeInput" class="field" style="flex:1;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 11px" placeholder="Напишите по-немецки…">
+            <input id="freeInput" class="field grow" placeholder="Напишите по-немецки…">
             <button class="btn primary sm" id="freeCheck">Проверить</button></div>`;
           const checkFree = () => {
             const typed = root.querySelector('#freeInput').value;

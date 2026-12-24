@@ -87,7 +87,7 @@ const ctx = {
   applyTheme: () => {
     document.documentElement.dataset.theme = getSettings().theme === 'light' ? 'light' : 'dark';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
-      getSettings().theme === 'light' ? '#f2f5fa' : '#0e1420');
+      getSettings().theme === 'light' ? '#f4f2ec' : '#0b1220');
   },
   startSession: (mode, entries) => {
     const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, entries, Math.min(15, entries.length), {});
@@ -148,7 +148,7 @@ function updateBadges() {
   const badges = {
     cards: due || '',
     mistakes: Object.keys(st.mistakes).length || '',
-    lessons: `${st.doneLessons.length}/${18}`,
+    lessons: `${st.doneLessons.length}/${LESSONS.length}`,
   };
   document.querySelectorAll('[data-badge]').forEach((el) => { el.textContent = badges[el.dataset.badge] || ''; });
   document.querySelectorAll('[data-nav].active').forEach((el) => el.classList.remove('active'));

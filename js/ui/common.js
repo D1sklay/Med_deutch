@@ -110,10 +110,10 @@ export function progressBar(pct, label = '') {
 }
 
 export function emptyState(title, hint = '') {
-  return `<div class="card center" style="padding:40px 20px">
-    <div style="font-size:30px;margin-bottom:8px">🔎</div>
+  return `<div class="card center empty-state">
+    <div class="empty-ico">🔎</div>
     <h3>${esc(title)}</h3>
-    <p class="muted small" style="margin:0">${esc(hint)}</p>
+    <p class="muted small">${esc(hint)}</p>
   </div>`;
 }
 

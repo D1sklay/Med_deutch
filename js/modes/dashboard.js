@@ -101,10 +101,10 @@ export function renderDashboard(root, ctx) {
       </div>
       <div class="card">
         <h3>Активность за 7 дней</h3>
-        <div style="display:flex;align-items:flex-end;gap:8px;height:90px;margin-top:12px">
-          ${last7.map((d) => `<div style="flex:1;text-align:center">
-            <div style="height:${Math.max(4, Math.round((d.answers / maxDay) * 62))}px;background:${d.answers ? 'var(--accent)' : 'var(--card2)'};border-radius:6px 6px 2px 2px" title="${d.answers} ответов"></div>
-            <div class="tiny muted" style="margin-top:4px">${d.label}</div>
+        <div class="activity-chart" role="img" aria-label="Активность за последние семь дней">
+          ${last7.map((d) => `<div class="activity-col">
+            <div class="activity-bar${d.answers ? ' on' : ''}" style="--bar:${Math.max(4, Math.round((d.answers / maxDay) * 62))}px" title="${d.answers} ответов"></div>
+            <div class="tiny muted activity-day">${d.label}</div>
           </div>`).join('')}
         </div>
         <div class="row small" style="margin-top:12px">
