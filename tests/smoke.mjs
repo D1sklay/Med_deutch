@@ -279,9 +279,10 @@ await check('мобильная озвучка: разблокировка и д
   audio.stopSpeaking();
 });
 
-await check('собственные списки без стрелок и мультивыбор тем словаря', () => {
+await check('собственные списки с одной стрелкой и мультивыбор тем словаря', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  assert.ok(!css.includes('select-chevron'), 'стрелки у select не убраны');
+  assert.match(css, /\.dropdown-trigger::after/, 'нет одной стрелки у собственного списка');
+  assert.match(css, /\.filters > input\s*\{[^}]*flex:\s*1/, 'общее правило .filters input растягивает чекбоксы');
   assert.match(css, /\.dropdown-menu[\s\S]*background:\s*var\(--surface\)/);
   go('cards');
   const trigger = view.querySelector('#dirSel')?.closest('.dropdown')?.querySelector('.dropdown-trigger');

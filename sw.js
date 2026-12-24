@@ -1,6 +1,6 @@
 // Service Worker: офлайн-кэш с проверкой свежести при каждой выкладке.
 // VERSION подставляется скриптом сборки (scripts/build.mjs) из хеша содержимого.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
