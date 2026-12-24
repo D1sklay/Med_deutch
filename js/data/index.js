@@ -26,10 +26,12 @@ export const allEntries = (custom = []) => [...custom, ...VOCAB];
 
 export function filterEntries(entries, { track = 'all', level = 'all', topic = 'all', query = '' } = {}) {
   const q = query.trim().toLowerCase();
+  // topic может быть одной темой или списком через запятую (мультивыбор)
+  const topics = topic && topic !== 'all' ? new Set(String(topic).split(',').filter(Boolean)) : null;
   return entries.filter((e) => {
     if (track !== 'all' && e.track !== track) return false;
     if (level !== 'all' && e.level !== level) return false;
-    if (topic !== 'all' && e.topic !== topic) return false;
+    if (topics && !topics.has(e.topic)) return false;
     if (q && !(`${e.de} ${e.ru} ${e.plural || ''} ${e.tip || ''}`.toLowerCase().includes(q))) return false;
     return true;
   });
