@@ -219,7 +219,7 @@ await check('цвета тем и артиклей согласованы', () =
     blocks.push(css.slice(i, css.indexOf('\n}', i)));
   }
   for (const blk of blocks) {
-    for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg', '--select-chevron']) {
+    for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
       assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
     }
   }
@@ -277,6 +277,42 @@ await check('мобильная озвучка: разблокировка и д
   assert.ok(calls.every((u) => !u.text || u.lang === 'de-DE'));
   s.speak = origSpeak;
   audio.stopSpeaking();
+});
+
+await check('собственные списки без стрелок и мультивыбор тем словаря', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  assert.ok(!css.includes('select-chevron'), 'стрелки у select не убраны');
+  assert.match(css, /\.dropdown-menu[\s\S]*background:\s*var\(--surface\)/);
+  go('cards');
+  const trigger = view.querySelector('#dirSel')?.closest('.dropdown')?.querySelector('.dropdown-trigger');
+  assert.ok(trigger, 'select «Направление» не превращён в собственный список');
+  trigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  const menu = trigger.parentElement.querySelector('.dropdown-menu');
+  assert.equal(menu.hidden, false, 'меню не открылось');
+  const opt = menu.querySelector('[data-val="de_ru"]');
+  assert.ok(opt, 'нет варианта в собственном меню');
+  opt.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(view.querySelector('#dirSel').value, 'de_ru');
+  assert.equal(menu.hidden, true);
+
+  go('dictionary');
+  const filtersBefore = view.querySelector('#filters');
+  const tTrigger = view.querySelector('#topicTrigger');
+  const tMenu = view.querySelector('#topicMenu');
+  tTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(tMenu.hidden, false);
+  const boxes = [...tMenu.querySelectorAll('input[type="checkbox"]')];
+  assert.ok(boxes.length >= 2);
+  boxes[0].checked = true; boxes[1].checked = true;
+  boxes[1].dispatchEvent(new window.Event('change', { bubbles: true }));
+  const hidden = view.querySelector('[data-filter="topic"]');
+  assert.ok(hidden.value.includes(','), 'выбрана только одна тема');
+  assert.match(tTrigger.textContent, /Темы: 2/);
+  assert.equal(view.querySelector('#filters'), filtersBefore, '#filters пересоздался при мультивыборе');
+  assert.equal(tMenu.hidden, false, 'меню закрылось после первого клика');
+  tMenu.querySelector('[data-topic-all]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(hidden.value, 'all');
+  assert.equal(tMenu.hidden, true);
 });
 
 console.log('7. Корпус словаря');
