@@ -8,6 +8,8 @@
  *  2. Формирует версию сборки из git SHA + хеша содержимого и вписывает её в sw.js
  *     и <meta name="app-version"> (видна в Настройках).
  *  3. Собирает dist/ с .nojekyll, _headers и 404.html.
+ *  4. Проверяет, что каждый модуль, импортируемый из js/app.js, перечислен в sw.js,
+ *     иначе собранный сайт не найдёт файл и покажет белый экран.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +29,35 @@ function gitSha() {
 const swSource = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const files = [...swSource.matchAll(/'\.\/([^'?]+)'/g)].map((m) => m[1]).filter((f) => f !== '');
 const assetPaths = [...new Set([...files, 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js'])];
+
+// Граф импортов от точки входа: всё достижимое из js/app.js обязано попасть в сборку через sw.js.
+function reachableJsModules(entryRel) {
+  const seen = new Set();
+  const queue = [entryRel];
+  while (queue.length) {
+    const rel = queue.pop();
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    const full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) throw new Error(`Не найден импортируемый модуль: ${rel}`);
+    const src = fs.readFileSync(full, 'utf8');
+    for (const m of src.matchAll(/(?:from\s+|import\s+)['"](\.[^'"]+)['"]/g)) {
+      const abs = path.resolve(path.dirname(full), m[1]);
+      queue.push(path.relative(ROOT, abs).split(path.sep).join('/'));
+    }
+  }
+  return seen;
+}
+
+const assetSet = new Set(assetPaths);
+const missingFromSw = [...reachableJsModules('js/app.js')].filter((r) => !assetSet.has(r)).sort();
+if (missingFromSw.length) {
+  throw new Error(
+    'Модули импортируются из js/app.js, но отсутствуют в FILES в sw.js — сборка их потеряет:\n  ' +
+    missingFromSw.join('\n  ') +
+    '\nДобавьте файлы в sw.js.'
+  );
+}
 
 const digests = new Map();
 for (const rel of assetPaths) {
