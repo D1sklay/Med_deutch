@@ -235,7 +235,7 @@ export function makeNumberQuestion() {
 
 /** Собирает список вопросов для тренировочной сессии */
 export function buildQuestions(mode, entries, count = 12, opts = {}) {
-  const pool = entries.filter(Boolean);
+  const pool = (opts.pool || entries).filter(Boolean);
   if (!pool.length) return [];
   const chosen = shuffle(pool).slice(0, count);
   const qs = [];

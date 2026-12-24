@@ -44,20 +44,25 @@ export function renderDashboard(root, ctx) {
   });
   const maxDay = Math.max(1, ...last7.map((d) => d.answers));
 
+  const dateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' }).format(new Date());
   root.innerHTML = `<div class="section">
-    <h1>Deutsch Klinik</h1>
-    <p class="lead">Ваш личный тренажёр: бытовой и медицинский немецкий с самого нуля. Занимайтесь в любом порядке — жёсткого плана нет.</p>
-
-    <div class="grid cols4" style="margin-bottom:18px">
-      <div class="card"><div class="stat-num" style="color:var(--accent)">${s.due}</div><div class="stat-label">карточек повторить</div></div>
-      <div class="card"><div class="stat-num" style="color:var(--ok)">${s.anchored}</div><div class="stat-label">закреплено навсегда</div></div>
-      <div class="card"><div class="stat-num">${st.stats.streak} 🔥</div><div class="stat-label">дней подряд</div></div>
-      <div class="card"><div class="stat-num">${acc}%</div><div class="stat-label">точность за всё время</div></div>
+    <div class="hero">
+      <div class="hero-kicker"><span class="rule"></span><span class="eyebrow">Лист дня · ${esc(dateLabel)}</span></div>
+      <h1>Deutsch Klinik</h1>
+      <p class="lead">Бытовой и медицинский немецкий с самого нуля. Занимайтесь в любом порядке — жёсткого плана нет.</p>
+      <div class="level-strip"><span class="on">A0</span><span>A1</span><span>A2</span><span>KLINIK</span></div>
     </div>
 
-    <div class="card" style="margin-bottom:20px;border-color:var(--accent)">
-      <div class="row between"><strong>💡 Совет дня</strong><span class="pill accent">A0 → A2</span></div>
-      <p style="margin:8px 0 0;font-size:14px">${esc(tip)}</p>
+    <div class="grid cols4" style="margin-bottom:18px">
+      <div class="card metric accent"><div class="stat-num">${s.due}</div><div class="stat-label">повторить</div></div>
+      <div class="card metric ok"><div class="stat-num">${s.anchored}</div><div class="stat-label">закреплено</div></div>
+      <div class="card metric"><div class="stat-num">${st.stats.streak}</div><div class="stat-label">дней подряд</div></div>
+      <div class="card metric"><div class="stat-num">${acc}%</div><div class="stat-label">точность</div></div>
+    </div>
+
+    <div class="tip-note" style="margin-bottom:24px">
+      <span class="tip-mark">✦</span>
+      <div><div class="eyebrow" style="margin-bottom:4px">Совет дня</div><p>${esc(tip)}</p></div>
     </div>
 
     <h2>Быстрый старт</h2>
@@ -96,10 +101,10 @@ export function renderDashboard(root, ctx) {
       </div>
       <div class="card">
         <h3>Активность за 7 дней</h3>
-        <div style="display:flex;align-items:flex-end;gap:8px;height:90px;margin-top:12px">
-          ${last7.map((d) => `<div style="flex:1;text-align:center">
-            <div style="height:${Math.max(4, Math.round((d.answers / maxDay) * 62))}px;background:${d.answers ? 'var(--accent)' : 'var(--card2)'};border-radius:6px 6px 2px 2px" title="${d.answers} ответов"></div>
-            <div class="tiny muted" style="margin-top:4px">${d.label}</div>
+        <div class="activity-chart" role="img" aria-label="Активность за последние семь дней">
+          ${last7.map((d) => `<div class="activity-col">
+            <div class="activity-bar${d.answers ? ' on' : ''}" style="--bar:${Math.max(4, Math.round((d.answers / maxDay) * 62))}px" title="${d.answers} ответов"></div>
+            <div class="tiny muted activity-day">${d.label}</div>
           </div>`).join('')}
         </div>
         <div class="row small" style="margin-top:12px">

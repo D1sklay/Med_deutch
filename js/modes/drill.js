@@ -18,7 +18,18 @@ export function runDrill(root, ctx, cfg) {
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
   let timeLeft = seconds, timer = null;
-  let buildTokens = [], buildUsed = [], q = null;
+  let buildTokens = [], buildUsed = [], q = null, isChoice = false, keyHandler = null;
+
+  function setKeyHandler(fn) {
+    if (keyHandler) document.removeEventListener('keydown', keyHandler);
+    keyHandler = fn;
+    if (fn) document.addEventListener('keydown', fn);
+  }
+  ctx.cleanup = () => {
+    stopTimer();
+    if (keyHandler) document.removeEventListener('keydown', keyHandler);
+    keyHandler = null;
+  };
 
   const total = questions.length;
   if (!total) {
@@ -31,11 +42,11 @@ export function runDrill(root, ctx, cfg) {
 
   function finish() {
     stopTimer();
-    root.onkeydown = null;
+    setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed) recordSprint(correct);
     if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
-    const pct = Math.round((correct / total) * 100);
+    const pct = Math.round((correct / Math.max(1, timed ? answered : total)) * 100);
     root.innerHTML = `<div class="section">
       <h1>${esc(title)} — итог</h1>
       <div class="card" style="max-width:560px">
@@ -70,12 +81,14 @@ export function runDrill(root, ctx, cfg) {
     if (timed && timeLeft <= 0) return finish();
     locked = false;
     q = questions[idx];
+    isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     buildTokens = q.kind === 'build' ? [...q.tokens] : [];
     buildUsed = [];
 
     let body = '';
-    if (q.kind === 'choice') {
-      body = `<div class="options">${q.options.map((o, i) =>
+    if (isChoice) {
+      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: '🔊 Прослушать ещё раз', title: 'Повторно прослушать' })}</div>` : ''}
+        <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
       body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку</span></div>
@@ -121,10 +134,11 @@ export function runDrill(root, ctx, cfg) {
       setTimeout(() => ctx.speak(q.speak, q.dictation), 220);
     }
 
+    document.activeElement?.blur?.();
     const autoFocus = root.querySelector('#answerInput');
     if (autoFocus && !('ontouchstart' in window)) autoFocus.focus();
 
-    if (q.kind === 'choice') {
+    if (isChoice) {
       root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.opt)));
     } else if (q.kind === 'build') {
       root.querySelectorAll('[data-ti]').forEach((b) => b.addEventListener('click', () => {
@@ -159,15 +173,18 @@ export function runDrill(root, ctx, cfg) {
       });
     }
 
-    root.onkeydown = (e) => {
-      if (e.key.toLowerCase() === 't' && q.speak) { ctx.speak(q.speak, true); return; }
-      if (q.kind === 'choice' && !locked && /^[1-4]$/.test(e.key)) {
+    setKeyHandler((e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
+      if (isChoice && !locked && /^[1-4]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
-        if (o) submit(o);
-      } else if (e.key === 'Enter' && locked) {
+        if (o) { e.preventDefault(); submit(o); }
+      } else if (e.key === 'Enter' && locked && tag !== 'BUTTON') {
         e.preventDefault(); next();
       }
-    };
+    });
   }
 
   function renderSlot() {
@@ -186,7 +203,7 @@ export function runDrill(root, ctx, cfg) {
     }
     locked = true;
     answered++;
-    const ok = q.kind === 'choice'
+    const ok = isChoice
       ? norm(typed) === norm(q.answer)
       : checkAnswer(typed, q.answer).ok;
 
@@ -259,5 +276,4 @@ export function runDrill(root, ctx, cfg) {
   }
 
   show();
-  ctx.cleanup = () => stopTimer();
 }

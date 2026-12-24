@@ -1,0 +1,261 @@
+/**
+ * Автоматическая проверка всех режимов и ключевых сценариев Deutsch Klinik.
+ * Запуск: npm install && npm test
+ * Использует легковесный DOM (linkedom), без реального браузера.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseHTML } from 'linkedom';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const { document, window } = parseHTML(html);
+
+const mem = new Map();
+const localStorage = {
+  getItem: (k) => mem.has(k) ? mem.get(k) : null,
+  setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: (k) => mem.delete(k),
+};
+Object.assign(globalThis, { window, document, localStorage, location: { hash: '' } });
+window.localStorage = localStorage;
+window.scrollTo = () => {};
+window.speechSynthesis = { getVoices: () => [], cancel() {}, speak() {}, addEventListener() {} };
+globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+globalThis.confirm = () => true;
+
+let passed = 0;
+const check = async (label, fn) => {
+  try { await fn(); passed++; console.log('  ✓', label); }
+  catch (e) { console.error('  ✕', label, '\n', e.stack || e); process.exitCode = 1; }
+};
+
+const errors = [];
+process.on('uncaughtException', (e) => errors.push(e.message));
+await import(path.join(ROOT, 'js/app.js'));
+
+const view = document.getElementById('view');
+const click = (sel, el = view) => {
+  const node = el.querySelector(sel);
+  assert.ok(node, `элемент не найден: ${sel}`);
+  node.dispatchEvent(new window.Event('click', { bubbles: true }));
+  return node;
+};
+const key = (k) => {
+  const e = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'key', { value: k });
+  Object.defineProperty(e, 'repeat', { value: false });
+  document.dispatchEvent(e);
+  return e;
+};
+const go = (mode) => {
+  location.hash = '#' + mode;
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.innerHTML.trim().length > 100, `пустой экран: ${mode}`);
+};
+
+console.log('1. Все разделы навигации');
+const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build',
+  'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
+for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
+
+console.log('2. Упражнения');
+for (const mode of ['quiz','typing','build','dictation','article','plural','numbers','sprint','mistakes']) {
+  await check(`раунд ${mode}`, () => {
+    go(mode);
+    click('#startBtn');
+    if (view.querySelector('[data-opt]')) {
+      click('[data-opt]');
+      assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
+      click('#nextBtn');
+    } else if (view.querySelector('#answerInput')) {
+      const inp = view.querySelector('#answerInput');
+      inp.value = 'falsch';
+      click('#checkBtn');
+      assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
+    } else if (view.querySelector('[data-ti]')) {
+      click('[data-ti]');
+      click('#checkBtn');
+      assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
+    }
+  });
+}
+
+console.log('3. Карточки: направления и клавиатура');
+await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
+const setSelect = (sel, value) => {
+  const node = view.querySelector(sel);
+  Object.defineProperty(node, 'value', { value, configurable: true });
+  node.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+await check('RU→DE: на обороте немецкое слово', () => {
+  go('cards');
+  setSelect('#dirSel', 'ru_de');
+  click('#startBtn');
+  assert.ok(view.querySelector('.card-front-ru'), 'нет русского вопроса');
+  click('#flashcard');
+  assert.ok(view.querySelector('.word-de.lg'), 'нет немецкого ответа');
+  assert.ok(view.querySelector('[data-rate="good"]'), 'нет оценок');
+});
+await check('DE→RU: на лицевой немецкое, на обороте русский перевод', () => {
+  go('cards');
+  setSelect('#dirSel', 'de_ru');
+  click('#startBtn');
+  const front = view.querySelector('.flashcard').textContent;
+  assert.ok(!view.querySelector('.card-front-ru'), 'лицевая сторона должна быть немецкой');
+  assert.ok(front.includes('ВСПОМНИТЕ ПЕРЕВОД'));
+  click('#flashcard');
+  assert.ok(view.querySelector('.back-ru'), 'нет русского перевода на обороте');
+  assert.ok(view.querySelector('.back-ru').textContent.trim().length > 1);
+});
+await check('клавиши Пробел / Enter / 1–4 работают в сессии карточек', () => {
+  go('cards');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-rate]'), null);
+  key(' ');
+  assert.ok(view.querySelector('[data-rate]'), 'Пробел не перевернул карточку');
+  key('3');
+  assert.equal(view.querySelector('[data-rate]'), null, 'оценка клавишей 3 не сработала');
+  assert.ok(view.querySelector('.pill')?.textContent.includes('1 /'));
+  key('Enter');
+  assert.ok(view.querySelector('[data-rate]'), 'Enter не перевернул следующую карточку');
+});
+
+console.log('4. Остальные сценарии');
+await check('уроки: открытие и проверка', () => {
+  go('lessons');
+  click('.lesson-tile');
+  click('#checkLesson');
+  assert.ok(view.querySelector('[data-opt]'));
+});
+await check('диалоги: выбор реплики и разбор', () => {
+  go('dialogues');
+  click('.dlg-tile');
+  click('[data-ci]');
+  assert.ok(view.querySelector('#dlgNext'));
+});
+await check('чтение: глосса и вопрос', () => {
+  go('reading');
+  click('.read-tile');
+  if (view.querySelector('[data-gloss]')) click('[data-gloss]');
+  if (view.querySelector('[data-qo]')) click('[data-qo]');
+});
+await check('грамматика: генератор правил', () => {
+  go('grammar');
+  click('[data-rule]');
+  assert.ok(view.querySelector('[data-opt]'));
+});
+await check('shadowing: запуск сессии', () => {
+  go('shadow');
+  click('#startBtn');
+  assert.ok(view.querySelector('#micBtn'));
+});
+await check('словарь: добавление своей карточки', () => {
+  go('dictionary');
+  click('#toggleForm');
+  const form = view.querySelector('#addForm');
+  form.querySelector('[name=de]').setAttribute('value', 'der Testbefund');
+  form.querySelector('[name=ru]').setAttribute('value', 'тестовый результат');
+  form.querySelector('[name=article]').setAttribute('value', 'der');
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok(view.innerHTML.includes('Testbefund'));
+});
+
+console.log('5. Дизайн-система');
+await check('все CSS-переменные определены', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const defined = new Set([...css.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const sources = [css, html, ...fs.readdirSync(path.join(ROOT, 'js'))
+    .flatMap((f) => f.endsWith('.js') ? [fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')] : [])
+    .concat(fs.readdirSync(path.join(ROOT, 'js/modes')).map((f) => fs.readFileSync(path.join(ROOT, 'js/modes', f), 'utf8')))
+    .concat(fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => fs.readFileSync(path.join(ROOT, 'js/ui', f), 'utf8')))];
+  const inline = new Set();
+  for (const src of sources) for (const m of src.matchAll(/style="[^"]*--([a-z0-9-]+)\s*:/g)) inline.add('--' + m[1]);
+  for (const src of sources) {
+    for (const m of src.matchAll(/var\((--[a-z0-9-]+)(?:\s*,)?/g)) {
+      const v = m[1];
+      assert.ok(defined.has(v) || inline.has(v) || /var\(--[^)]+\s*,/.test(m[0]), `неопределённая переменная: ${v}`);
+    }
+  }
+});
+await check('все классы разметки оформлены в CSS', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const defined = new Set([...css.matchAll(/\.([a-zA-Z][a-zA-Z0-9_-]*)/g)].map((m) => m[1]));
+  const templates = new Set(['cls', 'toGerman']);
+  const files = ['index.html', ...fs.readdirSync(path.join(ROOT, 'js/modes')).map((f) => 'js/modes/' + f),
+    ...fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => 'js/ui/' + f), 'js/app.js'];
+  for (const file of files) {
+    for (const attr of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/class="([^"]*)"/g)) {
+      for (const tok of attr[1].split(/[\s${}?:|]+/)) {
+        if (tok && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(tok)) {
+          assert.ok(defined.has(tok) || templates.has(tok), `нет стиля для .${tok} (${file})`);
+        }
+      }
+    }
+  }
+});
+await check('цвета тем и артиклей согласованы', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const dark = css.slice(0, css.indexOf('html[data-theme="light"]'));
+  const light = css.slice(css.indexOf('html[data-theme="light"]'));
+  for (const blk of [dark, light]) for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
+    assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
+  }
+  const bg = dark.match(/--bg:\s*(#[0-9a-fA-F]{6})/)[1];
+  assert.ok(html.includes(`content="${bg}"`), 'meta theme-color не совпадает с фоном тёмной темы');
+});
+
+console.log('6. Корпус словаря');
+await check('новые темы и уникальность id', async () => {
+  const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
+  assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);
+  assert.equal(Object.keys(BY_ID).length, VOCAB.length, 'есть дубли id');
+  assert.ok(TOPICS.klinik_gesundheitswesen && TOPICS.klinik_versorgung, 'нет новых тем');
+  assert.ok(BY_ID['klinik_notfall__der_krankenwagen'], 'нет der Krankenwagen');
+  assert.ok(BY_ID['klinik_gesundheitswesen__die_wohltätigkeitswebsite'] || VOCAB.some(e => e.de === 'die Wohltätigkeitswebsite'));
+});
+
+console.log('7. Статические файлы');
+await check('все ссылки из index.html и sw.js существуют', () => {
+  const urls = new Set([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]));
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  for (const m of sw.matchAll(/'(\.\/[^']+)'/g)) urls.add(m[1]);
+  for (const u of urls) {
+    if (u.startsWith('data:')) continue;
+    assert.ok(fs.existsSync(path.join(ROOT, u)), `отсутствует файл: ${u}`);
+  }
+});
+
+console.log('8. Сборка и обновление версии');
+await check('сборка создаёт версионированный dist/', () => {
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts/build.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  const dist = path.join(ROOT, 'dist');
+  const built = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const swBuilt = fs.readFileSync(path.join(dist, 'sw.js'), 'utf8');
+  const ver = built.match(/<meta name="app-version" content="([^"]+)"/)?.[1];
+  assert.ok(ver && /^[a-z0-9]+-[a-f0-9]{7}$/.test(ver), `нет версии сборки: ${ver}`);
+  assert.ok(swBuilt.includes(`const VERSION = '${ver}'`), 'версия в sw.js не совпадает с index.html');
+  assert.match(built, /css\/app\.css\?v=[a-f0-9]{10}/);
+  assert.match(built, /js\/app\.js\?v=[a-f0-9]{10}/);
+  for (const m of swBuilt.matchAll(/'\.\/([^'?]+)(\?v=[a-f0-9]{10})?'/g)) {
+    assert.ok(fs.existsSync(path.join(dist, m[1])), `в dist нет файла: ${m[1]}`);
+  }
+  assert.ok(fs.existsSync(path.join(dist, '.nojekyll')));
+  assert.match(fs.readFileSync(path.join(dist, '_headers'), 'utf8'), /\/sw\.js[\s\S]*no-cache/);
+});
+await check('Service Worker обновляет кэш и уведомляет клиент', () => {
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  for (const token of ['networkFirst', 'staleWhileRevalidate', 'skipWaiting', 'clients.claim', 'caches.keys()']) {
+    assert.ok(sw.includes(token), `нет механизма ${token}`);
+  }
+  const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  assert.ok(app.includes('controllerchange') && app.includes("updateViaCache: 'none'"));
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
+  assert.ok(wf.includes('branches: [main]') && wf.includes('node scripts/build.mjs') && wf.includes('actions/deploy-pages'));
+});
+
+await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
+console.log(`\nПройдено проверок: ${passed}`);

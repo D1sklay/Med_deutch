@@ -1,4 +1,5 @@
 import { getEntry, allEntries } from './data/index.js';
+import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
 import { buildQuestions } from './exercises.js';
@@ -86,7 +87,7 @@ const ctx = {
   applyTheme: () => {
     document.documentElement.dataset.theme = getSettings().theme === 'light' ? 'light' : 'dark';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
-      getSettings().theme === 'light' ? '#f2f5fa' : '#0e1420');
+      getSettings().theme === 'light' ? '#f4f2ec' : '#0b1220');
   },
   startSession: (mode, entries) => {
     const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, entries, Math.min(15, entries.length), {});
@@ -97,7 +98,7 @@ const ctx = {
 };
 
 function buildNav() {
-  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">✚</span> Deutsch Klinik</div>` +
+  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">✚</span><div><div class="brand-title">Deutsch Klinik</div><span class="brand-sub">Атлас врача · A0 → A2</span></div></div>` +
     NAV.map((g) => `<div class="nav-group"><div class="nav-group-title">${g.group}</div>
       ${g.items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${ico}</span><span>${label}</span><span class="badge" data-badge="${id}"></span></button>`).join('')}
     </div>`).join('');
@@ -147,12 +148,15 @@ function updateBadges() {
   const badges = {
     cards: due || '',
     mistakes: Object.keys(st.mistakes).length || '',
-    lessons: `${st.doneLessons.length}/${18}`,
+    lessons: `${st.doneLessons.length}/${LESSONS.length}`,
   };
   document.querySelectorAll('[data-badge]').forEach((el) => { el.textContent = badges[el.dataset.badge] || ''; });
   document.querySelectorAll('[data-nav].active').forEach((el) => el.classList.remove('active'));
   const mode = currentMode();
   document.querySelectorAll(`[data-nav="${mode}"]`).forEach((el) => el.classList.add('active'));
+  const label = NAV.flatMap((g) => g.items).find(([id]) => id === mode)?.[2] || 'Обзор';
+  const sec = document.getElementById('topbarSection');
+  if (sec) sec.textContent = label;
 }
 
 function currentMode() {
@@ -187,11 +191,33 @@ function render() {
 }
 
 window.addEventListener('hashchange', render);
+window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
 buildNav();
 render();
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+const nav = globalThis.navigator || window.navigator;
+if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
+  const hadController = !!nav.serviceWorker.controller;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => { /* офлайн не критичен */ });
+    nav.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        // Проверяем обновление при возвращении на вкладку, чтобы не ждать 24 часа.
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) reg.update().catch(() => {});
+        });
+      })
+      .catch(() => { /* офлайн не критичен */ });
+
+    // Новый SW активировался и взял управление → показываем свежую версию.
+    // Перезагружаем один раз за сессию: состояние SRS хранится в localStorage,
+    // поэтому активная сессия не теряет уже сохранённые ответы.
+    nav.serviceWorker.addEventListener('controllerchange', () => {
+      let reloaded = false;
+      try { reloaded = sessionStorage.getItem('dk-sw-reloaded') === '1'; } catch (_) {}
+      if (reloaded || !hadController) return;
+      try { sessionStorage.setItem('dk-sw-reloaded', '1'); } catch (_) {}
+      if (typeof ctx.toast === 'function') ctx.toast('Установлена новая версия · обновляю страницу');
+      setTimeout(() => window.location.reload(), 250);
+    });
   });
 }

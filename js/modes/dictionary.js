@@ -1,7 +1,7 @@
 import { allEntries, TOPICS, TRACKS, LEVELS } from '../data/index.js';
 import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
 import { isAnchored } from '../srs.js';
-import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, redrawPreservingFilter, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
 export function renderDictionary(root, ctx) {
   root.onkeydown = null;
@@ -23,14 +23,14 @@ export function renderDictionary(root, ctx) {
       <h2>Добавить свою карточку</h2>
       <p class="small muted">Свои слова учатся наравне со встроенными и сохраняются в вашем прогрессе.</p>
       <form id="addForm" class="grid cols2">
-        <div class="field"><label class="small muted">Немецкое слово / фраза *</label><br><input name="de" required placeholder="der Befund или Ich habe Schmerzen" style="width:100%"></div>
-        <div class="field"><label class="small muted">Русский перевод *</label><br><input name="ru" required placeholder="результат обследования" style="width:100%"></div>
-        <div class="field"><label class="small muted">Артикль (для существительных)</label><br><select name="article" style="width:100%"><option value="">— не существительное —</option><option>der</option><option>die</option><option>das</option></select></div>
-        <div class="field"><label class="small muted">Множественное число (без артикля)</label><br><input name="plural" placeholder="Befunde" style="width:100%"></div>
-        <div class="field"><label class="small muted">Дорожка</label><br><select name="track" style="width:100%"><option value="klinik">Клиника</option><option value="alltag">Быт</option><option value="basis">Фундамент</option></select></div>
-        <div class="field"><label class="small muted">Тема</label><br><select name="topic" style="width:100%">${Object.entries(TOPICS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></div>
-        <div class="field"><label class="small muted">Уровень</label><br><select name="level" style="width:100%">${LEVELS.map((l) => `<option value="${l}"${l === 'A1' ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="field"><label class="small muted">Подсказка (по-русски)</label><br><input name="tip" placeholder="Например: не путать с ..." style="width:100%"></div>
+        <div class="field"><label class="small muted">Немецкое слово / фраза *</label><input name="de" required placeholder="der Befund или Ich habe Schmerzen"></div>
+        <div class="field"><label class="small muted">Русский перевод *</label><input name="ru" required placeholder="результат обследования"></div>
+        <div class="field"><label class="small muted">Артикль (для существительных)</label><select name="article"><option value="">— не существительное —</option><option>der</option><option>die</option><option>das</option></select></div>
+        <div class="field"><label class="small muted">Множественное число (без артикля)</label><input name="plural" placeholder="Befunde"></div>
+        <div class="field"><label class="small muted">Дорожка</label><select name="track"><option value="klinik">Клиника</option><option value="alltag">Быт</option><option value="basis">Фундамент</option></select></div>
+        <div class="field"><label class="small muted">Тема</label><select name="topic">${Object.entries(TOPICS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></div>
+        <div class="field"><label class="small muted">Уровень</label><select name="level">${LEVELS.map((l) => `<option value="${l}"${l === 'A1' ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label class="small muted">Подсказка (по-русски)</label><input name="tip" placeholder="Например: не путать с ..."></div>
         <div class="row" style="grid-column:1/-1">
           <button class="btn primary" type="submit">Сохранить карточку</button>
           <button class="btn ghost" type="button" id="cancelForm">Отмена</button>
@@ -52,7 +52,7 @@ export function renderDictionary(root, ctx) {
       ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}
     </div>`;
     bindSpeak(root, ctx);
-    bindFilters(root, ctx, draw);
+    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
 
     root.querySelector('#toggleForm').addEventListener('click', () => { showForm = !showForm; draw(); });
     root.querySelector('#cancelForm')?.addEventListener('click', () => { showForm = false; draw(); });

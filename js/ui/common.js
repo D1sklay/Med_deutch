@@ -110,10 +110,10 @@ export function progressBar(pct, label = '') {
 }
 
 export function emptyState(title, hint = '') {
-  return `<div class="card center" style="padding:40px 20px">
-    <div style="font-size:30px;margin-bottom:8px">🔎</div>
+  return `<div class="card center empty-state">
+    <div class="empty-ico">🔎</div>
     <h3>${esc(title)}</h3>
-    <p class="muted small" style="margin:0">${esc(hint)}</p>
+    <p class="muted small">${esc(hint)}</p>
   </div>`;
 }
 
@@ -121,4 +121,22 @@ export function formatDate(ts) {
   if (!ts) return '—';
   const d = new Date(ts);
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Перерисовка с сохранением фокуса и позиции курсора в поле фильтра */
+export function redrawPreservingFilter(root, draw) {
+  const active = document.activeElement;
+  const key = active?.dataset?.filter;
+  const start = active?.selectionStart ?? null;
+  const end = active?.selectionEnd ?? null;
+  draw();
+  if (key) {
+    const el = root.querySelector(`[data-filter="${key}"]`);
+    if (el) {
+      el.focus?.();
+      if (start !== null && el.setSelectionRange) {
+        try { el.setSelectionRange(start, end); } catch (_) { /* select не поддерживает */ }
+      }
+    }
+  }
 }

@@ -17,13 +17,13 @@ export function renderSettings(root, ctx) {
       <h2>🔊 Произношение и речь</h2>
       ${ttsAvailable() ? '' : '<div class="tip">Немецкий голос не найден в системе. Установите голос de-DE в настройках ОС или браузера — тогда заработает озвучка.</div>'}
       <div class="grid cols2" style="margin-top:12px">
-        <div class="field"><label class="small muted">Голос (de-DE)</label><br>
+        <div class="field"><label class="small muted">Голос (de-DE)</label>
           <select id="voiceSel" style="width:100%;margin-top:4px">
             <option value="">Авто (первый немецкий)</option>
             ${voices.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === s.voiceURI ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label class="small muted">Скорость речи: <span id="rateVal">${Number(s.rate).toFixed(2).replace('.', ',')}×</span></label><br>
+        <div class="field"><label class="small muted">Скорость речи: <span id="rateVal">${Number(s.rate).toFixed(2).replace('.', ',')}×</span></label>
           <input id="rateRange" type="range" min="0.55" max="1.25" step="0.05" value="${s.rate}" style="width:100%;margin-top:12px">
         </div>
       </div>
@@ -36,11 +36,11 @@ export function renderSettings(root, ctx) {
     <div class="card" style="margin-bottom:16px">
       <h2>🎯 Сессии</h2>
       <div class="grid cols2">
-        <div class="field"><label class="small muted">Новых карточек за сессию повторения</label><br>
+        <div class="field"><label class="small muted">Новых карточек за сессию повторения</label>
           <input id="newPerSession" type="number" min="1" max="60" value="${s.newPerSession}" style="width:100%;margin-top:4px">
           <div class="tiny muted">Мягкий ориентир, не жёсткий лимит</div>
         </div>
-        <div class="field"><label class="small muted">Подсказки при вводе</label><br>
+        <div class="field"><label class="small muted">Подсказки при вводе</label>
           <label class="small"><input type="checkbox" id="showHints" ${s.showHints ? 'checked' : ''}> показывать первую букву по кнопке</label>
         </div>
       </div>
@@ -62,6 +62,10 @@ export function renderSettings(root, ctx) {
       <h2>О приложении</h2>
       <p class="small muted">Deutsch Klinik — личный офлайн-тренажёр немецкого для врача уровня A0–A2: бытовой и клинический язык в одном месте, без аккаунта, без сервера и без рекламы. Работает как установленное приложение (PWA) на телефоне и в браузере на компьютере.</p>
       <p class="tiny muted">Озвучка и распознавание речи используют возможности вашего браузера и операционной системы. Учебный материал не заменяет официальную подготовку к экзаменам (FSP / Kenntnisprüfung).</p>
+      <div class="row between" style="margin-top:14px">
+        <span class="tiny muted">Сборка: <span class="mono" id="appVersion">${esc(document.querySelector('meta[name="app-version"]')?.content || 'dev')}</span></span>
+        <button class="btn sm" id="checkUpdate">Проверить обновление</button>
+      </div>
     </div>
   </div>`;
 
@@ -96,6 +100,16 @@ export function renderSettings(root, ctx) {
     } catch (err) {
       ctx.toast('Ошибка импорта: ' + err.message);
     }
+  });
+  root.querySelector('#checkUpdate').addEventListener('click', async () => {
+    const nav = globalThis.navigator || window.navigator;
+    if (!nav || !('serviceWorker' in nav)) { ctx.toast('Офлайн-режим недоступен в этом браузере'); return; }
+    try {
+      const reg = await nav.serviceWorker.getRegistration();
+      if (!reg) { ctx.toast('Приложение не установлено как PWA'); return; }
+      await reg.update();
+      ctx.toast(reg.waiting ? 'Найдена новая версия — перезагрузите страницу' : 'У вас актуальная версия');
+    } catch (_) { ctx.toast('Не удалось проверить обновление'); }
   });
   root.querySelector('#resetBtn').addEventListener('click', () => {
     if (confirm('Удалить весь прогресс, ошибки и свои карточки? Это нельзя отменить.')) {
