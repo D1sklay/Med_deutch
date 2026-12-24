@@ -70,6 +70,10 @@ const bottomNav = document.getElementById('bottomNav');
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
+let swRegistration = null;
+let waitingSW = null;
+let userRequestedReload = false;
+
 const ctx = {
   mode: 'home',
   filter: defaultFilter(),
@@ -98,6 +102,26 @@ const ctx = {
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  },
+  checkForUpdate: async () => {
+    if (!swRegistration) return { status: 'unregistered' };
+    if (waitingSW || swRegistration.waiting) {
+      waitingSW = waitingSW || swRegistration.waiting;
+      return { status: 'ready' };
+    }
+    await swRegistration.update();
+    if (waitingSW || swRegistration.waiting) {
+      waitingSW = waitingSW || swRegistration.waiting;
+      return { status: 'ready' };
+    }
+    return { status: 'current' };
+  },
+  applyUpdate: () => {
+    const worker = waitingSW || swRegistration?.waiting;
+    if (!worker) return false;
+    userRequestedReload = true;
+    worker.postMessage({ type: 'SKIP_WAITING' });
+    return true;
   },
   go: (mode) => {
     stopSpeaking();
@@ -289,10 +313,26 @@ if (typeof MutationObserver !== 'undefined') {
 
 const nav = globalThis.navigator || window.navigator;
 if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
-  const hadController = !!nav.serviceWorker.controller;
+  const watchWaiting = (reg) => {
+    if (reg.waiting && nav.serviceWorker.controller) {
+      waitingSW = reg.waiting;
+    }
+    reg.addEventListener?.('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener?.('statechange', () => {
+        if (installing.state === 'installed' && nav.serviceWorker.controller) {
+          waitingSW = installing;
+          if (typeof ctx.toast === 'function') ctx.toast('Доступна новая версия (можно применить в Настройках)');
+        }
+      });
+    });
+  };
   window.addEventListener('load', () => {
     nav.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
+        swRegistration = reg;
+        watchWaiting(reg);
         // Проверяем обновление при возвращении на вкладку, чтобы не ждать 24 часа.
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) reg.update().catch(() => {});
@@ -300,16 +340,15 @@ if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
       })
       .catch(() => { /* офлайн не критичен */ });
 
-    // Новый SW активировался и взял управление → показываем свежую версию.
-    // Перезагружаем один раз за сессию: состояние SRS хранится в localStorage,
-    // поэтому активная сессия не теряет уже сохранённые ответы.
+    // Никогда не перезагружаем страницу посреди активной сессии без согласия пользователя.
     nav.serviceWorker.addEventListener('controllerchange', () => {
-      let reloaded = false;
-      try { reloaded = sessionStorage.getItem('dk-sw-reloaded') === '1'; } catch (_) {}
-      if (reloaded || !hadController) return;
-      try { sessionStorage.setItem('dk-sw-reloaded', '1'); } catch (_) {}
-      if (typeof ctx.toast === 'function') ctx.toast('Установлена новая версия · обновляю страницу');
-      setTimeout(() => window.location.reload(), 250);
+      waitingSW = null;
+      if (!userRequestedReload) {
+        if (typeof ctx.toast === 'function') ctx.toast('Обновление готово — применится при следующем запуске');
+        return;
+      }
+      userRequestedReload = false;
+      window.location.reload();
     });
   });
 }

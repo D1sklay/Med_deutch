@@ -144,6 +144,18 @@ export function renderSettings(root, ctx) {
     const nav = globalThis.navigator || window.navigator;
     if (!nav || !('serviceWorker' in nav)) { ctx.toast('Офлайн-режим недоступен в этом браузере'); return; }
     try {
+      if (ctx.checkForUpdate) {
+        const res = await ctx.checkForUpdate();
+        if (res.status === 'unregistered') { ctx.toast('Приложение ещё не зарегистрировано как PWA'); return; }
+        if (res.status === 'ready') {
+          if (confirm('Найдена новая версия. Применить обновление и перезагрузить страницу сейчас?')) {
+            if (!ctx.applyUpdate?.()) window.location.reload();
+          }
+          return;
+        }
+        ctx.toast('У вас актуальная версия');
+        return;
+      }
       const reg = await nav.serviceWorker.getRegistration();
       if (!reg) { ctx.toast('Приложение не установлено как PWA'); return; }
       await reg.update();

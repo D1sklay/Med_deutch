@@ -1,9 +1,10 @@
 // Service Worker: офлайн-кэш с проверкой свежести при каждой выкладке.
 // VERSION подставляется скриптом сборки (scripts/build.mjs) из хеша содержимого.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/exercises.js',
   './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
@@ -15,10 +16,10 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
+  const urls = [...new Set(FILES.map((f) => new URL(f, self.registration.scope).href))];
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(FILES.map((f) => new URL(f, self.registration.scope))))
-      .then(() => self.skipWaiting())
+      .then((c) => c.addAll(urls))
   );
 });
 
@@ -45,14 +46,21 @@ async function networkFirst(e) {
     }
     return res;
   } catch (_) {
-    return (await caches.match(e.request))
-      || (e.request.mode === 'navigate' ? await caches.match('./index.html') : Response.error());
+    const exact = await caches.match(e.request);
+    if (exact) return exact;
+    const clean = await caches.match(e.request, { ignoreSearch: true });
+    if (clean) return clean;
+    if (e.request.mode === 'navigate') {
+      const indexUrl = new URL('./index.html', self.registration.scope).href;
+      return (await caches.match(indexUrl)) || Response.error();
+    }
+    return Response.error();
   }
 }
 
 // Остальные ассеты: отдать из кэша мгновенно, но в фоне обновить копию.
 async function staleWhileRevalidate(e) {
-  const cached = await caches.match(e.request);
+  const cached = (await caches.match(e.request)) || (await caches.match(e.request, { ignoreSearch: true }));
   const network = fetch(e.request).then((res) => {
     if (res.ok) {
       const cache = caches.open(CACHE);
