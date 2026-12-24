@@ -163,7 +163,51 @@ await check('словарь: добавление своей карточки', 
   assert.ok(view.innerHTML.includes('Testbefund'));
 });
 
-console.log('5. Корпус словаря');
+console.log('5. Дизайн-система');
+await check('все CSS-переменные определены', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const defined = new Set([...css.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const sources = [css, html, ...fs.readdirSync(path.join(ROOT, 'js'))
+    .flatMap((f) => f.endsWith('.js') ? [fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')] : [])
+    .concat(fs.readdirSync(path.join(ROOT, 'js/modes')).map((f) => fs.readFileSync(path.join(ROOT, 'js/modes', f), 'utf8')))
+    .concat(fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => fs.readFileSync(path.join(ROOT, 'js/ui', f), 'utf8')))];
+  const inline = new Set();
+  for (const src of sources) for (const m of src.matchAll(/style="[^"]*--([a-z0-9-]+)\s*:/g)) inline.add('--' + m[1]);
+  for (const src of sources) {
+    for (const m of src.matchAll(/var\((--[a-z0-9-]+)(?:\s*,)?/g)) {
+      const v = m[1];
+      assert.ok(defined.has(v) || inline.has(v) || /var\(--[^)]+\s*,/.test(m[0]), `неопределённая переменная: ${v}`);
+    }
+  }
+});
+await check('все классы разметки оформлены в CSS', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const defined = new Set([...css.matchAll(/\.([a-zA-Z][a-zA-Z0-9_-]*)/g)].map((m) => m[1]));
+  const templates = new Set(['cls', 'toGerman']);
+  const files = ['index.html', ...fs.readdirSync(path.join(ROOT, 'js/modes')).map((f) => 'js/modes/' + f),
+    ...fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => 'js/ui/' + f), 'js/app.js'];
+  for (const file of files) {
+    for (const attr of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/class="([^"]*)"/g)) {
+      for (const tok of attr[1].split(/[\s${}?:|]+/)) {
+        if (tok && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(tok)) {
+          assert.ok(defined.has(tok) || templates.has(tok), `нет стиля для .${tok} (${file})`);
+        }
+      }
+    }
+  }
+});
+await check('цвета тем и артиклей согласованы', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const dark = css.slice(0, css.indexOf('html[data-theme="light"]'));
+  const light = css.slice(css.indexOf('html[data-theme="light"]'));
+  for (const blk of [dark, light]) for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
+    assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
+  }
+  const bg = dark.match(/--bg:\s*(#[0-9a-fA-F]{6})/)[1];
+  assert.ok(html.includes(`content="${bg}"`), 'meta theme-color не совпадает с фоном тёмной темы');
+});
+
+console.log('6. Корпус словаря');
 await check('новые темы и уникальность id', async () => {
   const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
   assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);
@@ -173,7 +217,7 @@ await check('новые темы и уникальность id', async () => {
   assert.ok(BY_ID['klinik_gesundheitswesen__die_wohltätigkeitswebsite'] || VOCAB.some(e => e.de === 'die Wohltätigkeitswebsite'));
 });
 
-console.log('6. Статические файлы');
+console.log('7. Статические файлы');
 await check('все ссылки из index.html и sw.js существуют', () => {
   const urls = new Set([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]));
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
