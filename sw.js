@@ -12,6 +12,7 @@ const FILES = [
   './js/modes/drill.js', './js/modes/dashboard.js', './js/modes/lessons.js', './js/modes/cards.js',
   './js/modes/drills.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
   './js/modes/reading.js', './js/modes/dictionary.js', './js/modes/settings.js',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {

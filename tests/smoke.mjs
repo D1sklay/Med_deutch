@@ -394,6 +394,18 @@ await check('все ссылки из index.html и sw.js существуют',
   }
 });
 
+await check('PWA: иконки манифеста существуют и покрывают 192/512', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  const sizes = new Set();
+  for (const icon of manifest.icons) {
+    assert.ok(icon.src && !icon.src.startsWith('data:'), 'иконка должна быть файлом, а не data URI');
+    assert.ok(fs.existsSync(path.join(ROOT, icon.src)), `нет файла иконки: ${icon.src}`);
+    sizes.add(icon.sizes);
+  }
+  assert.ok(sizes.has('192x192') && sizes.has('512x512'), `нет размеров 192/512: ${[...sizes].join(', ')}`);
+  assert.ok(html.includes('apple-touch-icon'), 'нет apple-touch-icon в index.html');
+});
+
 console.log('9. Сборка и обновление версии');
 await check('сборка создаёт версионированный dist/', () => {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/build.mjs')], { cwd: ROOT, stdio: 'pipe' });
