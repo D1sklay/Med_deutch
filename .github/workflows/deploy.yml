@@ -1,20 +1,15 @@
 name: Build & Deploy (GitHub Pages)
 
-# Срабатывает при каждом мерже в main (включая PR) и по ручному запуску.
+# Тесты гоняются на PR и на пуше в main; публикация — только из main (push / ручной запуск).
 # В настройках репозитория: Settings → Pages → Build and deployment → Source: GitHub Actions.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: github-pages
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -30,13 +25,22 @@ jobs:
           npm test
       - name: Сборка версионированной PWA
         run: node scripts/build.mjs
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
