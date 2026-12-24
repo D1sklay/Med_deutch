@@ -198,4 +198,64 @@ await check('custom: пустые de/ru запрещены, id уникальн�
   assert.notEqual(a.id, b.id);
   store.resetAll();
 });
+console.log('\n7. Целостность данных');
+const { BY_ID, TOPICS, TRACKS, LEVELS } = await import('../js/data/index.js');
+const { VOCAB_ALLTAG } = await import('../js/data/vocab_alltag.js');
+const { VOCAB_KLINIK } = await import('../js/data/vocab_klinik.js');
+const { VOCAB_HEALTH_SYSTEM } = await import('../js/data/vocab_health_system.js');
+const { LESSONS } = await import('../js/data/lessons.js');
+const { DIALOGUES } = await import('../js/data/dialogues.js');
+const { TEXTS } = await import('../js/data/texts.js');
+await check('data: в исходных массивах словаря нет дублей id (до фильтра в index.js)', () => {
+  const raw = [...VOCAB_ALLTAG, ...VOCAB_KLINIK, ...VOCAB_HEALTH_SYSTEM];
+  assert.equal(raw.length, VOCAB.length);
+  assert.equal(new Set(raw.map((e) => e.id)).size, raw.length, 'дубли id в исходниках словаря');
+});
+await check('data: все карточки валидны (темы/уровни/существительные)', () => {
+  for (const e of VOCAB) {
+    assert.ok(e.de?.trim() && e.ru?.trim(), `пустое слово: ${e.id}`);
+    assert.ok(TOPICS[e.topic], `${e.id}: неизвестная тема ${e.topic}`);
+    assert.ok(LEVELS.includes(e.level), `${e.id}: уровень ${e.level}`);
+    assert.ok(TRACKS[e.track], `${e.id}: дорожка ${e.track}`);
+    if (e.type === 'noun') {
+      assert.ok(['der', 'die', 'das'].includes(e.article), `${e.id}: артикль`);
+      assert.ok(e.de.startsWith(`${e.article} `) && e.de.endsWith(e.stem), `${e.id}: de/stem не согласованы`);
+      assert.ok(typeof e.plural === 'string' && e.plural.length > 0, `${e.id}: plural`);
+    }
+  }
+});
+await check('data: все уроки ссылаются на существующие карточки, id уникальны', () => {
+  assert.equal(new Set(LESSONS.map((l) => l.id)).size, LESSONS.length);
+  for (const l of LESSONS) for (const id of l.items) assert.ok(BY_ID[id], `${l.id} -> отсутствует ${id}`);
+});
+await check('data: диалоги играбельны (первая реплика — собеседник, у «ich» ровно один верный вариант)', () => {
+  for (const d of DIALOGUES) {
+    assert.ok(d.lines.length >= 2, `${d.id}: мало реплик`);
+    assert.notEqual(d.lines[0].who, 'ich', `${d.id}: первая реплика не может быть игрока`);
+    for (const line of d.lines) {
+      if (line.who === 'ich') {
+        // У реплик игрока de/ru лежат в вариантах, а не в самой строке.
+        assert.ok(line.choices?.length >= 2, `${d.id}: у реплики игрока <2 вариантов`);
+        assert.equal(line.choices.filter((c) => c.ok).length, 1, `${d.id}: должен быть ровно один ok-вариант`);
+        for (const c of line.choices) assert.ok(c.de?.trim() && c.ru?.trim(), `${d.id}: пустой вариант реплики игрока`);
+      } else {
+        assert.ok(line.de?.trim() && line.ru?.trim(), `${d.id}: пустая реплика ${line.who}`);
+      }
+    }
+  }
+});
+await check('data: тексты — ключи extra встречаются в тексте и резолвятся, вопросы валидны', () => {
+  const tokensOf = (body) => new Set(body.toLowerCase().split(/\s+/).map((w) => w.replace(/^[^a-zäöüß0-9]+|[^a-zäöüß0-9]+$/g, '')).filter(Boolean));
+  for (const t of TEXTS) {
+    const toks = tokensOf(t.body);
+    for (const [k, v] of Object.entries(t.extra || {})) {
+      assert.equal(k, k.trim().toLowerCase(), `${t.id}: ключ extra '${k}' с пробелом/регистром никогда не сматчится`);
+      assert.ok(toks.has(k), `${t.id}: ключа extra '${k}' нет среди слов текста`);
+      if (v) assert.ok(BY_ID[v], `${t.id}: extra '${k}' -> отсутствует карточка ${v}`);
+    }
+    for (const q of t.questions) {
+      assert.ok(q.options.length >= 2 && q.correct >= 0 && q.correct < q.options.length, `${t.id}: битый вопрос`);
+    }
+  }
+});
 console.log(`\nПройдено юнит-проверок: ${passed}`);
