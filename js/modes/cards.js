@@ -73,6 +73,7 @@ function startSession(root, entries, ctx) {
   if (!queue.length) return;
   document.activeElement?.blur?.();
   let i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = queue.length;
+  let previewRolls = null; // rng-роллы превью: кнопка показывает ровно тот интервал, что применится
 
   const cardFor = (entry) => {
     const direction = ctx.cardDir === 'mix'
@@ -100,7 +101,7 @@ function startSession(root, entries, ctx) {
          ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`;
     const previews = flipped ? RATINGS.map(([key, label, cls], ri) => {
-      const { label: span } = reviewCard(getCardState(entry.id) || { state: 'new', step: 0, interval: 0, ease: 2.5, due: now }, key);
+      const { label: span } = reviewCard(getCardState(entry.id) || { state: 'new', step: 0, interval: 0, ease: 2.5, due: now }, key, undefined, () => previewRolls[key]);
       return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small><span class="kbd">${ri + 1}</span> ${esc(span)}</small></button>`;
     }).join('') : '';
 
@@ -149,13 +150,14 @@ function startSession(root, entries, ctx) {
   function flip() {
     if (flipped) return;
     flipped = true;
+    previewRolls = Object.fromEntries(RATINGS.map(([k]) => [k, Math.random()]));
     render();
   }
 
   function rate(key) {
     if (!flipped) return;
     const ok = key !== 'again';
-    schedule(current.entry.id, key);
+    schedule(current.entry.id, key, () => previewRolls[key]);
     recordAnswer(ok);
     if (ok) clearMistake(current.entry.id);
     else addMistake(current.entry.id, 'cards');
@@ -163,6 +165,7 @@ function startSession(root, entries, ctx) {
     done++;
     i++;
     flipped = false;
+    previewRolls = null;
     if (i >= queue.length) return finish();
     current = cardFor(queue[i]);
     render();

@@ -96,5 +96,35 @@ await check('store: save при переполнении возвращает fa
   assert.equal(store.save(), true);
   store.resetAll();
 });
-
+console.log('\n3. SRS');
+const { reviewCard, newCardState } = await import('../js/srs.js');
+await check('srs: rng детерминирует интервал (превью == применение)', () => {
+  const rev = { state: 'review', interval: 10, ease: 2.5, due: 0, reps: 3, lapses: 0, step: 0 };
+  const a = reviewCard(rev, 'good', 1000000, () => 0.5);
+  const b = reviewCard(rev, 'good', 1000000, () => 0.5);
+  assert.equal(a.state.interval, b.state.interval);
+  assert.equal(a.label, b.label);
+  const lo = reviewCard(rev, 'good', 1000000, () => 0);
+  const hi = reviewCard(rev, 'good', 1000000, () => 0.999);
+  assert.ok(lo.state.interval <= a.state.interval && a.state.interval <= hi.state.interval);
+});
+await check('srs: неизвестная оценка бросает TypeError, а не уходит в easy', () => {
+  assert.throws(() => reviewCard(newCardState(0), 'bogus', 0), TypeError);
+  assert.throws(() => reviewCard({ state: 'review', interval: 3, ease: 2.5, due: 0, reps: 1, lapses: 0 }, '', 0), TypeError);
+});
+await check('srs: переходы new → learning → review и again из review', () => {
+  const g1 = reviewCard(newCardState(1000), 'good', 1000).state;
+  assert.equal(g1.state, 'learning'); assert.equal(g1.step, 1); assert.equal(g1.due, 1000 + 10 * 60000);
+  const g2 = reviewCard(g1, 'good', 2000).state;
+  assert.equal(g2.state, 'review'); assert.equal(g2.interval, 1);
+  const again = reviewCard(g2, 'again', 3000);
+  assert.equal(again.state.state, 'relearning'); assert.equal(again.state.lapses, 1);
+  assert.match(again.label, /10 мин/);
+});
+await check('store.schedule с тем же rng даёт подпись как превью', () => {
+  store.resetAll();
+  store.schedule('srsCard', 'easy', () => 0.5);
+  const preview = reviewCard(newCardState(0), 'easy', 0, () => 0.5);
+  assert.equal(store.getCardState('srsCard').interval, preview.state.interval);
+});
 console.log(`\nПройдено юнит-проверок: ${passed}`);

@@ -205,9 +205,9 @@ export function getCardState(id) {
   return state.srs[id] || null;
 }
 
-export function schedule(id, rating) {
+export function schedule(id, rating, rng) {
   const prev = state.srs[id] || newCardState();
-  const { state: next, label } = reviewCard(prev, rating);
+  const { state: next, label } = reviewCard(prev, rating, Date.now(), rng);
   state.srs[id] = next;
   save();
   return { next, label };

@@ -37,9 +37,16 @@ export function formatSpan(ms) {
 }
 
 /** Возвращает новый состояние карточки и подпись интервала для кнопки */
-export function reviewCard(state, rating, now = Date.now()) {
+const RATINGS = ['again', 'hard', 'good', 'easy'];
+
+/**
+ * rng инъектируется, чтобы превью интервала на кнопке карточки могло
+ * воспроизвести ровно тот же результат, который потом применит schedule().
+ */
+export function reviewCard(state, rating, now = Date.now(), rng = Math.random) {
+  if (!RATINGS.includes(rating)) throw new TypeError(`Неизвестная оценка SRS: ${rating}`);
   const s = { ...state, last: now, reps: (state.reps || 0) + 1 };
-  const jitter = () => 0.95 + Math.random() * 0.1;
+  const jitter = () => 0.95 + rng() * 0.1;
 
   if (s.state === 'new' || s.state === 'learning') {
     if (rating === 'again') {
