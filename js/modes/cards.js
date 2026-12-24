@@ -1,4 +1,4 @@
-import { reviewCard, summarize, isDue, pluralDays } from '../srs.js';
+import { reviewCard, summarize } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
 import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';

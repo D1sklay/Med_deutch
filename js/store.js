@@ -1,5 +1,5 @@
 import { newCardState, reviewCard } from './srs.js';
-import { entryId, slug } from './data/helpers.js';
+import { slug } from './data/helpers.js';
 
 const KEY = 'deutsch_klinik_state_v1';
 const BACKUP_KEY = KEY + '_backup';
@@ -225,19 +225,6 @@ export function scheduleNew(id, rating = 'good') {
   return true;
 }
 
-export function gradeManually(id, status) {
-  // Для текстов/уроков: пометить слово как выученное на 4 дня без принудительного рейтинга
-  if (!state.srs[id]) {
-    const s = newCardState();
-    s.state = 'review';
-    s.interval = status === 'known' ? 21 : 4;
-    s.ease = 2.5;
-    s.due = Date.now() + s.interval * 86400000;
-    state.srs[id] = s;
-    save();
-  }
-}
-
 export function addMistake(id, mode = '') {
   const m = state.mistakes[id] || { count: 0, last: 0, modes: [] };
   m.count++;
@@ -359,5 +346,3 @@ export function resetAll() {
   save();
 }
 
-// Утилита для загрузки прогресса на страницу для экспорта
-export { todayKey };

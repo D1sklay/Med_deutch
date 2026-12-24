@@ -24,18 +24,6 @@ export function pluralDays(n) {
   return `${n} дней`;
 }
 
-export function formatSpan(ms) {
-  if (ms < DAY) {
-    const mins = Math.max(1, Math.round(ms / MIN));
-    if (mins < 60) return `${mins} мин`;
-    return `${Math.round(mins / 60)} ч`;
-  }
-  const days = Math.round(ms / DAY);
-  if (days < 30) return pluralDays(days);
-  if (days < 365) return `${Math.round(days / 30)} мес.`;
-  return `${(days / 365).toFixed(1).replace('.', ',')} года`;
-}
-
 /** Возвращает новый состояние карточки и подпись интервала для кнопки */
 const RATINGS = ['again', 'hard', 'good', 'easy'];
 
@@ -111,7 +99,6 @@ export function reviewCard(state, rating, now = Date.now(), rng = Math.random) {
   return { state: s, label: pluralDays(s.interval) };
 }
 
-export const isDue = (state, now = Date.now()) => !state || state.due <= now;
 export const isAnchored = (state) => !!state && state.state === 'review' && state.interval >= 21;
 
 export function cardStatus(state, now = Date.now()) {

@@ -70,5 +70,3 @@ export const w = (de, ru, track, level, topic, type = 'word', tip = '') =>
 export const p = (de, ru, track, level, topic, tip = '') =>
   mk('phrase', de, ru, track, level, topic, { tip });
 
-export const pluralArticle = (article) => article === 'das' ? 'die' : 'die';
-export const nounWithPlural = (entry) => entry.plural ? `die ${entry.plural}` : '';

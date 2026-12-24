@@ -1,8 +1,6 @@
 import { norm, shuffle } from './answer.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const uniq = (arr) => [...new Set(arr)];
-const cleanPromptWord = (s) => s.replace(/[.?!,;:„“"]+$/, '');
 const hasPlural = (e) => !!e.plural && e.plural !== '-';
 
 function distractors(entry, pool, getAnswer, n = 3) {
@@ -18,10 +16,6 @@ function distractors(entry, pool, getAnswer, n = 3) {
     if (out.length >= n) break;
   }
   return out;
-}
-
-export function entryText(entry) {
-  return entry.de;
 }
 
 export function makeChoice(entry, format, pool) {
@@ -274,4 +268,3 @@ export function buildQuestions(mode, entries, count = 12, opts = {}) {
   return qs;
 }
 
-export { cleanPromptWord, uniq };
