@@ -1,0 +1,178 @@
+/**
+ * Автоматическая проверка всех режимов и ключевых сценариев Deutsch Klinik.
+ * Запуск: npm install && npm test
+ * Использует легковесный DOM (linkedom), без реального браузера.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { parseHTML } from 'linkedom';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const { document, window } = parseHTML(html);
+
+const mem = new Map();
+const localStorage = {
+  getItem: (k) => mem.has(k) ? mem.get(k) : null,
+  setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: (k) => mem.delete(k),
+};
+Object.assign(globalThis, { window, document, localStorage, location: { hash: '' } });
+window.localStorage = localStorage;
+window.scrollTo = () => {};
+window.speechSynthesis = { getVoices: () => [], cancel() {}, speak() {}, addEventListener() {} };
+globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+globalThis.confirm = () => true;
+
+let passed = 0;
+const check = (label, fn) => {
+  try { fn(); passed++; console.log('  ✓', label); }
+  catch (e) { console.error('  ✕', label, '\n', e.stack || e); process.exitCode = 1; }
+};
+
+const errors = [];
+process.on('uncaughtException', (e) => errors.push(e.message));
+await import(path.join(ROOT, 'js/app.js'));
+
+const view = document.getElementById('view');
+const click = (sel, el = view) => {
+  const node = el.querySelector(sel);
+  assert.ok(node, `элемент не найден: ${sel}`);
+  node.dispatchEvent(new window.Event('click', { bubbles: true }));
+  return node;
+};
+const key = (k) => {
+  const e = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'key', { value: k });
+  Object.defineProperty(e, 'repeat', { value: false });
+  document.dispatchEvent(e);
+  return e;
+};
+const go = (mode) => {
+  location.hash = '#' + mode;
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.innerHTML.trim().length > 100, `пустой экран: ${mode}`);
+};
+
+console.log('1. Все разделы навигации');
+const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build',
+  'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
+for (const mode of MODES) check(`раздел ${mode}`, () => go(mode));
+
+console.log('2. Упражнения');
+for (const mode of ['quiz','typing','build','dictation','article','plural','numbers','sprint','mistakes']) {
+  check(`раунд ${mode}`, () => {
+    go(mode);
+    click('#startBtn');
+    if (view.querySelector('[data-opt]')) {
+      click('[data-opt]');
+      assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
+      click('#nextBtn');
+    } else if (view.querySelector('#answerInput')) {
+      const inp = view.querySelector('#answerInput');
+      inp.value = 'falsch';
+      click('#checkBtn');
+      assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
+    } else if (view.querySelector('[data-ti]')) {
+      click('[data-ti]');
+      click('#checkBtn');
+      assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
+    }
+  });
+}
+
+console.log('3. Карточки: направления и клавиатура');
+check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
+const setSelect = (sel, value) => {
+  const node = view.querySelector(sel);
+  Object.defineProperty(node, 'value', { value, configurable: true });
+  node.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
+check('RU→DE: на обороте немецкое слово', () => {
+  go('cards');
+  setSelect('#dirSel', 'ru_de');
+  click('#startBtn');
+  assert.ok(view.querySelector('.card-front-ru'), 'нет русского вопроса');
+  click('#flashcard');
+  assert.ok(view.querySelector('.word-de.lg'), 'нет немецкого ответа');
+  assert.ok(view.querySelector('[data-rate="good"]'), 'нет оценок');
+});
+check('DE→RU: на лицевой немецкое, на обороте русский перевод', () => {
+  go('cards');
+  setSelect('#dirSel', 'de_ru');
+  click('#startBtn');
+  const front = view.querySelector('.flashcard').textContent;
+  assert.ok(!view.querySelector('.card-front-ru'), 'лицевая сторона должна быть немецкой');
+  assert.ok(front.includes('ВСПОМНИТЕ ПЕРЕВОД'));
+  click('#flashcard');
+  assert.ok(view.querySelector('.back-ru'), 'нет русского перевода на обороте');
+  assert.ok(view.querySelector('.back-ru').textContent.trim().length > 1);
+});
+check('клавиши Пробел / Enter / 1–4 работают в сессии карточек', () => {
+  go('cards');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-rate]'), null);
+  key(' ');
+  assert.ok(view.querySelector('[data-rate]'), 'Пробел не перевернул карточку');
+  key('3');
+  assert.equal(view.querySelector('[data-rate]'), null, 'оценка клавишей 3 не сработала');
+  assert.ok(view.querySelector('.pill')?.textContent.includes('1 /'));
+  key('Enter');
+  assert.ok(view.querySelector('[data-rate]'), 'Enter не перевернул следующую карточку');
+});
+
+console.log('4. Остальные сценарии');
+check('уроки: открытие и проверка', () => {
+  go('lessons');
+  click('.lesson-tile');
+  click('#checkLesson');
+  assert.ok(view.querySelector('[data-opt]'));
+});
+check('диалоги: выбор реплики и разбор', () => {
+  go('dialogues');
+  click('.dlg-tile');
+  click('[data-ci]');
+  assert.ok(view.querySelector('#dlgNext'));
+});
+check('чтение: глосса и вопрос', () => {
+  go('reading');
+  click('.read-tile');
+  if (view.querySelector('[data-gloss]')) click('[data-gloss]');
+  if (view.querySelector('[data-qo]')) click('[data-qo]');
+});
+check('грамматика: генератор правил', () => {
+  go('grammar');
+  click('[data-rule]');
+  assert.ok(view.querySelector('[data-opt]'));
+});
+check('shadowing: запуск сессии', () => {
+  go('shadow');
+  click('#startBtn');
+  assert.ok(view.querySelector('#micBtn'));
+});
+check('словарь: добавление своей карточки', () => {
+  go('dictionary');
+  click('#toggleForm');
+  const form = view.querySelector('#addForm');
+  form.querySelector('[name=de]').setAttribute('value', 'der Testbefund');
+  form.querySelector('[name=ru]').setAttribute('value', 'тестовый результат');
+  form.querySelector('[name=article]').setAttribute('value', 'der');
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok(view.innerHTML.includes('Testbefund'));
+});
+
+console.log('5. Статические файлы');
+check('все ссылки из index.html и sw.js существуют', () => {
+  const urls = new Set([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]));
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  for (const m of sw.matchAll(/'(\.\/[^']+)'/g)) urls.add(m[1]);
+  for (const u of urls) {
+    if (u.startsWith('data:')) continue;
+    assert.ok(fs.existsSync(path.join(ROOT, u)), `отсутствует файл: ${u}`);
+  }
+});
+
+check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
+console.log(`\nПройдено проверок: ${passed}`);
