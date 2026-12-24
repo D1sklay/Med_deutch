@@ -98,7 +98,7 @@ const ctx = {
 };
 
 function buildNav() {
-  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">✚</span> Deutsch Klinik</div>` +
+  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">✚</span><div><div class="brand-title">Deutsch Klinik</div><span class="brand-sub">Атлас врача · A0 → A2</span></div></div>` +
     NAV.map((g) => `<div class="nav-group"><div class="nav-group-title">${g.group}</div>
       ${g.items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${ico}</span><span>${label}</span><span class="badge" data-badge="${id}"></span></button>`).join('')}
     </div>`).join('');
@@ -154,6 +154,9 @@ function updateBadges() {
   document.querySelectorAll('[data-nav].active').forEach((el) => el.classList.remove('active'));
   const mode = currentMode();
   document.querySelectorAll(`[data-nav="${mode}"]`).forEach((el) => el.classList.add('active'));
+  const label = NAV.flatMap((g) => g.items).find(([id]) => id === mode)?.[2] || 'Обзор';
+  const sec = document.getElementById('topbarSection');
+  if (sec) sec.textContent = label;
 }
 
 function currentMode() {
