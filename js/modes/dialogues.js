@@ -33,6 +33,11 @@ export function renderDialogues(root, ctx) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(t.dataset.id); }
       });
     });
+    if (ctx.pendingTileId) {
+      const id = ctx.pendingTileId;
+      ctx.pendingTileId = null;
+      if (DIALOGUES.some((x) => x.id === id)) open(id);
+    }
   }
 
   function open(id) {

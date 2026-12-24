@@ -221,6 +221,17 @@ await check('shadowing: уход с экрана останавливает ми
   }
 });
 
+await check('dashboard: кнопки «следующий урок/диалог» открывают цель без таймаутов', () => {
+  go('home');
+  click('#nextLessonBtn');
+  window.dispatchEvent(new window.Event('hashchange')); // как браузер после смены хэша
+  assert.ok(view.querySelector('#checkLesson'), 'следующий урок не открыт');
+  go('home');
+  click('#nextDlgBtn');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backDlg'), 'следующий диалог не открыт');
+});
+
 console.log('5. Дизайн-система');
 await check('все CSS-переменные определены', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');

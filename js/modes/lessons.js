@@ -37,6 +37,12 @@ export function renderLessons(root, ctx) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLesson(tile.dataset.id); }
       });
     });
+    // Переход с дашборда («Следующий урок»): открыть целевой урок сразу при первом рендере списка.
+    if (ctx.pendingTileId) {
+      const id = ctx.pendingTileId;
+      ctx.pendingTileId = null;
+      if (LESSONS.some((x) => x.id === id)) openLesson(id);
+    }
   }
 
   function openLesson(id) {
