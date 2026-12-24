@@ -50,6 +50,19 @@ export function renderShadow(root, ctx) {
 function start(root, ctx, items) {
   let i = 0, done = 0, comparing = false, lastResult = null;
   let selfRated = false;
+  let recognition = null;
+  let cancelled = false;
+
+  // Уход с экрана (app.js зовёт ctx.cleanup перед рендером другого режима):
+  // останавливаем микрофон и помечаем сессию отменённой, чтобы поздние
+  // колбэки распознавания не писали в чужой экран (root — общий #view).
+  ctx.cleanup = () => {
+    cancelled = true;
+    if (recognition) {
+      try { if (recognition.abort) recognition.abort(); else recognition.stop?.(); } catch (_) { /* уже остановился */ }
+      recognition = null;
+    }
+  };
 
   function render() {
     const item = items[i];
@@ -83,13 +96,14 @@ function start(root, ctx, items) {
   }
 
   function listen() {
-    if (comparing) return;
+    if (comparing || cancelled) return;
     comparing = true;
     const item = items[i];
     const box = root.querySelector('#micResult');
     box.innerHTML = '<div class="pill warn">Слушаю… скажите фразу</div>';
-    recognize({
+    recognition = recognize({
       onResult: (heard) => {
+        if (cancelled) return;
         const res = compareSpoken(item.text, heard);
         lastResult = res;
         const words = res.words.map((w) => `<span class="${w.ok ? '' : 'bad'}" style="${w.ok ? 'color:var(--ok)' : ''}">${esc(w.word)}</span>`).join(' ');
@@ -101,15 +115,16 @@ function start(root, ctx, items) {
         showRate();
       },
       onError: (msg) => {
+        if (cancelled) return;
         box.innerHTML = `<div class="small muted">${esc(msg)}</div>`;
         showRate();
       },
-      onEnd: () => { comparing = false; },
+      onEnd: () => { comparing = false; recognition = null; },
     });
   }
 
   function showRate() {
-    if (selfRated) return;
+    if (selfRated || cancelled) return;
     selfRated = true;
     const score = lastResult?.score;
     root.querySelector('#rateSlot').innerHTML = `<div class="small muted" style="margin-bottom:8px">Как прошло повторение?</div>

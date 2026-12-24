@@ -198,6 +198,29 @@ await check('уроки и чтение: плитки и глоссы откры
   assert.ok(view.querySelector('#addCardBtn'), 'Enter не открыл глоссу');
 });
 
+await check('shadowing: уход с экрана останавливает микрофон, поздний результат игнорируется', () => {
+  const instances = [];
+  window.SpeechRecognition = class {
+    constructor() { this.aborted = false; instances.push(this); }
+    start() {}
+    abort() { this.aborted = true; }
+    stop() {}
+  };
+  try {
+    go('shadow');
+    click('#startBtn');
+    click('#micBtn');
+    assert.equal(instances.length, 1, 'recognizer не создан');
+    const rec = instances[0];
+    go('home'); // hashchange -> app render -> ctx.cleanup() сессии shadowing
+    assert.equal(rec.aborted, true, 'микрофон не остановлен при уходе с экрана');
+    rec.onresult?.({ results: [[{ transcript: 'Hallo' }]] }); // поздний результат после ухода
+    assert.ok(!view.innerHTML.includes('Распознано'), 'поздний результат попал на экран');
+  } finally {
+    delete window.SpeechRecognition;
+  }
+});
+
 console.log('5. Дизайн-система');
 await check('все CSS-переменные определены', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
