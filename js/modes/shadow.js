@@ -117,6 +117,7 @@ function start(root, ctx, items, backFn) {
   function listen(curGen) {
     if (comparing) return;
     comparing = true;
+    let settled = false;
     const item = items[i];
     const box = root.querySelector('#micResult');
     if (!box) { comparing = false; return; }
@@ -124,6 +125,7 @@ function start(root, ctx, items, backFn) {
     recognize({
       onResult: (heard) => {
         if (curGen !== gen) return;
+        settled = true;
         comparing = false;
         const res = compareSpoken(item.text, heard);
         lastResult = res;
@@ -140,12 +142,21 @@ function start(root, ctx, items, backFn) {
       },
       onError: (msg) => {
         if (curGen !== gen) return;
+        settled = true;
         comparing = false;
         const resBox = root.querySelector('#micResult');
         if (resBox) resBox.innerHTML = `<div class="small muted">${esc(msg)}</div>`;
         showRate();
       },
-      onEnd: () => { if (curGen === gen) comparing = false; },
+      onEnd: () => {
+        if (curGen !== gen) return;
+        comparing = false;
+        if (!settled) {
+          const resBox = root.querySelector('#micResult');
+          if (resBox) resBox.innerHTML = '<div class="small muted">Речь не распознана. Попробуйте сказать чётче или выберите оценку вручную ниже.</div>';
+          showRate();
+        }
+      },
     });
   }
 
@@ -172,7 +183,7 @@ function start(root, ctx, items, backFn) {
     const ok = key !== 'again';
     recordAnswer(ok);
     if (item.entry?.id) {
-      schedule(item.entry.id, ok ? 'good' : 'again');
+      schedule(item.entry.id, key);
       if (ok) clearMistake(item.entry.id); else addMistake(item.entry.id, 'shadow');
     }
     beep(ok ? 'ok' : 'bad', ctx.getSettings().beep !== false);

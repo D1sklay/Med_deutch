@@ -144,14 +144,15 @@ export function makePluralTyping(entry) {
 }
 
 export function makeDictation(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length <= 10 && Math.random() < 0.45)
-    ? entry.ex.de : entry.de;
+  const useEx = Boolean(entry.ex?.de && entry.ex.de.split(' ').length <= 10 && Math.random() < 0.45);
+  const text = useEx ? entry.ex.de : entry.de;
+  const translation = useEx ? entry.ex.ru : entry.ru;
   return {
     kind: 'type',
     prompt: 'Диктант: слушайте и запишите фразу по-немецки',
-    sub: 'Опечатки и раскладка ae/ä, oe/ö, ue/ü, ss/ß прощаются',
+    sub: translation,
     answer: text,
-    explain: `${text} — ${entry.ru}`,
+    explain: `${text} — ${translation}`,
     speak: text,
     entryId: entry.id,
     dictation: true,
@@ -159,10 +160,18 @@ export function makeDictation(entry) {
   };
 }
 
+export function buildTextFor(entry) {
+  return (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+}
+
+export function canAskBuild(entry) {
+  return Boolean(entry && buildTextFor(entry).split(/\s+/).filter(Boolean).length >= 3);
+}
+
 export function makeBuild(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+  const text = buildTextFor(entry);
   const words = text.split(/\s+/).filter(Boolean);
-  if (words.length < 3) return makeTyping(entry);
+  if (words.length < 3) return null;
   return {
     kind: 'build',
     prompt: 'Соберите немецкую фразу из слов',
@@ -295,11 +304,7 @@ export function buildQuestions(mode, entries, count = 12, opts = {}) {
   } else if (mode === 'plural') {
     eligible = pool.filter(canAskPlural);
   } else if (mode === 'build') {
-    const longEnough = pool.filter((e) => {
-      const text = (e.ex?.de && e.ex.de.split(' ').length >= 4) ? e.ex.de : e.de;
-      return text.split(/\s+/).filter(Boolean).length >= 3;
-    });
-    if (longEnough.length) eligible = longEnough;
+    eligible = pool.filter(canAskBuild);
   } else if (mode === 'quiz' && opts.formats?.length) {
     if (opts.formats.every((f) => f === 'article')) eligible = pool.filter(canAskArticle);
     else if (opts.formats.every((f) => f === 'plural')) eligible = pool.filter(canAskPlural);

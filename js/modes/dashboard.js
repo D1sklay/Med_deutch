@@ -169,14 +169,14 @@ export function renderDashboard(root, ctx) {
 
   root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => ctx.go(b.dataset.go)));
   const openNextLesson = () => {
+    ctx.pendingTileId = nextLesson.id;
     ctx.go('lessons');
-    setTimeout(() => root.querySelector(`[data-id="${nextLesson.id}"]`)?.click(), 30);
   };
   root.querySelector('#nextLessonBtn').addEventListener('click', openNextLesson);
   root.querySelector('#nextLessonBtn2').addEventListener('click', openNextLesson);
   root.querySelector('#nextDlgBtn').addEventListener('click', () => {
+    ctx.pendingTileId = nextDialogue.id;
     ctx.go('dialogues');
-    setTimeout(() => root.querySelector(`[data-id="${nextDialogue.id}"]`)?.click(), 30);
   });
   root.querySelectorAll('[data-topic]').forEach((b) => b.addEventListener('click', () => {
     if (ctx.setFilter) ctx.setFilter({ track: 'all', level: 'all', topic: b.dataset.topic, query: '' }, 'quiz');

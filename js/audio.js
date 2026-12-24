@@ -22,7 +22,7 @@ function loadVoices() {
   const s = synth();
   if (!s) return [];
   const list = s.getVoices() || [];
-  if (list.length) voicesCache = list;
+  if (list.length || !voicesCache.length) voicesCache = list;
   return voicesCache;
 }
 
@@ -34,7 +34,7 @@ if (synth()) {
 
 /** Немецкие голоса: сначала de-DE, затем de / de-AT / de-CH, локальные предпочтительнее. */
 export function germanVoices() {
-  const all = voicesCache.length ? voicesCache : loadVoices();
+  const all = loadVoices();
   const score = (v) => (/^de[-_]DE$/i.test(v.lang) ? 3 : /^de$/i.test(v.lang) ? 2 : 0) + (v.localService ? 1 : 0);
   return all
     .filter((v) => /^de($|[-_])/i.test(v.lang))
@@ -42,14 +42,19 @@ export function germanVoices() {
 }
 
 export function allVoicesForUI() {
-  const all = voicesCache.length ? voicesCache : loadVoices();
+  const all = loadVoices();
   const de = germanVoices();
   return de.length ? de : all.slice(0, 20);
 }
 
-/** API синтеза речи есть (голос может подгрузиться позже, особенно на iOS). */
+/** API синтеза речи есть и доступен немецкий голос (или голоса ещё загружаются асинхронно). */
 export function ttsAvailable() {
-  return !!synth() && (typeof SpeechSynthesisUtterance !== 'undefined' || !!(win() && 'SpeechSynthesisUtterance' in window));
+  if (!synth() || (typeof SpeechSynthesisUtterance === 'undefined' && !(win() && 'SpeechSynthesisUtterance' in window))) {
+    return false;
+  }
+  const all = loadVoices();
+  if (all.length > 0) return germanVoices().length > 0;
+  return true;
 }
 
 /** Вызывается на первом касании: разблокирует TTS в iOS и обновляет голоса. */

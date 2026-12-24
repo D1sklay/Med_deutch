@@ -9,6 +9,7 @@ import { getState, getSettings, setSetting } from './store.js';
 import { isDue } from './srs.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
 import { buildQuestions } from './exercises.js';
+import { setKnownWords } from './answer.js';
 import { runDrill } from './modes/drill.js';
 import { renderDashboard } from './modes/dashboard.js';
 import { renderLessons } from './modes/lessons.js';
@@ -60,6 +61,7 @@ const BOTTOM = [
   ['__menu', 'more', 'Ещё'],
 ];
 
+const VALID_MODES = new Set(NAV.flatMap((g) => g.items).map(([id]) => id));
 const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '' });
 const modeFilters = new Map();
 
@@ -74,8 +76,11 @@ let swRegistration = null;
 let waitingSW = null;
 let userRequestedReload = false;
 
+const refreshKnownWords = () => setKnownWords(allEntries(getState().custom));
+
 const ctx = {
   mode: 'home',
+  pendingTileId: null,
   filter: defaultFilter(),
   setFilter: (patch, mode = ctx.mode) => {
     const cur = modeFilters.get(mode) || defaultFilter();
@@ -93,6 +98,7 @@ const ctx = {
   getEntry: (id) => getEntry(id, getState().custom),
   getSettings,
   getState,
+  refreshKnownWords,
   speak: (text, slow = false) => {
     const s = getSettings();
     speak(text, { rate: s.rate, voiceURI: s.voiceURI, slow });
@@ -126,8 +132,9 @@ const ctx = {
   go: (mode) => {
     stopSpeaking();
     cancelRecognition();
-    if (location.hash === `#${mode}`) render();
-    else location.hash = `#${mode}`;
+    const safeMode = VALID_MODES.has(mode) ? mode : 'home';
+    if (location.hash === `#${safeMode}`) render();
+    else location.hash = `#${safeMode}`;
   },
   rerender: () => render(),
   applyTheme: () => {
@@ -138,7 +145,9 @@ const ctx = {
   startSession: (mode, entries) => {
     const pool = [...entries];
     const run = () => {
-      const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, pool, Math.min(15, pool.length), {});
+      const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, pool, Math.min(15, pool.length), {
+        pool: allEntries(getState().custom),
+      });
       if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
       ctx.cleanup?.();
       runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
@@ -257,7 +266,7 @@ function updateBadges() {
 
 function currentMode() {
   const m = (location.hash || '#home').slice(1);
-  return document.querySelector(`[data-nav="${m}"]`) ? m : 'home';
+  return VALID_MODES.has(m) ? m : 'home';
 }
 
 function render() {
@@ -296,6 +305,9 @@ function render() {
 }
 
 window.addEventListener('hashchange', render);
+window.addEventListener('dk:save-error', () => {
+  ctx.toast('Не удалось сохранить прогресс — сделайте экспорт JSON в Настройках');
+});
 window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
 // iOS Safari / Android Chrome: первый жест разблокирует синтез речи, возврат на
 // вкладку обновляет список голосов (на телефоне они часто грузятся с задержкой).
@@ -304,11 +316,32 @@ document.addEventListener('touchstart', primeSpeech, { capture: true, once: true
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { primeSpeech(); updateSpeechStatus(); }
 });
+refreshKnownWords();
 buildNav();
 render();
 if (typeof MutationObserver !== 'undefined') {
-  // Подхватываем select'ы, появляющиеся при перерисовке блоков результатов.
-  new MutationObserver(() => enhanceSelects(view)).observe(view, { childList: true, subtree: true });
+  // Подхватываем только новые неулучшенные select'ы, объединяя мутации в один кадр rAF.
+  let selectRaf = 0;
+  const hasUnenhancedSelect = (node) =>
+    node.nodeType === 1 && (
+      Boolean(node.matches?.('select:not([data-dropdown-ready]):not([data-filter="topic"])'))
+      || Boolean(node.querySelector?.('select:not([data-dropdown-ready]):not([data-filter="topic"])'))
+    );
+  new MutationObserver((mutations) => {
+    if (selectRaf) return;
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (hasUnenhancedSelect(n)) {
+          const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 0);
+          selectRaf = raf(() => {
+            selectRaf = 0;
+            enhanceSelects(view);
+          });
+          return;
+        }
+      }
+    }
+  }).observe(view, { childList: true, subtree: true });
 }
 
 const nav = globalThis.navigator || window.navigator;

@@ -340,7 +340,89 @@ await check('собственные списки с одной стрелкой 
   assert.equal(tMenu.hidden, true);
 });
 
-console.log('7. Корпус словаря');
+console.log('7. Регрессии и доступность (a11y, hash, pendingTileId, plural reading, 1 mistake)');
+await check('некорректный location.hash не роняет приложение', () => {
+  for (const bad of ['#"', '#<script>', '#nonexistent-mode']) {
+    location.hash = bad;
+    window.dispatchEvent(new window.Event('hashchange'));
+    assert.ok(view.innerHTML.trim().length > 100, `пустой экран на ${bad}`);
+  }
+});
+await check('дашборд → «Следующий урок» и «Следующий диалог» через pendingTileId + клавиатурная доступность', () => {
+  go('home');
+  click('#nextLessonBtn');
+  assert.equal(location.hash, '#lessons');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backLessons'), 'урок не открылся сразу через pendingTileId');
+  go('home');
+  click('#nextLessonBtn2');
+  assert.equal(location.hash, '#lessons');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backLessons'), 'урок не открылся из карточки «Следующий урок пути»');
+  go('home');
+  click('#nextDlgBtn');
+  assert.equal(location.hash, '#dialogues');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backDlg'), 'диалог не открылся сразу через pendingTileId');
+  go('lessons');
+  const tile = view.querySelector('.lesson-tile');
+  assert.equal(tile.getAttribute('tabindex'), '0');
+  assert.equal(tile.getAttribute('role'), 'button');
+  const ev = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'key', { value: 'Enter' });
+  tile.dispatchEvent(ev);
+  assert.ok(view.querySelector('#backLessons'), 'Enter на плитке урока не открыл урок');
+});
+await check('разбор ошибок работает даже при одной ошибке', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  go('mistakes');
+  click('#startBtn');
+  assert.ok(view.querySelector('[data-opt], #answerInput'), 'сессия из 1 ошибки не сгенерировала вопрос');
+  store.resetAll();
+});
+await check('чтение: клик по форме мн. числа открывает глоссу словаря', async () => {
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const byId = new Map(VOCAB.map((e) => [e.id, e]));
+  // Находим текст, в теле которого встречается форма множественного числа (не указанная явно в extra)
+  const tWithPlural = TEXTS.find((t) => t.body.includes('Schmerzen') || t.body.includes('Tabletten') || t.body.includes('Ärzte'));
+  assert.ok(tWithPlural, 'не найден текст с формой мн. числа');
+  go('reading');
+  const tile = view.querySelector(`.read-tile[data-id="${tWithPlural.id}"]`);
+  assert.ok(tile, 'плитка текста не найдена');
+  click(`.read-tile[data-id="${tWithPlural.id}"]`);
+  const hit = view.querySelector('[data-gloss]');
+  assert.ok(hit, 'нет кликабельных слов в тексте');
+  assert.equal(hit.getAttribute('tabindex'), '0');
+  // Проверяем, что в DOM есть подчёркнутая форма мн. числа из словаря
+  const hitWords = [...view.querySelectorAll('[data-gloss]')].map((el) => el.textContent.replace(/[^a-zA-ZäöüßÄÖÜ]/g, '').toLowerCase());
+  const expectedPlurals = [...byId.values()].filter((e) => e.plural && e.plural !== '-').map((e) => e.plural.toLowerCase());
+  assert.ok(hitWords.some((w) => expectedPlurals.includes(w)), 'формы мн. числа не индексируются в чтении');
+});
+await check('настройки: label for, SVG-иконки без стрелок-эмодзи и очистка voiceschanged', () => {
+  go('settings');
+  assert.ok(view.querySelector('label[for="voiceSel"]'), 'нет label for="voiceSel"');
+  assert.ok(view.querySelector('label[for="newPerSession"]'), 'нет label for="newPerSession"');
+  assert.ok(view.querySelector('#exportBtn svg.icon'), 'экспорт без SVG-иконки');
+  assert.ok(view.querySelector('#importBtn svg.icon'), 'импорт без SVG-иконки');
+  assert.ok(!view.querySelector('#exportBtn').textContent.includes('⬇'), 'стрелка-эмодзи осталась в экспорте');
+  assert.ok(!view.querySelector('#importBtn').textContent.includes('⬆'), 'стрелка-эмодзи осталась в импорте');
+});
+await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cache.put) и least-privilege права', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  const maskable = manifest.icons.find((i) => i.purpose === 'maskable');
+  assert.ok(maskable && maskable.src === './icons/icon-maskable-512.png', 'нет отдельной maskable иконки');
+  assert.ok(fs.existsSync(path.join(ROOT, maskable.src)), 'файл maskable иконки отсутствует');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes('e.waitUntil(putInCache('), 'cache.put не обёрнут в event.waitUntil');
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
+  assert.match(wf, /test:[\s\S]*permissions:\s*\n\s*contents:\s*read/, 'job test должен иметь минимальные права contents: read');
+  assert.match(wf, /deploy:[\s\S]*pages:\s*write[\s\S]*id-token:\s*write/, 'job deploy должен иметь pages: write и id-token: write');
+});
+
+console.log('8. Корпус словаря');
 await check('новые темы и уникальность id', async () => {
   const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
   assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);

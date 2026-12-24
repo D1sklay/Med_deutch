@@ -1,6 +1,7 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
 import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
+import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
@@ -19,8 +20,12 @@ export function runDrill(root, ctx, cfg) {
 
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
-  let timeLeft = seconds, timer = null;
+  let timeLeft = seconds, timer = null, endsAt = 0, speakTimer = null;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
+
+  function clearSpeakTimer() {
+    if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; }
+  }
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -29,6 +34,7 @@ export function runDrill(root, ctx, cfg) {
   }
   ctx.cleanup = () => {
     stopTimer();
+    clearSpeakTimer();
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
     keyHandler = null;
   };
@@ -44,6 +50,7 @@ export function runDrill(root, ctx, cfg) {
 
   function finish() {
     stopTimer();
+    clearSpeakTimer();
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed) recordSprint(correct);
@@ -90,11 +97,13 @@ export function runDrill(root, ctx, cfg) {
   }
 
   function show() {
+    if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
+    clearSpeakTimer();
     locked = false;
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
-    const isPlural = q.kind === 'plural' && Boolean(q.entry && q.ruleHint);
+    const isPlural = q.kind === 'plural' && Boolean(q.entry);
     buildTokens = q.kind === 'build' ? [...q.tokens] : [];
     buildUsed = [];
     buildUsedIdx = [];
@@ -114,7 +123,8 @@ export function runDrill(root, ctx, cfg) {
     } else {
       const hintBtn = q.hintWord || q.dictation
         ? `<button class="btn sm ghost" id="hintBtn" type="button">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
-      const ruleHintBlock = isPlural
+      const hasRuleHint = isPlural && Boolean(q.ruleHint);
+      const ruleHintBlock = hasRuleHint
         ? `<div class="row" style="justify-content:center;margin-bottom:12px"><button class="btn sm ghost" id="ruleHintBtn" type="button" aria-expanded="false">${icon('lightbulb')} Подсказка: сценарий</button></div>
           <div class="rule-hint" id="ruleHintBox" hidden>
             <div class="rule-hint__head">
@@ -155,14 +165,14 @@ export function runDrill(root, ctx, cfg) {
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
-        ${isPlural ? '<span><span class="kbd">H</span> правило</span>' : ''}
+        ${isPlural && q.ruleHint ? '<span><span class="kbd">H</span> правило</span>' : ''}
         ${isChoice ? `<span><span class="kbd">1–${Math.min(9, q.options.length)}</span> выбор</span>` : ''}
       </div>
     </div>`;
     bindSpeak(root, ctx);
 
     if (q.speak && (q.dictation || ctx.getSettings().autoSpeak)) {
-      setTimeout(() => ctx.speak(q.speak, q.dictation), 220);
+      speakTimer = setTimeout(() => { speakTimer = null; ctx.speak(q.speak, q.dictation); }, 220);
     }
 
     const toggleRuleHint = () => {
@@ -255,6 +265,11 @@ export function runDrill(root, ctx, cfg) {
 
   function submit(typed) {
     if (locked) return;
+    if (timed && endsAt && Date.now() >= endsAt) {
+      timeLeft = 0;
+      finish();
+      return;
+    }
     if (!typed || !String(typed).trim()) {
       ctx.toast('Введите ответ или выберите вариант');
       return;
@@ -340,13 +355,13 @@ export function runDrill(root, ctx, cfg) {
   }
 
   if (timed) {
+    endsAt = Date.now() + seconds * 1000;
     timer = setInterval(() => {
-      timeLeft--;
-      const p = root.querySelector('#timerPill');
+      timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       const v = root.querySelector('#timerVal');
       if (v) v.textContent = timeLeft;
       if (timeLeft <= 0) finish();
-    }, 1000);
+    }, 250);
   }
 
   show();

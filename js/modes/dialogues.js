@@ -1,8 +1,8 @@
 import { DIALOGUES } from '../data/dialogues.js';
 import { icon } from '../ui/icons.js';
 import { markDone, isDone, getState, recordAnswer } from '../store.js';
-import { esc, speakBtn, bindSpeak } from '../ui/common.js';
-import { checkAnswer } from '../answer.js';
+import { esc, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
+import { checkAnswer, shuffle } from '../answer.js';
 import { beep } from '../audio.js';
 
 const WHO = {
@@ -21,7 +21,7 @@ export function renderDialogues(root, ctx) {
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
-      <div class="grid cols2">${DIALOGUES.map((d) => `<div class="card clickable dlg-tile" data-id="${d.id}">
+      <div class="grid cols2">${DIALOGUES.map((d) => `<div class="card clickable dlg-tile" data-id="${d.id}" tabindex="0" role="button">
         <div class="row between"><span class="pill ${d.track === 'klinik' ? 'accent' : ''}">${d.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
           <span class="pill ${isDone('doneDialogues', d.id) ? 'ok' : ''}">${isDone('doneDialogues', d.id) ? '✓ пройден' : d.level}</span></div>
         <h3 style="margin-top:10px">${esc(d.title)}</h3>
@@ -29,13 +29,20 @@ export function renderDialogues(root, ctx) {
         <div class="tiny muted" style="margin-top:8px">${d.lines.filter((l) => l.who === 'ich').length} ваших реплик</div>
       </div>`).join('')}</div>
     </div>`;
-    root.querySelectorAll('.dlg-tile').forEach((t) => t.addEventListener('click', () => open(t.dataset.id)));
+    root.querySelectorAll('.dlg-tile').forEach((t) => bindClickable(t, () => open(t.dataset.id)));
+    if (ctx.pendingTileId) {
+      const id = ctx.pendingTileId;
+      ctx.pendingTileId = null;
+      if (DIALOGUES.some((x) => x.id === id)) open(id);
+    }
   }
 
   function open(id) {
     const d = DIALOGUES.find((x) => x.id === id);
     let step = 0, correct = 0, answered = 0;
     let speakTimer = null;
+    let activeChoices = [];
+    let lastShuffledStep = -1;
     const stream = [];
     const userRole = d.lines.some((l) => l.who === 'arzt' || l.who === 'kollege' || l.who === 'pflege') ? 'Вы — пациент' : 'Вы — врач';
 
@@ -47,9 +54,13 @@ export function renderDialogues(root, ctx) {
       let choicesHTML = '';
       const line = d.lines[step];
       if (line && line.who === 'ich') {
+        if (lastShuffledStep !== step) {
+          activeChoices = shuffle(line.choices);
+          lastShuffledStep = step;
+        }
         choicesHTML = `<div class="card" style="margin-top:16px">
           <h3>Ваш ход · выберите реплику</h3>
-          <div class="options">${line.choices.map((c, i) =>
+          <div class="options">${activeChoices.map((c, i) =>
             `<button class="opt" data-ci="${i}"><span class="kbd">${i + 1}</span> &nbsp;${esc(c.de)}<div class="small muted" style="font-weight:400;margin-top:2px">${esc(c.ru)}</div></button>`).join('')}</div>
           <div class="row" style="margin-top:12px">
             <button class="btn sm ghost" id="freeBtn">${icon('edit')} Написать свой вариант</button>
@@ -82,7 +93,7 @@ export function renderDialogues(root, ctx) {
       }
 
       if (currentLine && currentLine.who === 'ich') {
-        root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(currentLine.choices[+b.dataset.ci])));
+        root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(activeChoices[+b.dataset.ci])));
         root.querySelector('#freeBtn').addEventListener('click', () => {
           root.querySelector('#freeBox').innerHTML = `<div class="row" style="margin-top:10px">
             <input id="freeInput" class="field grow" autocomplete="off" placeholder="Напишите по-немецки…">
@@ -90,7 +101,7 @@ export function renderDialogues(root, ctx) {
           const checkFree = () => {
             const typed = (root.querySelector('#freeInput')?.value || '').trim();
             if (!typed) { ctx.toast('Напишите реплику по-немецки'); return; }
-            const good = currentLine.choices.find((c) => c.ok);
+            const good = activeChoices.find((c) => c.ok);
             const ok = checkAnswer(typed, good.de).ok;
             choose({ ...good, de: typed, ru: 'Ваш вариант', ok, why: ok ? 'Смысл совпадает с ожидаемой репликой.' : `Лучше сказать: «${good.de}» — ${good.ru}` });
           };
@@ -107,7 +118,7 @@ export function renderDialogues(root, ctx) {
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         if (/^[1-9]$/.test(e.key) && currentLine?.who === 'ich' && !root.querySelector('#dlgFeedback')?.innerHTML) {
-          const c = currentLine.choices[+e.key - 1];
+          const c = activeChoices[+e.key - 1];
           if (c) { e.preventDefault(); choose(c); }
         }
       };

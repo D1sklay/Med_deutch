@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
 import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake } from '../store.js';
-import { esc, deHTML, speakBtn, bindSpeak } from '../ui/common.js';
+import { esc, deHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
 
 function buildLookup(entries, text) {
   const map = {};
@@ -12,6 +12,13 @@ function buildLookup(entries, text) {
     const keys = [e.stem || e.de, e.de];
     for (const k of keys) {
       const nk = norm(k);
+      if (nk && !map[nk]) map[nk] = e;
+    }
+  }
+  // Формы множественного числа добавляем после базовых, чтобы не перекрывать омонимы ед. числа
+  for (const e of entries) {
+    if (e.plural && e.plural !== '-') {
+      const nk = norm(e.plural);
       if (nk && !map[nk]) map[nk] = e;
     }
   }
@@ -50,14 +57,14 @@ export function renderReading(root, ctx) {
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('reading', 'head-ico')}<span>Чтение с подсказкой</span></h1>
       <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение.</p>
-      <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}">
+      <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}" tabindex="0" role="button">
         <div class="row between"><span class="pill ${t.track === 'klinik' ? 'accent' : ''}">${t.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
           <span class="pill ${isDone('doneTexts', t.id) ? 'ok' : ''}">${isDone('doneTexts', t.id) ? '✓ прочитано' : t.level}</span></div>
         <h3 style="margin-top:10px">${esc(t.title)}</h3>
         <div class="small muted">${esc(t.ruTitle)} · ${t.questions.length} вопроса</div>
       </div>`).join('')}</div>
     </div>`;
-    root.querySelectorAll('.read-tile').forEach((t) => t.addEventListener('click', () => open(t.dataset.id)));
+    root.querySelectorAll('.read-tile').forEach((t) => bindClickable(t, () => open(t.dataset.id)));
   }
 
   function open(id) {
@@ -122,7 +129,7 @@ export function renderReading(root, ctx) {
         </div>
         <div class="card" style="margin-top:16px">
           <div class="text-body">${tokens.map((tk) => tk.entry
-            ? `<span class="hit" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
+            ? `<span class="hit" tabindex="0" role="button" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
             : esc(tk.raw)).join(' ')}</div>
           <div class="row" style="margin-top:16px"><button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button>
           <span class="small muted">Нажимайте на подчёркнутые слова</span></div>
@@ -150,7 +157,7 @@ export function renderReading(root, ctx) {
       bindSpeak(root, ctx);
       root.querySelector('#backRead').addEventListener('click', list);
       root.querySelector('#transBtn').addEventListener('click', () => { showTranslation = !showTranslation; render(glossEntry); });
-      root.querySelectorAll('[data-gloss]').forEach((h) => h.addEventListener('click', () => {
+      root.querySelectorAll('[data-gloss]').forEach((h) => bindClickable(h, () => {
         const e = lookup.byId.get(h.dataset.gloss);
         render(e);
       }));

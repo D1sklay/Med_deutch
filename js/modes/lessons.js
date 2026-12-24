@@ -2,7 +2,7 @@ import { LESSONS } from '../data/lessons.js';
 import { icon } from '../ui/icons.js';
 import { markDone, isDone, getState, enrollCard, addMistake, clearMistake } from '../store.js';
 import { buildQuestions } from '../exercises.js';
-import { esc, entryCardHTML, bindSpeak, progressBar } from '../ui/common.js';
+import { esc, entryCardHTML, bindSpeak, bindClickable, progressBar } from '../ui/common.js';
 import { runDrill } from './drill.js';
 
 const pluralLessons = (n) => {
@@ -36,7 +36,7 @@ export function renderLessons(root, ctx) {
         return `<div class="section"><h2>${lv}${lv === 'A0' ? ' · фундамент до А1' : ''}</h2>
           <div class="grid cols2">${items.map((l) => {
             const globalNum = LESSONS.indexOf(l) + 1;
-            return `<div class="card clickable lesson-tile" data-id="${l.id}">
+            return `<div class="card clickable lesson-tile" data-id="${l.id}" tabindex="0" role="button">
               <div class="row between"><span class="pill ${isDone('doneLessons', l.id) ? 'ok' : ''}">${isDone('doneLessons', l.id) ? '✓ пройден' : `${l.items.length} слов`}</span><span class="small muted">${esc(l.track === 'klinik' ? 'Клиника' : l.track === 'alltag' ? 'Быт' : 'Фундамент')}</span></div>
               <h3 style="margin-top:10px">${globalNum}. ${esc(l.title)}</h3>
               <div class="small muted">${esc(l.intro.slice(0, 105))}${l.intro.length > 105 ? '…' : ''}</div>
@@ -45,7 +45,12 @@ export function renderLessons(root, ctx) {
       }).join('')}
     </div>`;
     root.querySelectorAll('.lesson-tile').forEach((tile) =>
-      tile.addEventListener('click', () => openLesson(tile.dataset.id)));
+      bindClickable(tile, () => openLesson(tile.dataset.id)));
+    if (ctx.pendingTileId) {
+      const id = ctx.pendingTileId;
+      ctx.pendingTileId = null;
+      if (LESSONS.some((x) => x.id === id)) openLesson(id);
+    }
   }
 
   function openLesson(id) {

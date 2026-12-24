@@ -36,11 +36,17 @@ export function formatSpan(ms) {
   return `${(days / 365).toFixed(1).replace('.', ',')} года`;
 }
 
-/** Возвращает новое состояние карточки и подпись интервала для кнопки */
-export function reviewCard(state, rating, now = Date.now()) {
+export const RATINGS = ['again', 'hard', 'good', 'easy'];
+
+/**
+ * Возвращает новое состояние карточки и подпись интервала для кнопки.
+ * rng инъектируется, чтобы превью интервала на кнопке совпадало с применённым schedule().
+ */
+export function reviewCard(state, rating, now = Date.now(), rng = Math.random) {
+  if (!RATINGS.includes(rating)) throw new TypeError(`Неизвестная оценка SRS: ${rating}`);
   const prev = state || newCardState(now);
   const s = { ...prev, last: now, reps: (prev.reps || 0) + 1 };
-  const jitter = () => 0.95 + Math.random() * 0.1;
+  const jitter = () => 0.95 + rng() * 0.1;
 
   if (s.state === 'new' || s.state === 'learning') {
     const wasNew = s.state === 'new';

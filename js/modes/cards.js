@@ -75,6 +75,7 @@ function startSession(root, entries, ctx) {
   if (!queue.length) return;
   document.activeElement?.blur?.();
   let i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = queue.length;
+  let flipNow = 0, flipSeed = 0;
   const requeued = new Map();
 
   const cardFor = (entry) => {
@@ -102,8 +103,10 @@ function startSession(root, entries, ctx) {
          ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
          ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`;
+    const previewTime = flipNow || now;
+    const previewRng = flipNow ? () => flipSeed : Math.random;
     const previews = flipped ? RATINGS.map(([key, label, cls], ri) => {
-      const { label: span } = reviewCard(getCardState(entry.id) || newCardState(now), key);
+      const { label: span } = reviewCard(getCardState(entry.id) || newCardState(previewTime), key, previewTime, previewRng);
       return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small><span class="kbd">${ri + 1}</span> ${esc(span)}</small></button>`;
     }).join('') : '';
 
@@ -152,6 +155,8 @@ function startSession(root, entries, ctx) {
   function flip() {
     if (flipped) return;
     flipped = true;
+    flipNow = Date.now();
+    flipSeed = Math.random();
     render();
   }
 
@@ -159,7 +164,9 @@ function startSession(root, entries, ctx) {
     if (!flipped) return;
     const ok = key !== 'again';
     const entryId = current.entry.id;
-    schedule(entryId, key);
+    schedule(entryId, key, flipNow ? { now: flipNow, rng: () => flipSeed } : {});
+    flipNow = 0;
+    flipSeed = 0;
     recordAnswer(ok);
     if (ok) clearMistake(entryId);
     else {

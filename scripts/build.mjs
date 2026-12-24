@@ -54,9 +54,18 @@ const coreAssets = [
   'css/app.css',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png',
 ];
 const assetPaths = [...new Set([...coreAssets, ...discoveredJs, ...swFiles])];
+
+const manifestJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+for (const ic of manifestJson.icons || []) {
+  if (ic.src && !ic.src.startsWith('data:')) {
+    const rel = ic.src.replace(/^\.\//, '');
+    if (!assetPaths.includes(rel)) assetPaths.push(rel);
+  }
+}
 
 const digests = new Map();
 for (const rel of assetPaths) {
@@ -75,11 +84,19 @@ indexHtml = indexHtml.replace('src="js/app.js"', `src="js/app.js?v=${digests.get
 indexHtml = indexHtml.replace('href="manifest.webmanifest"', `href="manifest.webmanifest?v=${digests.get('manifest.webmanifest')}"`);
 indexHtml = indexHtml.replace('</title>', `</title>\n  <meta name="app-version" content="${version}">`);
 
+// 404.html: при заданном BASE_PATH (например /Med_deutsch/ для GitHub Pages) добавляем <base href>
+const basePath = (process.env.BASE_PATH || '').trim();
+let notFoundHtml = indexHtml;
+if (basePath) {
+  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
+  notFoundHtml = indexHtml.replace('<head>', `<head>\n  <base href="${normalizedBase}">`);
+}
+
 // sw.js: подставляем версию и полный список файлов (чистые пути + версионированные точки входа)
 let sw = swSource.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`);
 const precacheList = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
   ...discoveredJs.map((f) => `./${f}`),
 ];
 const precacheUnique = [...new Set(precacheList)];
@@ -97,7 +114,7 @@ for (const rel of assetPaths) {
 fs.writeFileSync(path.join(DIST, 'index.html'), indexHtml);
 fs.writeFileSync(path.join(DIST, 'sw.js'), sw);
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
-fs.writeFileSync(path.join(DIST, '404.html'), indexHtml);
+fs.writeFileSync(path.join(DIST, '404.html'), notFoundHtml);
 fs.writeFileSync(path.join(DIST, '_headers'), [
   '/index.html\n  Cache-Control: no-cache, must-revalidate',
   '/sw.js\n  Cache-Control: no-cache, must-revalidate',

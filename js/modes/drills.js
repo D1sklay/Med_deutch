@@ -165,7 +165,12 @@ export function renderDrillLauncher(root, ctx, mode) {
         return qs;
       };
       const initialQs = buildRoundQs();
-      if (!initialQs.length) { ctx.toast('Выберите больше слов в фильтрах'); return; }
+      if (!initialQs.length) {
+        ctx.toast(mode === 'build'
+          ? 'Для сборки фраз нужны карточки из 3+ слов — расширьте фильтры (например, уровень A1–A2)'
+          : 'Выберите больше слов в фильтрах');
+        return;
+      }
       const run = (firstQs) => {
         runDrill(root, ctx, {
           questions: firstQs || buildRoundQs(),

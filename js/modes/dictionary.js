@@ -47,6 +47,7 @@ export function renderDictionary(root, ctx) {
     box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
       if (!confirm('Удалить эту карточку?')) return;
       deleteCustomCard(b.dataset.del);
+      ctx.refreshKnownWords?.();
       ctx.toast(getLastSaveError() ? 'Удалено, но браузер не сохранил изменение' : 'Карточка удалена');
       renderResults();
     }));
@@ -92,7 +93,7 @@ export function renderDictionary(root, ctx) {
       const val = (name) => f.querySelector(`[name="${name}"]`)?.value || '';
       const article = val('article');
       const rawDe = val('de').trim();
-      const de = rawDe.replace(new RegExp(`^${article}\\s+`, 'i'), '');
+      const de = article ? rawDe.replace(/^(der|die|das)\s+/i, '').trim() : rawDe;
       addCustomCard({
         de,
         ru: val('ru'),
@@ -104,6 +105,7 @@ export function renderDictionary(root, ctx) {
         level: val('level'),
         tip: val('tip'),
       });
+      ctx.refreshKnownWords?.();
       showForm = false;
       ctx.toast(getLastSaveError() ? 'Карточка добавлена, но не сохранилась в браузере' : 'Карточка добавлена');
       drawShell();

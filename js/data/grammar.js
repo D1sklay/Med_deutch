@@ -16,8 +16,8 @@ const pickOptions = (correct, pool, count = 4) => {
 
 const ARTICLE_NOUNS = VOCAB.filter((e) => e.type === 'noun' && !e.pluralOnly && ['der', 'die', 'das'].includes(e.article));
 const PLURAL_NOUNS = VOCAB.filter((e) => e.type === 'noun' && !e.pluralOnly && e.plural && e.plural !== '-' && e.plural !== e.stem);
-const BARE_NOUNS = VOCAB.filter((e) => e.type === 'noun' && !e.pluralOnly && !e.hasAdj && !e.weak && ['der', 'die', 'das'].includes(e.article));
-const WEAK_SINGULAR_NOUNS = VOCAB.filter((e) => e.type === 'noun' && e.weak && !e.hasAdj && !e.pluralOnly && e.article === 'der');
+const BARE_NOUNS = VOCAB.filter((e) => e.type === 'noun' && !e.pluralOnly && !e.hasAdj && !e.weak && !e.bareAkkAmbiguous && ['der', 'die', 'das'].includes(e.article));
+const WEAK_SINGULAR_NOUNS = VOCAB.filter((e) => e.type === 'noun' && e.weak && !e.mixedWeak && !e.hasAdj && !e.pluralOnly && e.article === 'der');
 
 const weakForm = (stem) => (stem.endsWith('e') ? `${stem}n` : `${stem}en`);
 
@@ -215,12 +215,15 @@ export const GRAMMAR_RULES = [
     gen: () => {
       const e = pick(PLURAL_NOUNS);
       return {
+        kind: 'plural',
+        lang: 'de',
         prompt: `Напишите множественное число: ${e.article} ${e.stem}`,
-        sub: e.ru,
-        answer: e.plural,
+        sub: `${e.ru} · можно с «die» или без`,
+        answer: `die ${e.plural}`,
         explanation: `${e.article} ${e.stem} → die ${e.plural}`,
         speak: `${e.article} ${e.stem}, die ${e.plural}`,
         entryId: e.id,
+        entry: e,
       };
     },
   },

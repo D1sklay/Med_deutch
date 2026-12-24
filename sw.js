@@ -4,7 +4,7 @@ const VERSION = 'v10';
 const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
   './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/exercises.js', './js/plural.js',
   './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
@@ -35,14 +35,15 @@ self.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+const putInCache = (req, resClone) => caches.open(CACHE).then((c) => c.put(req, resClone));
+
 // Навигация, HTML и сам sw.js: сначала сеть (свежая версия сразу после деплоя),
 // при отсутствии сети — закэшированная копия.
 async function networkFirst(e) {
   try {
     const res = await fetch(e.request);
     if (res.ok) {
-      const cache = await caches.open(CACHE);
-      cache.put(e.request, res.clone());
+      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   } catch (_) {
@@ -63,8 +64,7 @@ async function staleWhileRevalidate(e) {
   const cached = (await caches.match(e.request)) || (await caches.match(e.request, { ignoreSearch: true }));
   const network = fetch(e.request).then((res) => {
     if (res.ok) {
-      const cache = caches.open(CACHE);
-      cache.then((c) => c.put(e.request, res.clone()));
+      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   }).catch(() => null);

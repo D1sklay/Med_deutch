@@ -90,3 +90,32 @@ export const p = (de, ru, track, level, topic, tip = '') =>
 
 export const pluralArticle = (article) => article === 'das' ? 'die' : 'die';
 export const nounWithPlural = (entry) => entry.plural && entry.plural !== '-' ? `die ${entry.plural}` : '';
+
+/**
+ * Соответствие старых id дублирующихся карточек (main) их новым каноническим id
+ * после устранения кросс-трековых дублей, чтобы не терять прогресс пользователя в localStorage.
+ */
+export const LEGACY_ID_MAP = {
+  alltag_behoerden__melden: 'klinik_labor__melden',
+  alltag_apotheke__die_tablette: 'klinik_medikamente__die_tablette',
+  alltag_apotheke__die_kapsel: 'klinik_medikamente__die_kapsel',
+  alltag_apotheke__der_saft: 'klinik_medikamente__der_saft',
+  alltag_apotheke__die_salbe: 'klinik_medikamente__die_salbe',
+  alltag_apotheke__die_tropfen: 'klinik_medikamente__die_tropfen',
+  alltag_apotheke__das_fieber: 'klinik_symptome__das_fieber',
+  alltag_apotheke__der_husten: 'klinik_symptome__der_husten',
+  alltag_apotheke__einnehmen: 'klinik_medikamente__einnehmen',
+  klinik_anamnese__waehrend: 'klinik_versorgung__waehrend',
+  klinik_anamnese__rechts: 'alltag_transport__rechts',
+  klinik_anamnese__links: 'alltag_transport__links',
+  klinik_therapie__die_operation: 'klinik_anamnese__die_operation',
+  klinik_therapie__senken: 'klinik_gesundheitswesen__senken',
+  klinik_station__die_zimmer: 'alltag_wohnen__das_zimmer',
+  klinik_station__das_bett: 'alltag_wohnen__das_bett',
+  klinik_dokumentation__ausfuellen: 'alltag_behoerden__ausfuellen',
+  klinik_dokumentation__unterschreiben: 'alltag_behoerden__unterschreiben',
+  klinik_versorgung__das_diagnostisches_verfahren: 'klinik_versorgung__das_diagnostische_verfahren',
+};
+
+export const canonicalEntryId = (id) => LEGACY_ID_MAP[id] || id;
+

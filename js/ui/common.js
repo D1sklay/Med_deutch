@@ -33,6 +33,20 @@ export function bindSpeak(root, ctx) {
   });
 }
 
+/** Делает кликабельный элемент доступным с клавиатуры (Enter / Space). */
+export function bindClickable(el, fn) {
+  if (!el) return;
+  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+  if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+  el.addEventListener('click', fn);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fn(e);
+    }
+  });
+}
+
 export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {}) {
   const plural = entry.plural && entry.plural !== '-'
     ? `<div class="small muted">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : '';

@@ -1,11 +1,14 @@
 import { newCardState, reviewCard } from './srs.js';
-import { slug, TOPICS, TRACKS, LEVELS } from './data/helpers.js';
+import { slug, TOPICS, TRACKS, LEVELS, canonicalEntryId } from './data/helpers.js';
 import { DEFAULT_THEME, resolveTheme } from './ui/themes.js';
 
 const KEY = 'deutsch_klinik_state_v1';
+const BACKUP_KEY = KEY + '_backup';
 const VERSION = 1;
 const VALID_SRS_STATES = new Set(['new', 'learning', 'review', 'relearning']);
 const VALID_ARTICLES = new Set(['der', 'die', 'das']);
+const SAFE_ID_RE = /^[a-zA-Z0-9_:-]+$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 let customSeq = 0;
 let lastSaveError = null;
@@ -60,6 +63,12 @@ function sanitizeSrsEntry(raw) {
   return { state: stateName, step, interval, ease, due, reps, lapses, last };
 }
 
+function srsRank(s) {
+  if (!s) return -1;
+  const w = s.state === 'review' ? 3 : s.state === 'relearning' ? 2 : s.state === 'learning' ? 1 : 0;
+  return w * 1_000_000 + s.interval * 100 + s.reps;
+}
+
 function sanitizeMistakeEntry(raw) {
   if (!isPlainObject(raw)) return null;
   const count = isFiniteNum(raw.count) && raw.count > 0 ? Math.round(raw.count) : 1;
@@ -73,13 +82,27 @@ function sanitizeStringArray(arr) {
   return [...new Set(arr.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))];
 }
 
-function sanitizeCustomCard(raw) {
+function sanitizeCustomId(rawId, de, index) {
+  if (typeof rawId === 'string') {
+    const trimmed = rawId.trim();
+    if (trimmed && !FORBIDDEN_KEYS.has(trimmed) && SAFE_ID_RE.test(trimmed)) {
+      return trimmed;
+    }
+    const cleaned = trimmed.replace(/[^a-zA-Z0-9_:-]+/g, '_').replace(/^_+|_+$/g, '');
+    if (cleaned && !FORBIDDEN_KEYS.has(cleaned)) return cleaned;
+  }
+  return `user_imported_${index}__${slug(de) || 'card'}`;
+}
+
+function sanitizeCustomCard(raw, index = 0) {
   if (!isPlainObject(raw)) return null;
-  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
-  const de = typeof raw.de === 'string' && raw.de.trim() ? raw.de.trim() : '';
+  const deRaw = typeof raw.de === 'string' ? raw.de.trim() : '';
   const ru = typeof raw.ru === 'string' && raw.ru.trim() ? raw.ru.trim() : '';
-  if (!id || !de || !ru) return null;
+  if (!deRaw || !ru) return null;
   const article = VALID_ARTICLES.has(raw.article) ? raw.article : null;
+  const stemFromDe = deRaw.replace(/^(der|die|das)\s+/i, '').trim();
+  const de = article ? `${article} ${stemFromDe}` : deRaw;
+  const id = sanitizeCustomId(raw.id, de, index);
   const type = ['noun', 'verb', 'adj', 'adv', 'word', 'phrase'].includes(raw.type)
     ? raw.type
     : (article ? 'noun' : 'phrase');
@@ -98,7 +121,7 @@ function sanitizeCustomCard(raw) {
     ru,
     type,
     article,
-    stem: article ? (typeof raw.stem === 'string' && raw.stem.trim() ? raw.stem.trim() : de.replace(/^(der|die|das)\s+/i, '')) : null,
+    stem: article ? (typeof raw.stem === 'string' && raw.stem.trim() ? raw.stem.replace(/^(der|die|das)\s+/i, '').trim() : stemFromDe) : null,
     plural,
     track,
     level,
@@ -113,21 +136,38 @@ function sanitizeState(parsed) {
   const base = defaults();
   if (!isPlainObject(parsed)) return base;
 
-  // srs
+  // srs — мигрируем старые id дублей на канонические, сохраняем более продвинутое состояние
   if (isPlainObject(parsed.srs)) {
-    for (const [id, val] of Object.entries(parsed.srs)) {
-      if (typeof id !== 'string' || !id.trim()) continue;
+    for (const [rawId, val] of Object.entries(parsed.srs)) {
+      if (typeof rawId !== 'string' || !rawId.trim() || FORBIDDEN_KEYS.has(rawId)) continue;
+      const id = canonicalEntryId(rawId);
+      if (FORBIDDEN_KEYS.has(id)) continue;
       const clean = sanitizeSrsEntry(val);
-      if (clean) base.srs[id] = clean;
+      if (!clean) continue;
+      if (!base.srs[id] || srsRank(clean) > srsRank(base.srs[id])) {
+        base.srs[id] = clean;
+      }
     }
   }
 
-  // mistakes
+  // mistakes — мигрируем старые id дублей и объединяем счётчики
   if (isPlainObject(parsed.mistakes)) {
-    for (const [id, val] of Object.entries(parsed.mistakes)) {
-      if (typeof id !== 'string' || !id.trim()) continue;
+    for (const [rawId, val] of Object.entries(parsed.mistakes)) {
+      if (typeof rawId !== 'string' || !rawId.trim() || FORBIDDEN_KEYS.has(rawId)) continue;
+      const id = canonicalEntryId(rawId);
+      if (FORBIDDEN_KEYS.has(id)) continue;
       const clean = sanitizeMistakeEntry(val);
-      if (clean) base.mistakes[id] = clean;
+      if (!clean) continue;
+      if (!base.mistakes[id]) {
+        base.mistakes[id] = clean;
+      } else {
+        const prev = base.mistakes[id];
+        base.mistakes[id] = {
+          count: prev.count + clean.count,
+          last: Math.max(prev.last, clean.last),
+          modes: [...new Set([...prev.modes, ...clean.modes])],
+        };
+      }
     }
   }
 
@@ -139,13 +179,13 @@ function sanitizeState(parsed) {
   // custom cards
   if (Array.isArray(parsed.custom)) {
     const seenIds = new Set();
-    for (const item of parsed.custom) {
-      const card = sanitizeCustomCard(item);
+    parsed.custom.forEach((item, idx) => {
+      const card = sanitizeCustomCard(item, idx);
       if (card && !seenIds.has(card.id)) {
         seenIds.add(card.id);
         base.custom.push(card);
       }
-    }
+    });
   }
 
   // settings
@@ -198,17 +238,28 @@ export function getStreak(stats = state.stats, now = new Date()) {
   return (stats.lastDay === today || stats.lastDay === yesterday) ? stats.streak : 0;
 }
 
+function parseStoredKey(key) {
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw);
+  if (!isPlainObject(parsed)) return null;
+  return sanitizeState(parsed);
+}
+
 let state = load();
 
 export function load() {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return defaults();
-    const parsed = JSON.parse(raw);
-    if (!isPlainObject(parsed)) return defaults();
-    return sanitizeState(parsed);
+    return parseStoredKey(KEY) || defaults();
   } catch (e) {
     console.warn('Не удалось прочитать прогресс:', e);
+    try {
+      const bak = parseStoredKey(BACKUP_KEY);
+      if (bak) {
+        console.warn('Прогресс восстановлен из резервной копии');
+        return bak;
+      }
+    } catch (_) { /* резервной копии нет */ }
     return defaults();
   }
 }
@@ -221,8 +272,17 @@ export function save() {
   } catch (e) {
     lastSaveError = e?.message || 'Не удалось сохранить данные в браузере';
     console.warn('Не удалось сохранить прогресс:', e);
+    try {
+      if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('dk:save-error', { detail: { message: lastSaveError } }));
+      }
+    } catch (_) { /* событие необязательно */ }
     return false;
   }
+}
+
+function backupState() {
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify(state)); } catch (_) { /* бэкап — best effort */ }
 }
 
 export const getLastSaveError = () => lastSaveError;
@@ -238,9 +298,11 @@ export function getCardState(id) {
   return state.srs[id] || null;
 }
 
-export function schedule(id, rating) {
+export function schedule(id, rating, opts = {}) {
   const prev = state.srs[id] || newCardState();
-  const { state: next, label } = reviewCard(prev, rating);
+  const now = typeof opts?.now === 'number' ? opts.now : Date.now();
+  const rng = typeof opts === 'function' ? opts : (typeof opts?.rng === 'function' ? opts.rng : Math.random);
+  const { state: next, label } = reviewCard(prev, rating, now, rng);
   state.srs[id] = next;
   save();
   return { next, label };
@@ -343,8 +405,16 @@ export function isDone(list, id) {
 }
 
 export function addCustomCard({ de, ru, article = '', plural = '', type, track, level, topic, tip = '', ex = null }) {
+  const rawDe = typeof de === 'string' ? de.trim() : '';
+  const rawRu = typeof ru === 'string' ? ru.trim() : '';
+  if (!rawDe || !rawRu) throw new Error('Нужны немецкое слово и русский перевод');
+
   const cleanArticle = VALID_ARTICLES.has(article) ? article : '';
-  const cleanDe = cleanArticle && (type === 'noun' || !type) ? `${cleanArticle} ${de.trim()}` : de.trim();
+  // Срезаем любой ведущий артикль из ввода независимо от выбранного в форме:
+  // «die» + введённое «der Mann» даёт «die Mann» и основу «Mann», а не «die der Mann».
+  const nounStem = rawDe.replace(/^(der|die|das)\s+/i, '').trim();
+  if (cleanArticle && !nounStem) throw new Error('Нужны немецкое слово и русский перевод');
+  const cleanDe = cleanArticle && (type === 'noun' || !type) ? `${cleanArticle} ${nounStem}` : rawDe;
   const cleanTopic = TOPICS[topic] ? topic : 'klinik_dokumentation';
   const baseSlug = slug(cleanDe) || 'card';
   let id = '';
@@ -361,15 +431,15 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
   const entry = {
     id,
     de: cleanDe,
-    ru: ru.trim(),
+    ru: rawRu,
     type: type || (cleanArticle ? 'noun' : 'phrase'),
     article: cleanArticle || null,
-    stem: cleanArticle ? de.trim() : null,
-    plural: (plural && plural.trim()) || (cleanArticle ? '-' : null),
+    stem: (cleanArticle && (type === 'noun' || !type)) ? nounStem : null,
+    plural: (typeof plural === 'string' && plural.trim()) || (cleanArticle ? '-' : null),
     track: TRACKS[track] ? track : 'klinik',
     level: LEVELS.includes(level) ? level : 'A1',
     topic: cleanTopic,
-    tip: (tip || '').trim(),
+    tip: (typeof tip === 'string' ? tip.trim() : ''),
     ex: cleanEx,
     custom: true,
   };
@@ -418,6 +488,7 @@ export function importData(text) {
   if (parsed.custom !== undefined && !Array.isArray(parsed.custom)) {
     throw new Error('Повреждённый список custom в файле');
   }
+  backupState();
   state = sanitizeState(parsed);
   save();
   return state;
