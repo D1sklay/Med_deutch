@@ -2,6 +2,7 @@ import { newCardState, reviewCard } from './srs.js';
 import { entryId, slug } from './data/helpers.js';
 
 const KEY = 'deutsch_klinik_state_v1';
+const BACKUP_KEY = KEY + '_backup';
 const VERSION = 1;
 
 const todayKey = (d = new Date()) =>
@@ -38,33 +39,158 @@ function defaults() {
 
 let state = load();
 
-function deepMerge(base, saved) {
-  const out = { ...base, ...saved };
-  out.settings = { ...base.settings, ...(saved.settings || {}) };
-  out.stats = { ...base.stats, ...(saved.stats || {}) };
-  out.stats.days = { ...(saved.stats?.days || {}) };
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const toNum = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const nonNegInt = (v, d = 0) => Math.max(0, Math.floor(toNum(v, d)));
+
+function sanitizeCustomEntry(e, i) {
+  if (!isObj(e) || typeof e.de !== 'string' || typeof e.ru !== 'string' || !e.de.trim() || !e.ru.trim()) return null;
+  const article = ['der', 'die', 'das'].includes(e.article) ? e.article : null;
+  return {
+    id: typeof e.id === 'string' && e.id.trim() ? e.id.trim() : `user_imported_${i}__${slug(e.de) || 'card'}`,
+    de: e.de,
+    ru: e.ru,
+    type: typeof e.type === 'string' && e.type ? e.type : 'word',
+    track: ['basis', 'alltag', 'klinik'].includes(e.track) ? e.track : 'klinik',
+    level: ['A0', 'A1', 'A2'].includes(e.level) ? e.level : 'A1',
+    topic: typeof e.topic === 'string' && e.topic ? e.topic : 'klinik_dokumentation',
+    article,
+    stem: article ? (typeof e.stem === 'string' && e.stem.trim() ? e.stem : e.de.replace(/^(der|die|das)\s+/i, '')) : null,
+    plural: typeof e.plural === 'string' && e.plural ? e.plural : null,
+    ex: isObj(e.ex) && typeof e.ex.de === 'string' && typeof e.ex.ru === 'string' ? { de: e.ex.de, ru: e.ex.ru } : null,
+    tip: typeof e.tip === 'string' ? e.tip : '',
+    custom: true,
+  };
+}
+
+/**
+ * Приводит произвольный (импортированный/устаревший/битый) объект состояния
+ * к валидной форме: поля неверного типа заменяются дефолтами по отдельности,
+ * а не роняют приложение при следующем запуске.
+ */
+function sanitizeState(saved) {
+  const out = defaults();
+  if (!isObj(saved)) return out;
+
+  const st = isObj(saved.settings) ? saved.settings : {};
+  if (st.rate !== undefined && Number.isFinite(Number(st.rate))) {
+    out.settings.rate = Math.min(1.25, Math.max(0.55, Number(st.rate)));
+  }
+  if (typeof st.voiceURI === 'string') out.settings.voiceURI = st.voiceURI;
+  if (typeof st.theme === 'string') out.settings.theme = st.theme;
+  if (st.newPerSession !== undefined && Number.isFinite(Number(st.newPerSession))) {
+    out.settings.newPerSession = Math.min(60, Math.max(1, Math.round(Number(st.newPerSession))));
+  }
+  if (st.reviewPerSession !== undefined && Number.isFinite(Number(st.reviewPerSession))) {
+    out.settings.reviewPerSession = Math.min(500, Math.max(1, Math.round(Number(st.reviewPerSession))));
+  }
+  if (typeof st.showHints === 'boolean') out.settings.showHints = st.showHints;
+  if (typeof st.autoSpeak === 'boolean') out.settings.autoSpeak = st.autoSpeak;
+
+  const stats = isObj(saved.stats) ? saved.stats : {};
+  out.stats.streak = nonNegInt(stats.streak);
+  out.stats.sprintBest = nonNegInt(stats.sprintBest);
+  out.stats.totalAnswers = nonNegInt(stats.totalAnswers);
+  out.stats.totalCorrect = nonNegInt(stats.totalCorrect);
+  out.stats.lastDay = typeof stats.lastDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.lastDay) ? stats.lastDay : null;
+  if (isObj(stats.days)) {
+    for (const [day, d] of Object.entries(stats.days)) {
+      if (!isObj(d)) continue;
+      out.stats.days[day] = {
+        answers: nonNegInt(d.answers),
+        correct: nonNegInt(d.correct),
+        sessions: nonNegInt(d.sessions),
+      };
+    }
+  }
+
+  if (isObj(saved.srs)) {
+    for (const [id, v] of Object.entries(saved.srs)) {
+      if (!isObj(v)) continue;
+      const c = newCardState();
+      out.srs[id] = {
+        state: ['new', 'learning', 'review', 'relearning'].includes(v.state) ? v.state : c.state,
+        step: nonNegInt(v.step),
+        interval: Math.max(0, toNum(v.interval)),
+        ease: Number.isFinite(Number(v.ease)) ? Math.max(1.3, Number(v.ease)) : c.ease,
+        due: Number.isFinite(Number(v.due)) ? Number(v.due) : Date.now(),
+        reps: nonNegInt(v.reps),
+        lapses: nonNegInt(v.lapses),
+        last: Number.isFinite(Number(v.last)) ? Number(v.last) : null,
+      };
+    }
+  }
+
+  if (isObj(saved.mistakes)) {
+    for (const [id, v] of Object.entries(saved.mistakes)) {
+      if (!isObj(v)) continue;
+      out.mistakes[id] = {
+        count: Math.max(1, nonNegInt(v.count, 1)),
+        last: Math.max(0, toNum(v.last)),
+        modes: Array.isArray(v.modes) ? [...new Set(v.modes.filter((m) => typeof m === 'string'))] : [],
+      };
+    }
+  }
+
+  for (const key of ['doneLessons', 'doneDialogues', 'doneTexts']) {
+    out[key] = Array.isArray(saved[key]) ? [...new Set(saved[key].filter((x) => typeof x === 'string'))] : [];
+  }
+
+  if (Array.isArray(saved.custom)) {
+    const seen = new Set();
+    saved.custom.forEach((e, i) => {
+      const clean = sanitizeCustomEntry(e, i);
+      if (clean && !seen.has(clean.id)) { seen.add(clean.id); out.custom.push(clean); }
+    });
+  }
+
+  out.version = VERSION;
   return out;
+}
+
+function parseStored(key) {
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw);
+  return isObj(parsed) ? sanitizeState(parsed) : null;
 }
 
 export function load() {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return defaults();
-    const parsed = JSON.parse(raw);
-    if (parsed.version !== VERSION) return deepMerge(defaults(), parsed);
-    return deepMerge(defaults(), parsed);
+    return parseStored(KEY) || defaults();
   } catch (e) {
     console.warn('Не удалось прочитать прогресс:', e);
+    // Основная запись битая — пробуем резервную копию (её пишет importData перед заменой).
+    try {
+      const bak = parseStored(BACKUP_KEY);
+      if (bak) { console.warn('Прогресс восстановлен из резервной копии'); return bak; }
+    } catch (_) { /* резервной копии тоже нет */ }
     return defaults();
   }
 }
 
+/**
+ * Возвращает true при успешной записи. При ошибке (переполнение localStorage)
+ * не бросает, но честно сообщает через возврат и событие dk:save-error —
+ * вызывающий код может показать пользователю предупреждение и предложить экспорт.
+ */
 export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
   } catch (e) {
     console.warn('Не удалось сохранить прогресс:', e);
+    try {
+      if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('dk:save-error'));
+      }
+    } catch (_) { /* событие необязательно */ }
+    return false;
   }
+}
+
+function backupState() {
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify(state)); } catch (_) { /* бэкап — best effort */ }
 }
 
 export const getState = () => state;
@@ -72,7 +198,7 @@ export const getSettings = () => state.settings;
 
 export function setSetting(key, value) {
   state.settings[key] = value;
-  save();
+  return save();
 }
 
 export function getCardState(id) {
@@ -85,6 +211,18 @@ export function schedule(id, rating) {
   state.srs[id] = next;
   save();
   return { next, label };
+}
+
+/**
+ * Ставит карточку в повторение, только если её ещё нет в расписании.
+ * Защищает от раздувания интервала повторными кликами «+ в повторение»
+ * (обычный schedule('good') для review-карточки умножает интервал).
+ * Возвращает true, если карточка действительно была добавлена.
+ */
+export function scheduleNew(id, rating = 'good') {
+  if (state.srs[id]) return false;
+  schedule(id, rating);
+  return true;
 }
 
 export function gradeManually(id, status) {
@@ -190,9 +328,12 @@ export function exportData() {
 }
 
 export function importData(text) {
-  const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed !== 'object' || !parsed.srs) throw new Error('Не похоже на файл прогресса Deutsch Klinik');
-  state = deepMerge(defaults(), parsed);
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch (_) { throw new Error('Не удалось прочитать файл: нужен JSON, экспортированный из Настроек'); }
+  if (!isObj(parsed) || !('srs' in parsed)) throw new Error('Не похоже на файл прогресса Deutsch Klinik');
+  backupState(); // предыдущий прогресс можно будет восстановить вручную из localStorage
+  state = sanitizeState(parsed);
   save();
   return state;
 }

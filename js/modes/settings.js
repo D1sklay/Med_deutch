@@ -115,7 +115,9 @@ export function renderSettings(root, ctx) {
   root.querySelector('#importBtn').addEventListener('click', () => root.querySelector('#importFile').click());
   root.querySelector('#importFile').addEventListener('change', async (e) => {
     const file = e.target.files[0];
+    e.target.value = '';
     if (!file) return;
+    if (!confirm('Импорт полностью заменит текущий прогресс. Предыдущие данные сохранятся в резервную копию в браузере. Продолжить?')) return;
     try {
       importData(await file.text());
       ctx.toast('Прогресс восстановлен');

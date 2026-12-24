@@ -40,4 +40,61 @@ await check('makeTyping de_ru: подсказка и ответ на русск�
   assert.equal(q.hintWord, e.ru.split(' ')[0]);
 });
 
+
+console.log('\n2. Store: импорт, санитизация, scheduleNew');
+const store = await import('../js/store.js');
+await check('store: битый JSON и чужой объект отклоняются с понятной ошибкой', () => {
+  assert.throws(() => store.importData('{"srs":'), /JSON/);
+  assert.throws(() => store.importData('{"hello":1}'), /Deutsch Klinik/);
+  assert.throws(() => store.importData('42'), /Deutsch Klinik/);
+});
+await check('store: поля неверного типа санитизируются, а не ломают состояние', () => {
+  store.resetAll();
+  const before = store.exportData();
+  store.importData(JSON.stringify({
+    srs: { x1: { state: 'review', interval: 5, ease: 2.5, due: 123, reps: 2, lapses: 0, step: 0, last: 1 }, bad: 'nope' },
+    custom: { bad: 1 },
+    doneLessons: {},
+    settings: { rate: 'fast', theme: 42, autoSpeak: 'yes', newPerSession: 9999 },
+    stats: { days: { '2026-01-01': { answers: '3', correct: 2, sessions: 1 } }, streak: -5 },
+  }));
+  const st = store.getState();
+  assert.deepEqual(st.custom, []);
+  assert.deepEqual(st.doneLessons, []);
+  assert.equal(st.settings.rate, 0.85);
+  assert.equal(st.settings.theme, 'dark');
+  assert.equal(st.settings.autoSpeak, true);
+  assert.equal(st.settings.newPerSession, 60);
+  assert.equal(st.stats.days['2026-01-01'].answers, 3);
+  assert.equal(st.stats.streak, 0);
+  assert.equal(st.srs.x1.interval, 5);
+  assert.equal(st.srs.bad, undefined);
+  const bak = JSON.parse(mem.get('deutsch_klinik_state_v1_backup'));
+  assert.equal(bak.version, 1);
+  store.importData(before);
+  assert.equal(store.getState().srs.x1, undefined);
+});
+await check('store: load восстанавливается из бэкапа при битой основной записи', () => {
+  store.resetAll();
+  mem.set('deutsch_klinik_state_v1_backup', JSON.stringify({ version: 1, srs: {}, stats: { streak: 7 } }));
+  mem.set('deutsch_klinik_state_v1', '{broken');
+  assert.equal(store.load().stats.streak, 7);
+  store.resetAll();
+});
+await check('store: scheduleNew добавляет один раз и не трогает существующую карточку', () => {
+  store.resetAll();
+  assert.equal(store.scheduleNew('card1'), true);
+  const due = store.getCardState('card1').due;
+  assert.equal(store.scheduleNew('card1'), false);
+  assert.equal(store.getCardState('card1').due, due);
+});
+await check('store: save при переполнении возвращает false вместо исключения', () => {
+  const origSet = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  try { assert.equal(store.save(), false); }
+  finally { globalThis.localStorage.setItem = origSet; }
+  assert.equal(store.save(), true);
+  store.resetAll();
+});
+
 console.log(`\nПройдено юнит-проверок: ${passed}`);

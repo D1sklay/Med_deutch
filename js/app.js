@@ -231,6 +231,7 @@ function render() {
 }
 
 window.addEventListener('hashchange', render);
+window.addEventListener('dk:save-error', () => ctx.toast('Не удалось сохранить прогресс (переполнено хранилище?) — сделайте экспорт JSON в Настройках'));
 window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
 // iOS Safari / Android Chrome: первый жест разблокирует синтез речи, возврат на
 // вкладку обновляет список голосов (на телефоне они часто грузятся с задержкой).
