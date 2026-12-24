@@ -6,7 +6,7 @@
   "description": "Личный офлайн-тренажёр бытового и медицинского немецкого (A0–A2)",
   "scripts": {
     "start": "python3 -m http.server 8080 --bind 0.0.0.0",
-    "check": "node --check js/app.js",
+    "check": "node scripts/check-syntax.mjs",
     "test": "node tests/unit.mjs && node tests/smoke.mjs"
   },
   "devDependencies": {

@@ -21,7 +21,7 @@ jobs:
           node-version: '20'
       - name: Проверки
         run: |
-          npm install --no-package-lock
+          npm ci
           npm test
       - name: Сборка версионированной PWA
         run: node scripts/build.mjs
