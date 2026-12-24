@@ -1,0 +1,131 @@
+import { allEntries, TOPICS, TRACKS } from '../data/index.js';
+import { getState } from '../store.js';
+import { summarize, isAnchored } from '../srs.js';
+import { LESSONS } from '../data/lessons.js';
+import { DIALOGUES } from '../data/dialogues.js';
+import { esc, progressBar } from '../ui/common.js';
+
+const TIPS = [
+  'Учите существительное всегда с артиклем: не «Arzt», а «der Arzt».',
+  '«Halb acht» — это 7:30, а не 8:30. Немцы считают половину «до» следующего часа.',
+  '«Ich verstehe nicht» + «Langsamer bitte» — две фразы, которые спасают любой разговор.',
+  'Три короткие сессии по 5 минут эффективнее одного часа раз в неделю.',
+  'Произносите вслух даже одиночные слова: язык сначала живёт во рту и на слух.',
+  'Ошибки — не провал: очередь «Мои ошибки» существует, чтобы закрыть именно ваши слабые места.',
+  'Слово считается закреплённым, когда интервал повторения достиг 21 дня.',
+];
+
+export function renderDashboard(root, ctx) {
+  root.onkeydown = null;
+  ctx.cleanup = null;
+  const st = getState();
+  const entries = allEntries(st.custom);
+  const s = summarize(st.srs, entries);
+  const acc = st.stats.totalAnswers ? Math.round((st.stats.totalCorrect / st.stats.totalAnswers) * 100) : 0;
+  const nextLesson = LESSONS.find((l) => !st.doneLessons.includes(l.id)) || LESSONS[0];
+  const nextDialogue = DIALOGUES.find((d) => !st.doneDialogues.includes(d.id)) || DIALOGUES[0];
+  const mistakeIds = Object.keys(st.mistakes);
+  const tip = TIPS[new Date().getDate() % TIPS.length];
+
+  const byTopic = {};
+  for (const e of entries) {
+    const t = byTopic[e.topic] || (byTopic[e.topic] = { total: 0, anchored: 0 });
+    t.total++;
+    if (isAnchored(st.srs[e.id])) t.anchored++;
+  }
+  const topicRows = Object.entries(byTopic)
+    .sort((a, b) => a[1].anchored / a[1].total - b[1].anchored / b[1].total)
+    .slice(0, 4);
+
+  const last7 = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - (6 - i));
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { label: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][d.getDay()], ...(st.stats.days[key] || { answers: 0, correct: 0 }) };
+  });
+  const maxDay = Math.max(1, ...last7.map((d) => d.answers));
+
+  root.innerHTML = `<div class="section">
+    <h1>Deutsch Klinik</h1>
+    <p class="lead">Ваш личный тренажёр: бытовой и медицинский немецкий с самого нуля. Занимайтесь в любом порядке — жёсткого плана нет.</p>
+
+    <div class="grid cols4" style="margin-bottom:18px">
+      <div class="card"><div class="stat-num" style="color:var(--accent)">${s.due}</div><div class="stat-label">карточек повторить</div></div>
+      <div class="card"><div class="stat-num" style="color:var(--ok)">${s.anchored}</div><div class="stat-label">закреплено навсегда</div></div>
+      <div class="card"><div class="stat-num">${st.stats.streak} 🔥</div><div class="stat-label">дней подряд</div></div>
+      <div class="card"><div class="stat-num">${acc}%</div><div class="stat-label">точность за всё время</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;border-color:var(--accent)">
+      <div class="row between"><strong>💡 Совет дня</strong><span class="pill accent">A0 → A2</span></div>
+      <p style="margin:8px 0 0;font-size:14px">${esc(tip)}</p>
+    </div>
+
+    <h2>Быстрый старт</h2>
+    <div class="grid cols4" style="margin-bottom:22px">
+      <button class="card clickable mode-tile" data-go="cards" style="text-align:left"><span class="ico">🗂️</span><strong>Карточки SRS</strong><span>${s.due} готовы сейчас</span></button>
+      <button class="card clickable mode-tile" data-go="quiz" style="text-align:left"><span class="ico">🧩</span><strong>Квиз</strong><span>выбор, артикль, мн.ч.</span></button>
+      <button class="card clickable mode-tile" data-go="shadow" style="text-align:left"><span class="ico">🎙️</span><strong>Shadowing</strong><span>произношение вслух</span></button>
+      <button class="card clickable mode-tile" data-go="dialogues" style="text-align:left"><span class="ico">💬</span><strong>Диалоги</strong><span>${st.doneDialogues.length} / ${DIALOGUES.length} пройдено</span></button>
+    </div>
+
+    <div class="grid cols2" style="margin-bottom:22px">
+      <div class="card">
+        <div class="row between"><h3>Следующий урок пути</h3><span class="pill accent">${nextLesson.level}</span></div>
+        <p style="margin:6px 0 4px;font-weight:700">${esc(nextLesson.title)}</p>
+        <p class="small muted" style="margin:0 0 12px">${esc(nextLesson.intro.slice(0, 130))}…</p>
+        <button class="btn primary sm" id="nextLessonBtn">Открыть урок →</button>
+      </div>
+      <div class="card">
+        <div class="row between"><h3>Следующий диалог</h3><span class="pill">${nextDialogue.level}</span></div>
+        <p style="margin:6px 0 4px;font-weight:700">${esc(nextDialogue.title)}</p>
+        <p class="small muted" style="margin:0 0 12px">${esc(nextDialogue.situation)}</p>
+        <button class="btn sm" id="nextDlgBtn">Начать сценарий →</button>
+      </div>
+    </div>
+
+    <div class="grid cols2">
+      <div class="card">
+        <h3>Прогресс по дорожкам</h3>
+        ${Object.entries(TRACKS).map(([key, label]) => {
+          const items = entries.filter((e) => e.track === key);
+          const anch = items.filter((e) => isAnchored(st.srs[e.id])).length;
+          const pct = items.length ? (anch / items.length) * 100 : 0;
+          return `<div style="margin-top:12px"><div class="row between small"><span>${esc(label)}</span><span class="muted">${anch} / ${items.length}</span></div>${progressBar(pct)}</div>`;
+        }).join('')}
+        <p class="tiny muted" style="margin-top:10px">Слово закреплено, когда интервал повторения ≥ 21 дня.</p>
+      </div>
+      <div class="card">
+        <h3>Активность за 7 дней</h3>
+        <div style="display:flex;align-items:flex-end;gap:8px;height:90px;margin-top:12px">
+          ${last7.map((d) => `<div style="flex:1;text-align:center">
+            <div style="height:${Math.max(4, Math.round((d.answers / maxDay) * 62))}px;background:${d.answers ? 'var(--accent)' : 'var(--card2)'};border-radius:6px 6px 2px 2px" title="${d.answers} ответов"></div>
+            <div class="tiny muted" style="margin-top:4px">${d.label}</div>
+          </div>`).join('')}
+        </div>
+        <div class="row small" style="margin-top:12px">
+          <span class="pill ${mistakeIds.length ? 'warn' : 'ok'}">🩹 Ошибок: ${mistakeIds.length}</span>
+          <span class="pill">⚡ Рекорд спринта: ${st.stats.sprintBest || 0}</span>
+        </div>
+      </div>
+    </div>
+
+    ${topicRows.length ? `<div class="card" style="margin-top:18px">
+      <h3>Темы, которые стоит укрепить</h3>
+      <div class="row" style="margin-top:10px">${topicRows.map(([k, v]) => `<button class="btn sm" data-topic="${k}">${esc(TOPICS[k]?.label || k)} · ${Math.round((v.anchored / v.total) * 100)}%</button>`).join('')}</div>
+    </div>` : ''}
+  </div>`;
+
+  root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => ctx.go(b.dataset.go)));
+  root.querySelector('#nextLessonBtn').addEventListener('click', () => {
+    ctx.go('lessons');
+    setTimeout(() => root.querySelector(`[data-id="${nextLesson.id}"]`)?.click(), 30);
+  });
+  root.querySelector('#nextDlgBtn').addEventListener('click', () => {
+    ctx.go('dialogues');
+    setTimeout(() => root.querySelector(`[data-id="${nextDialogue.id}"]`)?.click(), 30);
+  });
+  root.querySelectorAll('[data-topic]').forEach((b) => b.addEventListener('click', () => {
+    ctx.filter = { track: 'all', level: 'all', topic: b.dataset.topic, query: '' };
+    ctx.go('quiz');
+  }));
+}

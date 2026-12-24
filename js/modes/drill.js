@@ -1,0 +1,263 @@
+import { checkAnswer, norm, shuffle } from '../answer.js';
+import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
+import { beep } from '../audio.js';
+import { esc, progressBar, speakBtn, bindSpeak } from '../ui/common.js';
+
+const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
+
+/**
+ * Универсальный движок упражнений: QCM, ввод, сборка фразы, диктант, спринт.
+ */
+export function runDrill(root, ctx, cfg) {
+  const {
+    questions, mode, title, subtitle = '',
+    scheduleSrs = false, timed = false, seconds = 60,
+    onFinish, backLabel = 'К режиму',
+  } = cfg;
+
+  let idx = 0, correct = 0, answered = 0, locked = false;
+  let mistakes = [];
+  let timeLeft = seconds, timer = null;
+  let buildTokens = [], buildUsed = [], q = null;
+
+  const total = questions.length;
+  if (!total) {
+    root.innerHTML = `<div class="section"><h1>${esc(title)}</h1><p class="lead">${esc(subtitle)}</p></div>
+      <div class="card center"><h3>Нет подходящих карточек</h3><p class="muted small">Измените фильтры выше или добавьте свои слова в словаре.</p></div>`;
+    return;
+  }
+
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+
+  function finish() {
+    stopTimer();
+    root.onkeydown = null;
+    const acc = answered ? Math.round((correct / answered) * 100) : 0;
+    if (timed) recordSprint(correct);
+    if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
+    const pct = Math.round((correct / total) * 100);
+    root.innerHTML = `<div class="section">
+      <h1>${esc(title)} — итог</h1>
+      <div class="card" style="max-width:560px">
+        <div class="row" style="gap:24px">
+          <div><div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div><div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div></div>
+          <div><div class="stat-num">${pct}%</div><div class="stat-label">точность${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}</div></div>
+        </div>
+        ${progressBar(pct)}
+        ${mistakes.length ? `<div style="margin-top:20px"><h3>Стоит повторить (${mistakes.length})</h3>
+          <div class="list">${mistakes.slice(0, 12).map((m) => `<div class="list row between">
+            <div><strong>${esc(m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
+            ${speakBtn(m.de || m.answer, ctx)}
+          </div>`).join('')}</div></div>` : '<p class="muted" style="margin-top:18px">Ошибок нет — отличная работа! 🎉</p>'}
+        <div class="row" style="margin-top:22px">
+          <button class="btn primary" id="againBtn">Ещё раунд</button>
+          <button class="btn" id="backBtn">${esc(backLabel)}</button>
+          ${mistakes.length ? '<button class="btn" id="retryMissBtn">Разобрать ошибки</button>' : ''}
+        </div>
+      </div>
+    </div>`;
+    bindSpeak(root, ctx);
+    root.querySelector('#againBtn')?.addEventListener('click', () => ctx.rerender());
+    root.querySelector('#backBtn')?.addEventListener('click', () => ctx.go(mode));
+    root.querySelector('#retryMissBtn')?.addEventListener('click', () => {
+      const ids = [...new Set(mistakes.map((m) => m.entryId).filter(Boolean))];
+      const entries = ids.map((id) => ctx.getEntry(id)).filter(Boolean);
+      ctx.startSession('mistakes', entries);
+    });
+  }
+
+  function show() {
+    if (timed && timeLeft <= 0) return finish();
+    locked = false;
+    q = questions[idx];
+    buildTokens = q.kind === 'build' ? [...q.tokens] : [];
+    buildUsed = [];
+
+    let body = '';
+    if (q.kind === 'choice') {
+      body = `<div class="options">${q.options.map((o, i) =>
+        `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`).join('')}</div>`;
+    } else if (q.kind === 'build') {
+      body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку</span></div>
+        <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
+        <div class="row center" style="justify-content:center">
+          <button class="btn sm ghost" id="clearSlot">Очистить</button>
+          <button class="btn primary" id="checkBtn">Проверить ↵</button>
+        </div>`;
+    } else {
+      const hintBtn = q.hintWord || q.dictation
+        ? `<button class="btn sm ghost" id="hintBtn">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
+      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: '🔊 Прослушать', title: 'Прослушать ещё раз' })}</div>` : ''}
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.dictation ? 'Напишите то, что слышите…' : 'Введите ответ…'}">
+        <div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>
+        <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>`;
+    }
+
+    root.innerHTML = `<div class="section">
+      <div class="row between" style="margin-bottom:10px">
+        <h1 style="font-size:20px">${esc(title)}</h1>
+        <div class="row">
+          ${timed ? `<span class="pill warn" id="timerPill">⏱ ${timeLeft} с</span>` : `<span class="pill">${idx + 1} / ${total}</span>`}
+          <span class="pill accent">${correct} ✓</span>
+        </div>
+      </div>
+      ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100)}
+      <div class="card q-card" id="qCard" style="margin-top:16px">
+        ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
+        <div class="q-prompt">${esc(q.prompt)}</div>
+        ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
+        ${body}
+        <div id="feedbackSlot"></div>
+      </div>
+      <div class="row small muted" style="margin-top:10px;justify-content:center">
+        <span><span class="kbd">Enter</span> проверить / дальше</span>
+        <span><span class="kbd">T</span> озвучка</span>
+        ${q.kind === 'choice' ? '<span><span class="kbd">1–4</span> выбор</span>' : ''}
+      </div>
+    </div>`;
+    bindSpeak(root, ctx);
+
+    if (q.speak && (q.dictation || ctx.getSettings().autoSpeak)) {
+      setTimeout(() => ctx.speak(q.speak, q.dictation), 220);
+    }
+
+    const autoFocus = root.querySelector('#answerInput');
+    if (autoFocus && !('ontouchstart' in window)) autoFocus.focus();
+
+    if (q.kind === 'choice') {
+      root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.opt)));
+    } else if (q.kind === 'build') {
+      root.querySelectorAll('[data-ti]').forEach((b) => b.addEventListener('click', () => {
+        const i = +b.dataset.ti;
+        if (b.classList.contains('used')) return;
+        buildUsed.push(buildTokens[i]);
+        b.classList.add('used');
+        renderSlot();
+      }));
+      root.querySelector('#clearSlot')?.addEventListener('click', () => {
+        buildUsed = [];
+        root.querySelectorAll('[data-ti]').forEach((b) => b.classList.remove('used'));
+        renderSlot();
+      });
+      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(buildUsed.join(' ')));
+    } else {
+      root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
+        const inp = root.querySelector('#answerInput');
+        if (!inp) return;
+        const p = inp.selectionStart ?? inp.value.length;
+        inp.value = inp.value.slice(0, p) + b.dataset.ins + inp.value.slice(inp.selectionEnd ?? p);
+        inp.focus();
+        inp.setSelectionRange(p + b.dataset.ins.length, p + b.dataset.ins.length);
+      }));
+      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(root.querySelector('#answerInput').value));
+      root.querySelector('#hintBtn')?.addEventListener('click', () => {
+        const inp = root.querySelector('#answerInput');
+        if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); }
+      });
+      root.querySelector('#answerInput')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !locked) submit(e.target.value);
+      });
+    }
+
+    root.onkeydown = (e) => {
+      if (e.key.toLowerCase() === 't' && q.speak) { ctx.speak(q.speak, true); return; }
+      if (q.kind === 'choice' && !locked && /^[1-4]$/.test(e.key)) {
+        const o = q.options[+e.key - 1];
+        if (o) submit(o);
+      } else if (e.key === 'Enter' && locked) {
+        e.preventDefault(); next();
+      }
+    };
+  }
+
+  function renderSlot() {
+    const slot = root.querySelector('#slot');
+    if (!slot) return;
+    slot.innerHTML = buildUsed.length
+      ? buildUsed.map((t) => `<span class="token">${esc(t)}</span>`).join('')
+      : '<span class="small muted">Нажимайте на слова по порядку</span>';
+  }
+
+  function submit(typed) {
+    if (locked) return;
+    if (!typed || !String(typed).trim()) {
+      ctx.toast('Введите ответ или выберите вариант');
+      return;
+    }
+    locked = true;
+    answered++;
+    const ok = q.kind === 'choice'
+      ? norm(typed) === norm(q.answer)
+      : checkAnswer(typed, q.answer).ok;
+
+    if (ok) {
+      correct++;
+      if (!timed) {
+        recordAnswer(true);
+        if (q.entryId) clearMistake(q.entryId);
+        if (scheduleSrs && q.entryId) {
+          const s = getCardState(q.entryId);
+          if (!s || s.state === 'new' || s.state === 'learning') schedule(q.entryId, 'good');
+        }
+      }
+      beep('ok');
+    } else {
+      if (!timed) {
+        recordAnswer(false);
+        if (q.entryId) addMistake(q.entryId, mode);
+        if (scheduleSrs && q.entryId) {
+          const s = getCardState(q.entryId);
+          if (s && s.state === 'review') schedule(q.entryId, 'again');
+        }
+      }
+      mistakes.push(q.entry || { de: q.answer, ru: '', answer: q.answer, entryId: q.entryId });
+      beep('bad');
+    }
+
+    // Подсветка вариантов
+    root.querySelectorAll('[data-opt]').forEach((b) => {
+      b.disabled = true;
+      if (norm(b.dataset.opt) === norm(q.answer)) b.classList.add('correct');
+      else if (norm(b.dataset.opt) === norm(typed)) b.classList.add('wrong');
+    });
+    const inp = root.querySelector('#answerInput');
+    if (inp) {
+      inp.disabled = true;
+      inp.classList.add(ok ? 'correct' : 'wrong');
+    }
+    root.querySelectorAll('#checkBtn, [data-ti], [data-ins], #hintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+
+    const checked = q.kind === 'type' ? checkAnswer(typed, q.answer) : null;
+    const diffHTML = (!ok && checked?.diff)
+      ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
+    const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
+    root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
+      <strong>${ok ? '✓ Верно' : '✕ Не совсем'}</strong>
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${diffHTML}` : ''}
+      <div class="explain">${esc(q.explain || '')}</div>
+      ${q.speak ? speakBtn(q.speak, ctx, { title: 'Повторить озвучку' }) : ''}
+      <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)}</button></div>
+    </div>`;
+    bindSpeak(root.querySelector('#feedbackSlot'), ctx);
+    root.querySelector('#nextBtn').addEventListener('click', next);
+  }
+
+  function next() {
+    idx++;
+    if (timed && timeLeft <= 0) return finish();
+    if (idx >= total) return finish();
+    show();
+  }
+
+  if (timed) {
+    timer = setInterval(() => {
+      timeLeft--;
+      const p = root.querySelector('#timerPill');
+      if (p) p.textContent = `⏱ ${timeLeft} с`;
+      if (timeLeft <= 0) finish();
+    }, 1000);
+  }
+
+  show();
+  ctx.cleanup = () => stopTimer();
+}

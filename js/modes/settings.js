@@ -1,0 +1,108 @@
+import { getSettings, setSetting, exportData, importData, resetAll, getState } from '../store.js';
+import { allVoicesForUI, speak, ttsAvailable } from '../audio.js';
+import { esc } from '../ui/common.js';
+
+export function renderSettings(root, ctx) {
+  root.onkeydown = null;
+  ctx.cleanup = null;
+  const s = getSettings();
+  const voices = allVoicesForUI();
+  const st = getState();
+
+  root.innerHTML = `<div class="section" style="max-width:720px">
+    <h1>⚙️ Настройки</h1>
+    <p class="lead">Всё хранится только в этом браузере. Регулярно делайте экспорт JSON — это ваша единственная копия прогресса.</p>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>🔊 Произношение и речь</h2>
+      ${ttsAvailable() ? '' : '<div class="tip">Немецкий голос не найден в системе. Установите голос de-DE в настройках ОС или браузера — тогда заработает озвучка.</div>'}
+      <div class="grid cols2" style="margin-top:12px">
+        <div class="field"><label class="small muted">Голос (de-DE)</label><br>
+          <select id="voiceSel" style="width:100%;margin-top:4px">
+            <option value="">Авто (первый немецкий)</option>
+            ${voices.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === s.voiceURI ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label class="small muted">Скорость речи: <span id="rateVal">${Number(s.rate).toFixed(2).replace('.', ',')}×</span></label><br>
+          <input id="rateRange" type="range" min="0.55" max="1.25" step="0.05" value="${s.rate}" style="width:100%;margin-top:12px">
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="testVoice">Проверить звук: „Guten Tag, ich bin Arzt“</button>
+        <label class="small muted"><input type="checkbox" id="autoSpeak" ${s.autoSpeak ? 'checked' : ''}> автозвук в упражнениях</label>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>🎯 Сессии</h2>
+      <div class="grid cols2">
+        <div class="field"><label class="small muted">Новых карточек за сессию повторения</label><br>
+          <input id="newPerSession" type="number" min="1" max="60" value="${s.newPerSession}" style="width:100%;margin-top:4px">
+          <div class="tiny muted">Мягкий ориентир, не жёсткий лимит</div>
+        </div>
+        <div class="field"><label class="small muted">Подсказки при вводе</label><br>
+          <label class="small"><input type="checkbox" id="showHints" ${s.showHints ? 'checked' : ''}> показывать первую букву по кнопке</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2>💾 Данные и перенос</h2>
+      <p class="small muted">Прогресс: ${st.stats.totalAnswers} ответов, ${Object.keys(st.srs).length} карточек в расписании, ${st.custom.length} своих слов, серия ${st.stats.streak} дн.</p>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="exportBtn">⬇ Экспорт прогресса (JSON)</button>
+        <button class="btn" id="importBtn">⬆ Импорт JSON</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <button class="btn danger" id="resetBtn">Сбросить весь прогресс</button>
+      </div>
+      <div class="tiny muted" style="margin-top:10px">Импорт на другом устройстве перенесёт интервалы, ошибки, свои карточки и статистику.</div>
+    </div>
+
+    <div class="card">
+      <h2>О приложении</h2>
+      <p class="small muted">Deutsch Klinik — личный офлайн-тренажёр немецкого для врача уровня A0–A2: бытовой и клинический язык в одном месте, без аккаунта, без сервера и без рекламы. Работает как установленное приложение (PWA) на телефоне и в браузере на компьютере.</p>
+      <p class="tiny muted">Озвучка и распознавание речи используют возможности вашего браузера и операционной системы. Учебный материал не заменяет официальную подготовку к экзаменам (FSP / Kenntnisprüfung).</p>
+    </div>
+  </div>`;
+
+  root.querySelector('#voiceSel').addEventListener('change', (e) => setSetting('voiceURI', e.target.value));
+  root.querySelector('#rateRange').addEventListener('input', (e) => {
+    setSetting('rate', Number(e.target.value));
+    root.querySelector('#rateVal').textContent = Number(e.target.value).toFixed(2).replace('.', ',') + '×';
+  });
+  root.querySelector('#autoSpeak').addEventListener('change', (e) => setSetting('autoSpeak', e.target.checked));
+  root.querySelector('#showHints').addEventListener('change', (e) => setSetting('showHints', e.target.checked));
+  root.querySelector('#newPerSession').addEventListener('change', (e) => setSetting('newPerSession', Math.max(1, Math.min(60, Number(e.target.value) || 12))));
+  root.querySelector('#testVoice').addEventListener('click', () => ctx.speak('Guten Tag, ich bin Arzt. Ich arbeite im Krankenhaus.', false));
+
+  root.querySelector('#exportBtn').addEventListener('click', () => {
+    const blob = new Blob([exportData()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `deutsch-klinik-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    ctx.toast('Файл прогресса скачан');
+  });
+  root.querySelector('#importBtn').addEventListener('click', () => root.querySelector('#importFile').click());
+  root.querySelector('#importFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      importData(await file.text());
+      ctx.toast('Прогресс восстановлен');
+      ctx.go('home');
+    } catch (err) {
+      ctx.toast('Ошибка импорта: ' + err.message);
+    }
+  });
+  root.querySelector('#resetBtn').addEventListener('click', () => {
+    if (confirm('Удалить весь прогресс, ошибки и свои карточки? Это нельзя отменить.')) {
+      resetAll();
+      ctx.applyTheme();
+      ctx.toast('Прогресс сброшен');
+      ctx.go('home');
+    }
+  });
+}
