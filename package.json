@@ -7,7 +7,7 @@
   "scripts": {
     "start": "python3 -m http.server 8080 --bind 0.0.0.0",
     "check": "node --check js/app.js",
-    "test": "node tests/smoke.mjs"
+    "test": "node tests/unit.mjs && node tests/smoke.mjs"
   },
   "devDependencies": {
     "linkedom": "^0.18.15"

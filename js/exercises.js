@@ -246,7 +246,7 @@ export function buildQuestions(mode, entries, count = 12, opts = {}) {
         ? opts.formats
         : (e.type === 'noun' ? ['ru_de', 'de_ru', 'article', 'plural'] : ['ru_de', 'de_ru']);
       q = makeChoice(e, pick(formats), pool);
-    } else if (mode === 'typing') q = makeTyping(e, { withHint: opts.showHints });
+    } else if (mode === 'typing') q = makeTyping(e, { withHint: opts.showHints, direction: opts.direction });
     else if (mode === 'dictation') q = makeDictation(e);
     else if (mode === 'build') q = makeBuild(e);
     else if (mode === 'article') q = e.type === 'noun' ? makeChoice(e, 'article', pool) : null;
