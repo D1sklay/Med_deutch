@@ -14,9 +14,14 @@
     try {
       var s = JSON.parse(localStorage.getItem('deutsch_klinik_state_v1') || 'null');
       var t = s && s.settings && s.settings.theme;
-      if (t === 'light') t = 'paper';
-      if (t === 'night' || t === 'ward' || t === 'archive' || t === 'paper') {
+      if (t === 'light' || t === 'ward') t = 'paper';
+      else if (t === 'archive') t = 'night';
+      if (t === 'night' || t === 'paper') {
         document.documentElement.dataset.theme = t;
+        if (t === 'paper') {
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#f4f2ec');
+        }
       }
     } catch (_) {}
   </script>

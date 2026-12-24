@@ -235,12 +235,10 @@ await check('иконки единого набора и без эмодзи в 
 });
 await check('цвета тем и артиклей согласованы', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  const blocks = [css.slice(0, css.indexOf('html[data-theme="ward"]'))];
-  for (const name of ['ward', 'archive', 'paper']) {
-    const i = css.indexOf(`html[data-theme="${name}"]`);
-    assert.ok(i >= 0, `нет темы ${name}`);
-    blocks.push(css.slice(i, css.indexOf('\n}', i)));
-  }
+  const paperIdx = css.indexOf('html[data-theme="paper"]');
+  assert.ok(paperIdx >= 0, 'нет светлой темы paper');
+  assert.ok(!css.includes('html[data-theme="ward"]') && !css.includes('html[data-theme="archive"]'), 'лишние темы должны быть удалены из CSS');
+  const blocks = [css.slice(0, paperIdx), css.slice(paperIdx, css.indexOf('\n}', paperIdx))];
   for (const blk of blocks) {
     for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
       assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
@@ -252,19 +250,22 @@ await check('цвета тем и артиклей согласованы', () =
 });
 
 console.log('6. Интерфейс: темы, фильтры и мобильная озвучка');
-await check('четыре темы и переключение без перезагрузки', async () => {
+await check('две темы (светлая и тёмная) и переключение без перезагрузки', async () => {
   const { THEMES, resolveTheme } = await import(path.join(ROOT, 'js/ui/themes.js'));
-  assert.equal(THEMES.length, 4);
-  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна магниться на Бумагу');
+  assert.equal(THEMES.length, 2);
+  assert.deepEqual(THEMES.map((t) => t.id), ['night', 'paper']);
+  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна мапиться на Бумагу');
+  assert.equal(resolveTheme('ward').id, 'paper', 'старая тема ward должна мапиться на светлую Бумагу');
+  assert.equal(resolveTheme('archive').id, 'night', 'старая тема archive должна мапиться на тёмную Ночную смену');
   assert.equal(resolveTheme('неизвестная').id, 'night');
   go('settings');
-  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 4, 'в настройках не 4 темы');
-  click('[data-pick-theme="ward"]');
-  assert.equal(document.documentElement.dataset.theme, 'ward');
-  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f0f5fa');
-  click('[data-pick-theme="archive"]');
-  assert.equal(document.documentElement.dataset.theme, 'archive');
+  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 2, 'в настройках должно быть ровно 2 темы');
+  click('[data-pick-theme="paper"]');
+  assert.equal(document.documentElement.dataset.theme, 'paper');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f4f2ec');
   click('[data-pick-theme="night"]');
+  assert.equal(document.documentElement.dataset.theme, 'night');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#0b1220');
 });
 await check('смена select в фильтрах не перерисовывает панель фильтров', () => {
   go('dictionary');

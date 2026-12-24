@@ -27,6 +27,7 @@ const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
 const { buildQuestions, makeBuild, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
+const { THEMES, resolveTheme, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 
@@ -264,6 +265,18 @@ test('buildQuestions("plural") возвращает вопросы на ввод
   assert.equal(pq.length, 5);
   assert.ok(pq.every((q) => q.kind === 'plural'));
   assert.equal(makePluralTyping(VOCAB.find((e) => e.type !== 'noun')), null);
+});
+
+console.log('7. themes.js — ровно две исходные темы и миграция старых значений');
+test('остаются night и paper; ward/light → paper, archive → night', () => {
+  assert.equal(THEMES.length, 2);
+  assert.equal(DEFAULT_THEME, 'night');
+  assert.equal(resolveTheme('night').id, 'night');
+  assert.equal(resolveTheme('paper').id, 'paper');
+  assert.equal(resolveTheme('light').id, 'paper');
+  assert.equal(resolveTheme('ward').id, 'paper');
+  assert.equal(resolveTheme('archive').id, 'night');
+  assert.equal(resolveTheme('unknown').id, 'night');
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

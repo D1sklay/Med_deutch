@@ -25,7 +25,7 @@ export function renderSettings(root, ctx) {
 
     <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('palette')} Тема оформления</h2>
-      <p class="small muted" style="margin-bottom:12px">Выберите атмосферу работы: все темы сохраняют цветовые печати артиклей и контрастность подсказок.</p>
+      <p class="small muted" style="margin-bottom:12px">Выберите светлую или тёмную тему: обе сохраняют цветовые печати артиклей и контрастность подсказок.</p>
       <div class="theme-grid">${themeCards}</div>
     </div>
 
