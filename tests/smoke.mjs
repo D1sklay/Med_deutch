@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseHTML } from 'linkedom';
 
@@ -226,6 +227,34 @@ await check('все ссылки из index.html и sw.js существуют',
     if (u.startsWith('data:')) continue;
     assert.ok(fs.existsSync(path.join(ROOT, u)), `отсутствует файл: ${u}`);
   }
+});
+
+console.log('8. Сборка и обновление версии');
+await check('сборка создаёт версионированный dist/', () => {
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts/build.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  const dist = path.join(ROOT, 'dist');
+  const built = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const swBuilt = fs.readFileSync(path.join(dist, 'sw.js'), 'utf8');
+  const ver = built.match(/<meta name="app-version" content="([^"]+)"/)?.[1];
+  assert.ok(ver && /^[a-z0-9]+-[a-f0-9]{7}$/.test(ver), `нет версии сборки: ${ver}`);
+  assert.ok(swBuilt.includes(`const VERSION = '${ver}'`), 'версия в sw.js не совпадает с index.html');
+  assert.match(built, /css\/app\.css\?v=[a-f0-9]{10}/);
+  assert.match(built, /js\/app\.js\?v=[a-f0-9]{10}/);
+  for (const m of swBuilt.matchAll(/'\.\/([^'?]+)(\?v=[a-f0-9]{10})?'/g)) {
+    assert.ok(fs.existsSync(path.join(dist, m[1])), `в dist нет файла: ${m[1]}`);
+  }
+  assert.ok(fs.existsSync(path.join(dist, '.nojekyll')));
+  assert.match(fs.readFileSync(path.join(dist, '_headers'), 'utf8'), /\/sw\.js[\s\S]*no-cache/);
+});
+await check('Service Worker обновляет кэш и уведомляет клиент', () => {
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  for (const token of ['networkFirst', 'staleWhileRevalidate', 'skipWaiting', 'clients.claim', 'caches.keys()']) {
+    assert.ok(sw.includes(token), `нет механизма ${token}`);
+  }
+  const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  assert.ok(app.includes('controllerchange') && app.includes("updateViaCache: 'none'"));
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
+  assert.ok(wf.includes('branches: [main]') && wf.includes('node scripts/build.mjs') && wf.includes('actions/deploy-pages'));
 });
 
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
