@@ -132,7 +132,7 @@ export function runDrill(root, ctx, cfg) {
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
-        ${q.kind === 'choice' ? '<span><span class="kbd">1–4</span> выбор</span>' : ''}
+        ${isChoice && q.options?.length > 1 ? `<span><span class="kbd">1–${q.options.length}</span> выбор</span>` : ''}
       </div>
     </div>`;
     bindSpeak(root, ctx);
@@ -185,7 +185,7 @@ export function runDrill(root, ctx, cfg) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
-      if (isChoice && !locked && /^[1-4]$/.test(e.key)) {
+      if (isChoice && !locked && /^[1-9]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
       } else if (e.key === 'Enter' && locked && tag !== 'BUTTON') {

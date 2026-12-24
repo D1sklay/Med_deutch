@@ -35,6 +35,27 @@ const PERFEKT = [
   ['geerbt', 'hat geerbt', '-', '-', 'haben'],
 ].filter((x) => x[2] !== '-');
 
+// Слабые маскулины: в Akkusativ основа получает -(e)n (den Patienten, den Namen, den Herrn).
+const WEAK_ACC_STEM = {
+  Patient: 'Patienten', Name: 'Namen', Mensch: 'Menschen', Kollege: 'Kollegen',
+  Herr: 'Herrn', Nachbar: 'Nachbarn', Gedanke: 'Gedanken', Junge: 'Jungen',
+};
+
+/** Форма существительного в винительном падеже: «der» → «den» (+ -en у слабых маскулинов). */
+export function accusativeForm(entry) {
+  if (entry.article !== 'der') return { article: entry.article, stem: entry.stem };
+  return { article: 'den', stem: WEAK_ACC_STEM[entry.stem] || entry.stem };
+}
+
+function shuffleLocal(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 export const GRAMMAR_RULES = [
   {
     id: 'g_article', level: 'A0', title: 'Артикли der / die / das',
@@ -43,6 +64,7 @@ export const GRAMMAR_RULES = [
     gen: () => {
       const e = pick(NOUNS);
       return {
+        kind: 'choice',
         prompt: `Выберите артикль: ${e.stem}`,
         sub: e.ru,
         options: ARTICLES,
@@ -60,6 +82,7 @@ export const GRAMMAR_RULES = [
     gen: () => {
       const e = pick(NOUNS);
       return {
+        kind: 'type',
         prompt: `Напишите множественное число: ${e.article} ${e.stem}`,
         sub: e.ru,
         answer: e.plural,
@@ -78,6 +101,7 @@ export const GRAMMAR_RULES = [
       const pron = pick(Object.keys(conjugate[verb]));
       const ans = conjugate[verb][pron];
       return {
+        kind: 'choice',
         prompt: `Вставьте форму «${verb}»: ${pron} ___`,
         options: verb === 'sein'
           ? ['bin', 'bist', 'ist', 'sind', 'seid']
@@ -100,7 +124,7 @@ export const GRAMMAR_RULES = [
         ['Du ___ eine Versicherungskarte.', 'hast', 'У тебя есть карта страховки.'],
       ];
       const [f, ans, ru] = pick(frames);
-      return { prompt: `Заполните пропуск: ${f}`, sub: ru, answer: ans, explanation: f.replace('___', ans) + ` — ${ru}` };
+      return { kind: 'type', prompt: `Заполните пропуск: ${f}`, sub: ru, answer: ans, explanation: f.replace('___', ans) + ` — ${ru}` };
     },
   },
   {
@@ -109,15 +133,22 @@ export const GRAMMAR_RULES = [
     examples: [['Ich untersuche den Patienten.', 'Я осматриваю пациента.'], ['Ich nehme die Tablette.', 'Я принимаю таблетку.'], ['Ich schreibe das Rezept.', 'Я выписываю рецепт.']],
     gen: () => {
       const e = pick(NOUNS);
-      const acc = e.article === 'der' ? 'den' : e.article;
-      const verb = pick(['Ich untersuche', 'Ich sehe', 'Ich brauche', 'Ich nehme']);
+      const accForm = accusativeForm(e);
+      const acc = accForm.article;
+      // Глагол подбирается под тему существительного, чтобы не получалось «Ich untersuche den Termin».
+      const verbs = ['Ich sehe', 'Ich brauche'];
+      if (['klinik_koerper', 'klinik_personen', 'klinik_untersuchung', 'klinik_symptome'].includes(e.topic)) verbs.push('Ich untersuche');
+      if (['klinik_medikamente', 'alltag_apotheke', 'alltag_essen'].includes(e.topic)) verbs.push('Ich nehme');
+      const verb = pick(verbs);
+      const weakNote = accForm.stem !== e.stem ? ' Слово — слабое существительное: основа получает -(e)n.' : '';
       return {
-        prompt: `${verb} ___ ${e.stem}?`.replace('?', ''),
+        kind: 'choice',
+        prompt: `${verb} ___ ${accForm.stem}`,
         sub: `${e.ru} (винительный падеж)`,
         options: ARTICLES.concat(['den']),
         answer: acc,
-        explanation: `${verb} ${acc} ${e.stem}: мужской род меняет der → den, остальные остаются без изменений.`,
-        speak: `${verb} ${acc} ${e.stem}`,
+        explanation: `${verb} ${acc} ${accForm.stem}: мужской род меняет der → den, остальные остаются без изменений.${weakNote}`,
+        speak: `${verb} ${acc} ${accForm.stem}`,
         entryId: e.id,
       };
     },
@@ -131,6 +162,7 @@ export const GRAMMAR_RULES = [
       const dat = e.article === 'der' || e.article === 'das' ? 'dem' : 'der';
       const prep = pick(['mit', 'in', 'bei']);
       return {
+        kind: 'choice',
         prompt: `Выберите форму: ${prep} ___ ${e.stem}`,
         sub: e.ru,
         options: ['der', 'dem', 'den', 'das'],
@@ -154,7 +186,7 @@ export const GRAMMAR_RULES = [
         { p: 'Der Patient hat ___ Fieber.', a: 'kein', explain: 'Перед существительным среднего рода (das Fieber) → kein.', ru: 'У пациента нет температуры.' },
       ];
       const c = pick(cases);
-      return { prompt: c.p.trim(), sub: c.ru, options: ['kein', 'keine', 'keinen', 'nicht'], answer: c.a, explanation: c.explain };
+      return { kind: 'choice', prompt: c.p.trim(), sub: c.ru, options: ['kein', 'keine', 'keinen', 'nicht'], answer: c.a, explanation: c.explain };
     },
   },
   {
@@ -165,10 +197,13 @@ export const GRAMMAR_RULES = [
       const verb = pick(Object.keys(MODALS));
       const pron = pick(Object.keys(MODALS[verb]));
       const tail = pick(['die Tablette einnehmen', 'Sie fragen', 'den Blutdruck messen', 'Deutsch sprechen', 'zur Kontrolle kommen']);
+      // er == ich (kann/kann), Sie == wir (können) — без дедупликации две кнопки одинаковые.
+      const forms = [...new Set([MODALS[verb].ich, MODALS[verb].du, MODALS[verb].er, MODALS[verb].wir, MODALS[verb].Sie])];
       return {
+        kind: 'choice',
         prompt: `${pron} ___ ${tail}?`,
         answer: MODALS[verb][pron],
-        options: [MODALS[verb].ich, MODALS[verb].du, MODALS[verb].er, MODALS[verb].wir],
+        options: shuffleLocal(forms),
         explanation: `${pron} ${MODALS[verb][pron]} ${tail} — форма «${verb}» + инфинитив в конце.`,
       };
     },
@@ -180,13 +215,18 @@ export const GRAMMAR_RULES = [
     gen: () => {
       const [inf, part, de, ru, aux] = pick(PERFEKT);
       const forms = aux === 'sein' ? ['ist', 'bin', 'sind', 'hat'] : ['hat', 'habe', 'haben', 'ist'];
-      const blanked = de.replace(new RegExp(`\\b${aux}\\b`), '___');
+      // aux в данных — инфинитив (haben/sein), а в предложении стоит спряжённая форма (habe/hat/ist…):
+      // именно её ищем, blanks-им и делаем ответом. Раньше ответом был сам инфинитив, которого нет среди опций.
+      const conjugated = (aux === 'sein' ? ['bin', 'bist', 'ist', 'sind', 'seid'] : ['habe', 'hast', 'hat', 'haben', 'habt'])
+        .find((f) => new RegExp(`\\b${f}\\b`).test(de));
+      const blanked = conjugated ? de.replace(new RegExp(`\\b${conjugated}\\b`), '___') : de;
       return {
+        kind: 'choice',
         prompt: `Вставьте вспомогательный глагол: ${blanked}`,
         sub: `${ru} (инфинитив: ${inf}, причастие: ${part.split(' ')[1]})`,
         options: forms,
-        answer: aux,
-        explanation: `${de} — ${aux} + ${part.split(' ')[1]}. Глаголы движения (gehen, kommen) образуют Perfekt с sein.`,
+        answer: conjugated || aux,
+        explanation: `${de} — ${conjugated || aux} + ${part.split(' ')[1]}: ${aux === 'sein' ? 'глаголы движения образуют Perfekt с sein' : 'Perfekt = haben + Partizip II в конце предложения'}.`,
       };
     },
   },
@@ -202,7 +242,7 @@ export const GRAMMAR_RULES = [
         { p: 'Seit drei Tagen ... ich Kopfschmerzen.', a: 'habe', opts: ['habe', 'ich habe', 'hat'], ex: 'Seit drei Tagen habe ich Kopfschmerzen.' },
       ];
       const c = pick(variants);
-      return { prompt: c.p, options: c.opts, answer: c.a, explanation: `Правильный порядок: «${c.ex}» — глагол занимает 2-е место.` };
+      return { kind: 'choice', prompt: c.p, options: c.opts, answer: c.a, explanation: `Правильный порядок: «${c.ex}» — глагол занимает 2-е место.` };
     },
   },
 ];

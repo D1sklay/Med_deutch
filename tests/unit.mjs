@@ -151,4 +151,33 @@ await check('существительное без мн. числа: нет «di
   assert.ok(!makeChoice(e, 'ru_de', VOCAB).explain.includes('die -'));
   assert.ok(!makeChoice(e, 'article', VOCAB).explain.includes('die -'));
 });
+console.log('\n5. Грамматика: валидность генераторов');
+const { GRAMMAR_RULES, accusativeForm } = await import('../js/data/grammar.js');
+await check('grammar: у всех правил явный kind, опции уникальны, ответ среди опций', () => {
+  for (const r of GRAMMAR_RULES) {
+    for (let i = 0; i < 30; i++) {
+      const q = r.gen();
+      assert.ok(q, `${r.id}: gen вернул пусто`);
+      assert.ok(['choice', 'type', 'build'].includes(q.kind), `${r.id}: нет явного kind (${q.kind})`);
+      if (q.options) {
+        assert.equal(new Set(q.options).size, q.options.length, `${r.id}: дубли опций ${JSON.stringify(q.options)}`);
+        assert.ok(q.options.includes(q.answer), `${r.id}: ответ не среди опций`);
+      }
+    }
+  }
+});
+await check('grammar: модальные глаголы без одинаковых кнопок (er≠дубль ich)', () => {
+  const g = GRAMMAR_RULES.find((r) => r.id === 'g_modals');
+  for (let i = 0; i < 100; i++) {
+    const q = g.gen();
+    assert.equal(new Set(q.options).size, q.options.length, JSON.stringify(q.options));
+  }
+});
+await check('grammar: слабые маскулины в Akkusativ получают -(e)n', () => {
+  assert.deepEqual(accusativeForm({ article: 'der', stem: 'Patient' }), { article: 'den', stem: 'Patienten' });
+  assert.deepEqual(accusativeForm({ article: 'der', stem: 'Name' }), { article: 'den', stem: 'Namen' });
+  assert.deepEqual(accusativeForm({ article: 'der', stem: 'Arzt' }), { article: 'den', stem: 'Arzt' });
+  assert.deepEqual(accusativeForm({ article: 'die', stem: 'Leber' }), { article: 'die', stem: 'Leber' });
+  assert.deepEqual(accusativeForm({ article: 'das', stem: 'Kind' }), { article: 'das', stem: 'Kind' });
+});
 console.log(`\nПройдено юнит-проверок: ${passed}`);
