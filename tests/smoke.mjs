@@ -362,7 +362,7 @@ await check('Service Worker обновляет кэш и уведомляет к
   const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
   assert.ok(app.includes('controllerchange') && app.includes("updateViaCache: 'none'"));
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
-  assert.ok(wf.includes('branches: [main]') && wf.includes('node scripts/build.mjs') && wf.includes('actions/deploy-pages'));
+  assert.ok(wf.includes('branches: [main]') && wf.includes('npm ci') && wf.includes('npm run build') && wf.includes('npm test') && wf.includes('actions/deploy-pages'));
 });
 
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
