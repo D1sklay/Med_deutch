@@ -1,0 +1,11 @@
+{
+  "name": "deutsch-klinik",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Личный офлайн-тренажёр бытового и медицинского немецкого (A0–A2)",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "check": "node --check js/app.js"
+  }
+}

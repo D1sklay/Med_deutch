@@ -1,0 +1,180 @@
+import { buildQuestions, makeNumberDrill } from '../exercises.js';
+import { getState, clearMistake, getSettings } from '../store.js';
+import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, emptyState } from '../ui/common.js';
+import { runDrill } from './drill.js';
+import { shuffle } from '../answer.js';
+
+export const DRILL_CONFIG = {
+  quiz: {
+    title: 'Квиз · выбор ответа',
+    subtitle: 'Узнавайте слова, артикли и формы. Смешанные форматы закрепляют материал с разных сторон.',
+    icon: '🧩',
+  },
+  typing: {
+    title: 'Ввод с клавиатуры',
+    subtitle: 'Печатайте немецкое слово или фразу по-русски. Опечатки и набор ae вместо ä прощаются.',
+    icon: '⌨️',
+  },
+  build: {
+    title: 'Сборка фразы',
+    subtitle: 'Соберите предложение из перемешанных слов — так тренируется порядок слов.',
+    icon: '🧱',
+  },
+  dictation: {
+    title: 'Диктант и аудирование',
+    subtitle: 'Слушайте немецкую речь и записывайте её. Начните с замедленной скорости.',
+    icon: '🎧',
+  },
+  article: {
+    title: 'Тренажёр артиклей',
+    subtitle: 'der / die / das — цвет подскажет род, но попробуйте вспомнить без подсказки.',
+    icon: '🎨',
+  },
+  plural: {
+    title: 'Множественное число',
+    subtitle: 'Мн. число и артикль учатся вместе с существительным: der Zahn → die Zähne.',
+    icon: '🔁',
+  },
+  numbers: {
+    title: 'Числа, время, даты и дозы',
+    subtitle: 'Бесконечный генератор: 1–1000, «halb acht», даты и назначения вида «1-0-1».',
+    icon: '🔢',
+  },
+  sprint: {
+    title: 'Спринт 60 секунд',
+    subtitle: 'Быстрый замер скорости и точности. Не влияет на интервалы повторения — только рекорд.',
+    icon: '⚡',
+  },
+  mistakes: {
+    title: 'Мои ошибки',
+    subtitle: 'Всё, где вы ошиблись, автоматически собирается сюда. Разберите очередь, чтобы убрать из неё слова.',
+    icon: '🩹',
+  },
+};
+
+export function renderDrillLauncher(root, ctx, mode) {
+  root.onkeydown = null;
+  ctx.cleanup = null;
+  const cfg = DRILL_CONFIG[mode];
+  const st = getState();
+  const draw = () => {
+    const entries = currentEntries(ctx);
+    const nounEntries = entries.filter((e) => e.type === 'noun' && e.plural && e.plural !== '-');
+    const used = mode === 'article' || mode === 'plural' ? nounEntries : entries;
+    const mistakes = Object.entries(st.mistakes)
+      .map(([id, m]) => ({ entry: ctx.getEntry(id), m }))
+      .filter((x) => x.entry);
+
+    let extra = '';
+    if (mode === 'quiz') {
+      extra = `<label class="small muted">Формат вопросов
+        <select id="quizFormat" class="btn sm" style="margin-left:6px">
+          <option value="mix">Смешанно</option>
+          <option value="ru_de">Русский → Немецкий</option>
+          <option value="de_ru">Немецкий → Русский</option>
+          <option value="article">Артикль der/die/das</option>
+          <option value="plural">Множественное число</option>
+          <option value="listen">Аудирование → перевод</option>
+        </select></label>`;
+    } else if (mode === 'typing') {
+      extra = `<label class="small muted">Направление
+        <select id="typeDir" class="btn sm" style="margin-left:6px">
+          <option value="ru_de">Русский → Немецкий</option>
+          <option value="de_ru">Немецкий → Русский</option>
+        </select></label>`;
+    } else if (mode === 'numbers') {
+      extra = `<label class="small muted">Что тренируем
+        <select id="numKind" class="btn sm" style="margin-left:6px">
+          <option value="mix">Всё подряд</option>
+          <option value="number">Числа 1–100</option>
+          <option value="time">Время (Uhr)</option>
+          <option value="date">Даты</option>
+          <option value="dosage">Дозировки и кратность</option>
+        </select></label>`;
+    }
+
+    const showFilters = !['numbers', 'mistakes'].includes(mode);
+    const count = mode === 'sprint' ? 40 : 12;
+
+    root.innerHTML = `<div class="section">
+      <h1>${cfg.icon} ${esc(cfg.title)}</h1>
+      <p class="lead">${esc(cfg.subtitle)}</p>
+      ${showFilters ? filtersHTML(ctx, { showLevel: mode !== 'numbers' }) : ''}
+      ${mode === 'mistakes'
+        ? `<div class="card">
+            <div class="row between"><h2>Очередь ошибок: ${mistakes.length}</h2>
+              ${mistakes.length ? '<button class="btn danger sm" id="clearMistakes">Очистить всё</button>' : ''}
+            </div>
+            ${mistakes.length ? `<div class="list" style="margin-top:12px">${mistakes.slice(0, 40).map(({ entry, m }) => `
+              <div class="list-row">
+                <div style="flex:1"><div class="word-de">${deHTML(entry)}</div>
+                  <div class="small muted">${esc(entry.ru)} · ошибок: ${m.count}${m.modes?.length ? ` · режимы: ${esc(m.modes.join(', '))}` : ''}</div></div>
+                ${speakBtn(entry.de, ctx)}
+                <button class="btn sm ghost" data-clear-id="${esc(entry.id)}" title="Убрать из очереди">✓</button>
+              </div>`).join('')}</div>` : '<p class="muted">Пока ошибок нет. Ошибки из квиза, ввода, диктанта и карточек появятся здесь автоматически.</p>'}
+            ${mistakes.length ? `<button class="btn primary" id="startBtn" style="margin-top:16px">Разобрать ошибки (${Math.min(mistakes.length, 20)})</button>` : ''}
+          </div>`
+        : `<div class="card">
+            <div class="row" style="margin-bottom:12px">${extra}
+              <span class="pill">${used.length} слов в выборке</span>
+            </div>
+            <div class="row">
+              <button class="btn primary" id="startBtn" ${used.length || mode === 'numbers' ? '' : 'disabled'}>Начать</button>
+              <span class="small muted">${mode === 'sprint' ? '60 секунд · ' + esc(st.stats.sprintBest ? `рекорд: ${st.stats.sprintBest}` : 'рекорд ещё не установлен') : `${count} упражнений за раунд`}</span>
+            </div>
+          </div>`}
+    </div>`;
+    bindSpeak(root, ctx);
+    if (showFilters) bindFilters(root, ctx, draw);
+
+    root.querySelector('#startBtn')?.addEventListener('click', () => {
+      if (mode === 'numbers') {
+        const kind = root.querySelector('#numKind')?.value || 'mix';
+        const kinds = kind === 'mix' ? ['number', 'time', 'date', 'dosage'] : [kind];
+        const qs = Array.from({ length: 16 }, (_, i) => makeNumberDrill(kinds[i % kinds.length]));
+        runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle });
+        return;
+      }
+      if (mode === 'mistakes') {
+        const list = mistakes.slice(0, 20).map((x) => x.entry);
+        const qs = buildQuestions('quiz', list, list.length, {});
+        runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true });
+        return;
+      }
+      let qs = [];
+      if (mode === 'quiz') {
+        const f = root.querySelector('#quizFormat').value;
+        const formats = f === 'mix' ? undefined : [f];
+        qs = buildQuestions('quiz', used, Math.min(count, used.length), { formats });
+        if (f === 'listen') qs.forEach((q) => { q.speak = q.entry?.de; });
+      } else if (mode === 'typing') {
+        const dir = root.querySelector('#typeDir').value;
+        qs = buildQuestions('typing', used, Math.min(count, used.length), { showHints: getSettings().showHints, direction: dir });
+      } else {
+        qs = buildQuestions(mode, used, Math.min(count, used.length), {});
+      }
+      if (!qs.length) { ctx.toast('Выберите больше слов в фильтрах'); return; }
+      runDrill(root, ctx, {
+        questions: qs,
+        mode,
+        title: cfg.title,
+        subtitle: cfg.subtitle,
+        scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
+        timed: mode === 'sprint',
+        seconds: 60,
+      });
+    });
+
+    root.querySelector('#clearMistakes')?.addEventListener('click', () => {
+      Object.keys(st.mistakes).forEach((id) => clearMistake(id));
+      ctx.toast('Очередь ошибок очищена');
+      draw();
+    });
+    root.querySelectorAll('[data-clear-id]').forEach((b) => b.addEventListener('click', () => {
+      clearMistake(b.dataset.clearId);
+      draw();
+    }));
+  };
+  draw();
+}
+

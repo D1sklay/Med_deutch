@@ -1,0 +1,161 @@
+import { reviewCard, summarize, isDue, pluralDays } from '../srs.js';
+import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
+import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { shuffle } from '../answer.js';
+
+const RATINGS = [
+  ['again', 'Снова', 'rate-again'],
+  ['hard', 'Трудно', 'rate-hard'],
+  ['good', 'Хорошо', 'rate-good'],
+  ['easy', 'Легко', 'rate-easy'],
+];
+
+export function renderCards(root, ctx) {
+  root.onkeydown = null;
+  ctx.cleanup = null;
+  const draw = () => {
+    const entries = currentEntries(ctx);
+    const s = summarize(getState().srs, entries);
+    root.innerHTML = `<div class="section">
+      <h1>Карточки · интервальное повторение</h1>
+      <p class="lead">Карточка приходит ровно тогда, когда вы начинаете её забывать. Артикль и множественное число — часть карточки.</p>
+      <div class="grid cols4" style="margin-bottom:18px">
+        <div class="card"><div class="stat-num" style="color:var(--accent)">${s.due}</div><div class="stat-label">готовы сейчас</div></div>
+        <div class="card"><div class="stat-num">${s.fresh}</div><div class="stat-label">новых слов</div></div>
+        <div class="card"><div class="stat-num">${s.known}</div><div class="stat-label">в долгой памяти</div></div>
+        <div class="card"><div class="stat-num" style="color:var(--ok)">${s.anchored}</div><div class="stat-label">закреплено (≥21 дн.)</div></div>
+      </div>
+      ${filtersHTML(ctx)}
+      <div class="card">
+        <div class="row" style="margin-bottom:14px">
+          <label class="small muted">Направление
+            <select id="dirSel" class="btn sm" style="margin-left:6px">
+              <option value="ru_de"${ctx.cardDir === 'ru_de' ? ' selected' : ''}>Русский → Немецкий</option>
+              <option value="de_ru"${ctx.cardDir === 'de_ru' ? ' selected' : ''}>Немецкий → Русский</option>
+              <option value="mix"${!ctx.cardDir || ctx.cardDir === 'mix' ? ' selected' : ''}>Смешанно</option>
+            </select>
+          </label>
+          <button class="btn primary" id="startBtn" ${s.due + s.fresh === 0 ? 'disabled' : ''}>Начать сессию</button>
+          ${s.due + s.fresh === 0 ? '<span class="small muted">Всё повторено на сегодня — можно тренировать другие режимы</span>' : ''}
+        </div>
+        <div class="small muted">Оценки: <strong>Снова</strong> — не вспомнил(а), <strong>Трудно</strong> — с усилием, <strong>Хорошо</strong> — вспомнил(а), <strong>Легко</strong> — сразу. Кнопка показывает следующий интервал.</div>
+      </div>
+    </div>`;
+    bindFilters(root, ctx, draw);
+    root.querySelector('#dirSel').addEventListener('change', (e) => { ctx.cardDir = e.target.value; });
+    root.querySelector('#startBtn').addEventListener('click', () => startSession(root, entries, ctx));
+  };
+  draw();
+}
+
+function startSession(root, entries, ctx) {
+  const now = Date.now();
+  const st = getSettings();
+  const due = entries.filter((e) => { const s = getCardState(e.id); return s && s.due <= now; });
+  const fresh = entries.filter((e) => !getCardState(e.id));
+  const queue = [
+    ...shuffle(due),
+    ...shuffle(fresh).slice(0, st.newPerSession || 12),
+  ];
+  if (!queue.length) return;
+  let i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = queue.length;
+
+  const cardFor = (entry) => {
+    const direction = ctx.cardDir === 'mix'
+      ? (Math.random() < 0.65 ? 'ru_de' : 'de_ru')
+      : (ctx.cardDir || 'ru_de');
+    return { entry, direction };
+  };
+  let current = cardFor(queue[0]);
+
+  function render() {
+    const { entry, direction } = current;
+    const showDe = flipped || direction === 'de_ru';
+    const front = direction === 'ru_de' ? entry.ru : (entry.article ? `${entry.article} ${entry.stem || entry.de}` : entry.de);
+    const previews = flipped ? RATINGS.map(([key, label, cls]) => {
+      const { label: span } = reviewCard(getCardState(entry.id) || { state: 'new', step: 0, interval: 0, ease: 2.5, due: now }, key);
+      return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small>${esc(span)}</small></button>`;
+    }).join('') : '';
+
+    root.innerHTML = `<div class="section" style="max-width:680px;margin:0 auto">
+      <div class="row between" style="margin-bottom:10px">
+        <h1 style="font-size:20px">Повторение</h1>
+        <span class="pill">${done} / ${sessionMax}</span>
+      </div>
+      ${progressBar((done / sessionMax) * 100)}
+      <div class="card flashcard" id="flashcard">
+        <div class="pill" style="margin-bottom:14px">${direction === 'ru_de' ? 'Вспомните по-немецки' : 'Вспомните перевод'} · ${esc(entry.level)}</div>
+        <div style="font-size:${direction === 'ru_de' ? 24 : 28}px;font-weight:700;line-height:1.3">${esc(front)}</div>
+        ${flipped ? `<div class="back" style="margin-top:18px;width:100%">
+          <div class="word-de lg">${deHTML(entry)}</div>
+          ${entry.plural && entry.plural !== '-' ? `<div class="small muted" style="margin-top:4px">мн.: die ${esc(entry.plural)}</div>` : ''}
+          ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
+          ${entry.tip ? `<div class="tip" style="text-align:left">💡 ${esc(entry.tip)}</div>` : ''}
+          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: '🔊 Прослушать', slow: true })}</div>
+        </div>` : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · <span class="kbd">T</span> озвучка</div>`}
+      </div>
+      ${flipped ? `<div class="rate-grid">${previews}</div>` : `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="flipBtn">Показать ответ ↵</button></div>`}
+      <div class="row small muted" style="justify-content:center;margin-top:14px"><span><span class="kbd">1</span>–<span class="kbd">4</span> оценка после открытия</span></div>
+    </div>`;
+    bindSpeak(root, ctx);
+    root.querySelector('#flashcard').addEventListener('click', (e) => {
+      if (e.target.closest('[data-speak]')) return;
+      flip();
+    });
+    root.querySelector('#flipBtn')?.addEventListener('click', flip);
+    root.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', () => rate(b.dataset.rate)));
+
+    root.onkeydown = (e) => {
+      if (e.key.toLowerCase() === 't') { ctx.speak(entry.de, true); return; }
+      if (!flipped && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); flip(); }
+      else if (flipped && /^[1-4]$/.test(e.key)) rate(RATINGS[+e.key - 1][0]);
+    };
+    if (showDe && ctx.getSettings().autoSpeak && flipped) ctx.speak(entry.de, false);
+  }
+
+  function flip() {
+    if (flipped) return;
+    flipped = true;
+    render();
+  }
+
+  function rate(key) {
+    if (!flipped) return;
+    const ok = key !== 'again';
+    schedule(current.entry.id, key);
+    recordAnswer(ok);
+    if (ok) clearMistake(current.entry.id);
+    else addMistake(current.entry.id, 'cards');
+    if (ok) sessionCorrect++;
+    done++;
+    i++;
+    flipped = false;
+    if (i >= queue.length) return finish();
+    current = cardFor(queue[i]);
+    render();
+  }
+
+  function finish() {
+    root.onkeydown = null;
+    const pct = Math.round((sessionCorrect / sessionMax) * 100);
+    root.innerHTML = `<div class="section" style="max-width:580px;margin:0 auto">
+      <h1>Сессия завершена</h1>
+      <div class="card" style="margin-top:16px">
+        <div class="row" style="gap:24px">
+          <div><div class="stat-num" style="color:var(--accent)">${sessionCorrect} / ${sessionMax}</div><div class="stat-label">успешно</div></div>
+          <div><div class="stat-num">${pct}%</div><div class="stat-label">точность</div></div>
+        </div>
+        ${progressBar(pct)}
+        <p class="small muted" style="margin-top:16px">Следующие интервалы уже рассчитаны. Возвращайтесь, когда появятся карточки «готовы сейчас» — или тренируйтесь в других режимах без ограничений.</p>
+        <div class="row" style="margin-top:18px">
+          <button class="btn primary" id="againBtn">Ещё сессию</button>
+          <button class="btn" id="homeBtn">К обзору</button>
+        </div>
+      </div>
+    </div>`;
+    root.querySelector('#againBtn').addEventListener('click', () => renderCards(root, ctx));
+    root.querySelector('#homeBtn').addEventListener('click', () => ctx.go('home'));
+  }
+
+  render();
+}
