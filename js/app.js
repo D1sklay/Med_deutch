@@ -94,10 +94,14 @@ const ctx = {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.meta);
   },
   startSession: (mode, entries) => {
-    const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, entries, Math.min(15, entries.length), {});
-    if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
-    ctx.cleanup?.();
-    runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору' });
+    const pool = [...entries];
+    const run = () => {
+      const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, pool, Math.min(15, pool.length), {});
+      if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
+      ctx.cleanup?.();
+      runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
+    };
+    run();
   },
 };
 

@@ -38,7 +38,7 @@ export const DIALOGUES = [
     title: 'Аптека: что-то от головной боли',
     situation: 'У вас головная боль. Вы зашли в аптеку и хотите спросить средство и дозировку.',
     lines: [
-      { who: 'apotheker', de: 'Guten Tag! Was können Sie für sich tun?', ru: 'Добрый день! Чем могу помочь?' },
+      { who: 'apotheker', de: 'Guten Tag! Was kann ich für Sie tun?', ru: 'Добрый день! Чем могу помочь?' },
       { who: 'ich', choices: [
         { de: 'Ich habe Kopfschmerzen. Haben Sie ein Schmerzmittel?', ru: 'У меня головная боль. Есть ли обезболивающее?', ok: true },
         { de: 'Ich habe einen Termin.', ru: 'У меня запись.', ok: false, why: 'Это про приём, а не про покупку.' },
@@ -158,7 +158,7 @@ export const DIALOGUES = [
         { de: 'Ist der Blutdruck zu hoch?', ru: 'Давление слишком высокое?', ok: true },
         { de: 'Ich verstehe das Rezept nicht.', ru: 'Я не понимаю рецепт.', ok: false, why: 'Речь об измерении давления.' },
       ] },
-      { who: 'arzt', de: 'Der Wert ist leicht erhöht, aber unauffällig. Wir kontrollieren das morgen.', ru: 'Показатель слегка повышен, но без отклонений. Проверим завтра.' },
+      { who: 'arzt', de: 'Der Wert ist leicht erhöht. Wir kontrollieren das morgen.', ru: 'Показатель слегка повышен. Проверим завтра.' },
       { who: 'ich', choices: [
         { de: 'Verstanden, vielen Dank.', ru: 'Понял(а), большое спасибо.', ok: true },
         { de: 'Bitte rufen Sie die Polizei.', ru: 'Пожалуйста, вызовите полицию.', ok: false, why: 'Ситуация спокойная.' },
@@ -182,8 +182,8 @@ export const DIALOGUES = [
       ] },
       { who: 'patient', de: 'Was ist, wenn ich Nebenwirkungen bekomme?', ru: 'Что, если появятся побочные эффекты?' },
       { who: 'ich', choices: [
-        { de: 'Dann setzen Sie das Medikament ab und melden Sie sich sofort bei uns.', ru: 'Тогда отмените препарат и сразу сообщите нам.', ok: true },
-        { de: 'Dann nehmen Sie einfach mehr Wasser.', ru: 'Тогда просто выпейте больше воды.', ok: false, why: 'При побочных эффектах нужно связаться с врачом.' },
+        { de: 'Bitte melden Sie sich sofort bei uns, dann passen wir die Therapie an.', ru: 'Пожалуйста, сразу сообщите нам — мы скорректируем лечение.', ok: true },
+        { de: 'Dann nehmen Sie einfach mehr Wasser.', ru: 'Тогда просто выпейте больше воды.', ok: false, why: 'При побочных эффектах нужно сразу связаться с врачом.' },
       ] },
       { who: 'patient', de: 'Muss ich zur Kontrolle kommen?', ru: 'Нужно ли прийти на контроль?' },
       { who: 'ich', choices: [
@@ -197,7 +197,7 @@ export const DIALOGUES = [
     title: 'Передача смены: сообщаем о пациенте',
     situation: 'Вы передаёте смену коллеге. Кратко и по фактам: кто, диагноз, что сделано, что ждёт.',
     lines: [
-      { who: 'kollege', de: 'Ich übernehme die Übergabe. Was ist auf Zimmer 12, Bett 2?', ru: 'Я принимаю смену. Кто в палате 12, койка 2?' },
+      { who: 'kollege', de: 'Ich übernehme die Übergabe. Wie ist die Situation auf Zimmer 12, Bett 2?', ru: 'Я принимаю смену. Какая обстановка в палате 12, койка 2?' },
       { who: 'ich', choices: [
         { de: 'Frau Meyer, 64 Jahre, Aufnahme wegen Brustschmerzen. Verdacht auf Angina pectoris.', ru: 'Госпожа Майер, 64 года, госпитализация из-за боли в груди. Подозрение на стенокардию.', ok: true },
         { de: 'Die Heizung im Zimmer ist kaputt.', ru: 'В палате сломано отопление.', ok: false, why: 'Передача смены начинается с пациента и его состояния.' },

@@ -13,7 +13,7 @@ export function runDrill(root, ctx, cfg) {
   const {
     questions, mode, title, subtitle = '',
     scheduleSrs = false, timed = false, seconds = 60, icon: modeIcon = 'quiz',
-    onFinish, backLabel = 'К режиму',
+    onFinish, onRestart, backLabel = 'К режиму',
   } = cfg;
 
   let idx = 0, correct = 0, answered = 0, locked = false;
@@ -68,13 +68,19 @@ export function runDrill(root, ctx, cfg) {
         <div class="row" style="margin-top:22px">
           <button class="btn primary" id="againBtn">Ещё раунд</button>
           <button class="btn" id="backBtn">${esc(backLabel)}</button>
-          ${mistakes.length ? '<button class="btn" id="retryMissBtn">Разобрать ошибки</button>' : ''}
+          ${mistakes.some((m) => m.entryId && ctx.getEntry(m.entryId)) ? '<button class="btn" id="retryMissBtn">Разобрать ошибки</button>' : ''}
         </div>
       </div>
     </div>`;
     bindSpeak(root, ctx);
-    root.querySelector('#againBtn')?.addEventListener('click', () => ctx.rerender());
-    root.querySelector('#backBtn')?.addEventListener('click', () => ctx.go(mode));
+    root.querySelector('#againBtn')?.addEventListener('click', () => {
+      if (cfg.onRestart) cfg.onRestart();
+      else ctx.rerender();
+    });
+    root.querySelector('#backBtn')?.addEventListener('click', () => {
+      if (cfg.onBack) cfg.onBack();
+      else ctx.go(mode);
+    });
     root.querySelector('#retryMissBtn')?.addEventListener('click', () => {
       const ids = [...new Set(mistakes.map((m) => m.entryId).filter(Boolean))];
       const entries = ids.map((id) => ctx.getEntry(id)).filter(Boolean);
@@ -132,7 +138,7 @@ export function runDrill(root, ctx, cfg) {
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
-        ${q.kind === 'choice' ? '<span><span class="kbd">1–4</span> выбор</span>' : ''}
+        ${isChoice ? `<span><span class="kbd">1–${Math.min(9, q.options.length)}</span> выбор</span>` : ''}
       </div>
     </div>`;
     bindSpeak(root, ctx);
@@ -185,7 +191,7 @@ export function runDrill(root, ctx, cfg) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
-      if (isChoice && !locked && /^[1-4]$/.test(e.key)) {
+      if (isChoice && !locked && /^[1-9]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
       } else if (e.key === 'Enter' && locked && tag !== 'BUTTON') {
@@ -234,7 +240,7 @@ export function runDrill(root, ctx, cfg) {
           if (s && s.state === 'review') schedule(q.entryId, 'again');
         }
       }
-      mistakes.push(q.entry || { de: q.answer, ru: '', answer: q.answer, entryId: q.entryId });
+      mistakes.push(q.entry || { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
       beep('bad');
     }
 
@@ -254,12 +260,13 @@ export function runDrill(root, ctx, cfg) {
     const checked = q.kind === 'type' ? checkAnswer(typed, q.answer) : null;
     const diffHTML = (!ok && checked?.diff)
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
+    const explainText = q.explain || q.explanation || '';
     const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${q.speak ? speakBtn(q.speak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
       ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${diffHTML}` : ''}
-      <div class="explain">${esc(q.explain || '')}</div>
+      ${explainText ? `<div class="explain">${esc(explainText)}</div>` : ''}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;
     bindSpeak(root.querySelector('#feedbackSlot'), ctx);
