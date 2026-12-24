@@ -19,7 +19,7 @@ export function runDrill(root, ctx, cfg) {
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
   let timeLeft = seconds, timer = null;
-  let buildTokens = [], buildUsed = [], q = null, isChoice = false, keyHandler = null;
+  let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -95,6 +95,7 @@ export function runDrill(root, ctx, cfg) {
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     buildTokens = q.kind === 'build' ? [...q.tokens] : [];
     buildUsed = [];
+    buildUsedIdx = [];
 
     let body = '';
     if (isChoice) {
@@ -102,7 +103,7 @@ export function runDrill(root, ctx, cfg) {
         <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
-      body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку</span></div>
+      body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span></div>
         <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
         <div class="row center" style="justify-content:center">
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
@@ -111,9 +112,10 @@ export function runDrill(root, ctx, cfg) {
     } else {
       const hintBtn = q.hintWord || q.dictation
         ? `<button class="btn sm ghost" id="hintBtn">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
+      const showUmlauts = q.lang !== 'ru';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
         <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.dictation ? 'Напишите то, что слышите…' : 'Введите ответ…'}">
-        <div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>
+        ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>`;
     }
 
@@ -158,11 +160,13 @@ export function runDrill(root, ctx, cfg) {
         const i = +b.dataset.ti;
         if (b.classList.contains('used')) return;
         buildUsed.push(buildTokens[i]);
+        buildUsedIdx.push(i);
         b.classList.add('used');
         renderSlot();
       }));
       root.querySelector('#clearSlot')?.addEventListener('click', () => {
         buildUsed = [];
+        buildUsedIdx = [];
         root.querySelectorAll('[data-ti]').forEach((b) => b.classList.remove('used'));
         renderSlot();
       });
@@ -204,8 +208,19 @@ export function runDrill(root, ctx, cfg) {
     const slot = root.querySelector('#slot');
     if (!slot) return;
     slot.innerHTML = buildUsed.length
-      ? buildUsed.map((t) => `<span class="token">${esc(t)}</span>`).join('')
-      : '<span class="small muted">Нажимайте на слова по порядку</span>';
+      ? buildUsed.map((t, pos) => `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('')
+      : '<span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span>';
+    if (!locked) {
+      slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
+        if (locked) return;
+        const pos = +btn.dataset.slotPos;
+        const tokenIdx = buildUsedIdx[pos];
+        buildUsed.splice(pos, 1);
+        buildUsedIdx.splice(pos, 1);
+        root.querySelector(`[data-ti="${tokenIdx}"]`)?.classList.remove('used');
+        renderSlot();
+      }));
+    }
   }
 
   function submit(typed) {
@@ -255,7 +270,7 @@ export function runDrill(root, ctx, cfg) {
       inp.disabled = true;
       inp.classList.add(ok ? 'correct' : 'wrong');
     }
-    root.querySelectorAll('#checkBtn, [data-ti], [data-ins], #hintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
 
     const checked = q.kind === 'type' ? checkAnswer(typed, q.answer) : null;
     const diffHTML = (!ok && checked?.diff)

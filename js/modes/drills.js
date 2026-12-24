@@ -1,4 +1,4 @@
-import { buildQuestions, makeNumberDrill } from '../exercises.js';
+import { buildQuestions, makeNumberDrill, canAskArticle, canAskPlural } from '../exercises.js';
 import { getState, clearMistake, getSettings } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak } from '../ui/common.js';
@@ -39,7 +39,7 @@ export const DRILL_CONFIG = {
   },
   numbers: {
     title: 'Числа, время, даты и дозы',
-    subtitle: 'Бесконечный генератор: 1–1000, «halb acht», даты и назначения вида «1-0-1».',
+    subtitle: 'Генератор: числа 1–100, время («halb acht»), корректные даты и дозировки вида «1-0-1».',
     icon: 'hash',
   },
   sprint: {
@@ -64,9 +64,12 @@ export function renderDrillLauncher(root, ctx, mode) {
   // Панель фильтров монтируется один раз; при смене select перерисовывается
   // только блок запуска (#resultsMount), без потери фокуса и мерцания списков.
   const renderResults = () => {
+    ctx.cleanup?.();
+    ctx.cleanup = null;
     const entries = currentEntries(ctx);
-    const nounEntries = entries.filter((e) => e.type === 'noun' && e.plural && e.plural !== '-');
-    const used = mode === 'article' || mode === 'plural' ? nounEntries : entries;
+    const articleEntries = entries.filter(canAskArticle);
+    const pluralEntries = entries.filter(canAskPlural);
+    const used = mode === 'article' ? articleEntries : mode === 'plural' ? pluralEntries : entries;
     const mistakes = Object.entries(st.mistakes)
       .map(([id, m]) => ({ entry: ctx.getEntry(id), m }))
       .filter((x) => x.entry);
@@ -130,39 +133,59 @@ export function renderDrillLauncher(root, ctx, mode) {
       if (mode === 'numbers') {
         const kind = box.querySelector('#numKind')?.value || 'mix';
         const kinds = kind === 'mix' ? ['number', 'time', 'date', 'dosage'] : [kind];
-        const qs = Array.from({ length: 16 }, (_, i) => makeNumberDrill(kinds[i % kinds.length]));
-        runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle, icon: cfg.icon });
+        const run = () => {
+          const qs = Array.from({ length: 16 }, (_, i) => makeNumberDrill(kinds[i % kinds.length]));
+          runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle, icon: cfg.icon, onBack: renderResults, onRestart: run });
+        };
+        run();
         return;
       }
       if (mode === 'mistakes') {
         const list = mistakes.slice(0, 20).map((x) => x.entry);
-        const qs = buildQuestions('quiz', list, list.length, { pool: allEntries(getState().custom) });
-        runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, icon: 'bandage' });
+        const run = () => {
+          const qs = buildQuestions('quiz', list, list.length, { pool: allEntries(getState().custom) });
+          runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, icon: 'bandage', onBack: renderResults, onRestart: run });
+        };
+        run();
         return;
       }
-      let qs = [];
-      if (mode === 'quiz') {
-        const f = box.querySelector('#quizFormat').value;
-        const formats = f === 'mix' ? undefined : [f];
-        qs = buildQuestions('quiz', used, Math.min(count, used.length), { formats });
-        if (f === 'listen') qs.forEach((q) => { q.speak = q.entry?.de; });
-      } else if (mode === 'typing') {
-        const dir = box.querySelector('#typeDir').value;
-        qs = buildQuestions('typing', used, Math.min(count, used.length), { showHints: getSettings().showHints, direction: dir });
-      } else {
-        qs = buildQuestions(mode, used, Math.min(count, used.length), {});
-      }
-      if (!qs.length) { ctx.toast('Выберите больше слов в фильтрах'); return; }
-      runDrill(root, ctx, {
-        questions: qs,
-        mode,
-        title: cfg.title,
-        subtitle: cfg.subtitle,
-        icon: cfg.icon,
-        scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
-        timed: mode === 'sprint',
-        seconds: 60,
-      });
+      const buildRoundQs = () => {
+        let qs = [];
+        if (mode === 'quiz') {
+          const f = box.querySelector('#quizFormat')?.value || 'mix';
+          const formats = f === 'mix' ? undefined : [f];
+          qs = buildQuestions('quiz', used, Math.min(count, used.length), { formats });
+          if (f === 'listen') qs.forEach((q) => { q.speak = q.entry?.de; });
+        } else if (mode === 'typing') {
+          const dir = box.querySelector('#typeDir')?.value || 'ru_de';
+          qs = buildQuestions('typing', used, Math.min(count, used.length), { showHints: getSettings().showHints, direction: dir });
+        } else {
+          qs = buildQuestions(mode, used, Math.min(count, used.length), {});
+        }
+        return qs;
+      };
+      const initialQs = buildRoundQs();
+      if (!initialQs.length) { ctx.toast('Выберите больше слов в фильтрах'); return; }
+      const run = (firstQs) => {
+        runDrill(root, ctx, {
+          questions: firstQs || buildRoundQs(),
+          mode,
+          title: cfg.title,
+          subtitle: cfg.subtitle,
+          icon: cfg.icon,
+          scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
+          timed: mode === 'sprint',
+          seconds: 60,
+          backLabel: 'К режиму',
+          onBack: renderResults,
+          onRestart: () => {
+            const nextQs = buildRoundQs();
+            if (!nextQs.length) { renderResults(); return; }
+            run(nextQs);
+          },
+        });
+      };
+      run(initialQs);
     });
 
     box.querySelector('#clearMistakes')?.addEventListener('click', () => {
