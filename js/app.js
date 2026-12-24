@@ -1,6 +1,7 @@
 import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
 import { THEMES, resolveTheme, themeIcon } from './ui/themes.js';
+import { enhanceSelects } from './ui/select.js';
 import { primeSpeech } from './audio.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
@@ -224,6 +225,7 @@ function render() {
       if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
       else renderDashboard(view, ctx);
   }
+  enhanceSelects(view);
   updateBadges();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -239,6 +241,10 @@ document.addEventListener('visibilitychange', () => {
 });
 buildNav();
 render();
+if (typeof MutationObserver !== 'undefined') {
+  // Подхватываем select'ы, появляющиеся при перерисовке блоков результатов.
+  new MutationObserver(() => enhanceSelects(view)).observe(view, { childList: true, subtree: true });
+}
 
 const nav = globalThis.navigator || window.navigator;
 if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
