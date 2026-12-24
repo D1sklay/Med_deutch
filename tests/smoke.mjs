@@ -212,16 +212,74 @@ await check('иконки единого набора и без эмодзи в 
 });
 await check('цвета тем и артиклей согласованы', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  const dark = css.slice(0, css.indexOf('html[data-theme="light"]'));
-  const light = css.slice(css.indexOf('html[data-theme="light"]'));
-  for (const blk of [dark, light]) for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
-    assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
+  const blocks = [css.slice(0, css.indexOf('html[data-theme="ward"]'))];
+  for (const name of ['ward', 'archive', 'paper']) {
+    const i = css.indexOf(`html[data-theme="${name}"]`);
+    assert.ok(i >= 0, `нет темы ${name}`);
+    blocks.push(css.slice(i, css.indexOf('\n}', i)));
   }
-  const bg = dark.match(/--bg:\s*(#[0-9a-fA-F]{6})/)[1];
+  for (const blk of blocks) {
+    for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg', '--select-chevron']) {
+      assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
+    }
+  }
+  const bg = blocks[0].match(/--bg:\s*(#[0-9a-fA-F]{6})/)[1];
   assert.ok(html.includes(`content="${bg}"`), 'meta theme-color не совпадает с фоном тёмной темы');
+  assert.ok(/webkit-tap-highlight-color:\s*transparent/.test(css), 'не отключена синяя подсветка касания');
 });
 
-console.log('6. Корпус словаря');
+console.log('6. Интерфейс: темы, фильтры и мобильная озвучка');
+await check('четыре темы и переключение без перезагрузки', async () => {
+  const { THEMES, resolveTheme } = await import(path.join(ROOT, 'js/ui/themes.js'));
+  assert.equal(THEMES.length, 4);
+  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна магниться на Бумагу');
+  assert.equal(resolveTheme('неизвестная').id, 'night');
+  go('settings');
+  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 4, 'в настройках не 4 темы');
+  click('[data-pick-theme="ward"]');
+  assert.equal(document.documentElement.dataset.theme, 'ward');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f0f5fa');
+  click('[data-pick-theme="archive"]');
+  assert.equal(document.documentElement.dataset.theme, 'archive');
+  click('[data-pick-theme="night"]');
+});
+await check('смена select в фильтрах не перерисовывает панель фильтров', () => {
+  go('dictionary');
+  const filtersBefore = view.querySelector('#filters');
+  const resultsBefore = view.querySelector('#resultsMount');
+  const sel = filtersBefore.querySelector('[data-filter="level"]');
+  Object.defineProperty(sel, 'value', { value: 'A0', configurable: true });
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(view.querySelector('#filters'), filtersBefore, '#filters был пересоздан');
+  assert.equal(view.querySelector('#resultsMount'), resultsBefore, '#resultsMount был пересоздан целиком');
+  assert.match(view.querySelector('#shownCounter').textContent, /Показано/);
+  go('quiz');
+  const qf = view.querySelector('#filters');
+  const qResults = view.querySelector('#resultsMount');
+  const track = qf.querySelector('[data-filter="track"]');
+  Object.defineProperty(track, 'value', { value: 'klinik', configurable: true });
+  track.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(view.querySelector('#filters'), qf, 'фильтры квиза были пересозданы');
+  assert.equal(view.querySelector('#resultsMount'), qResults, 'блок квиза был пересоздан целиком');
+});
+await check('мобильная озвучка: разблокировка и длинный текст', async () => {
+  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=1');
+  const s = window.speechSynthesis;
+  const calls = [];
+  const origSpeak = s.speak;
+  s.speak = (u) => { calls.push(u); u.onend?.(); };
+  assert.equal(audio.ttsAvailable(), true, 'Web Speech API должен считаться доступным без загруженных голосов');
+  assert.equal(audio.primeSpeech(), true);
+  assert.ok(calls.length >= 1, 'первый жест не разблокировал TTS');
+  const long = 'Der Patient hat starke Schmerzen im Oberbauch. '.repeat(10);
+  assert.equal(audio.speak(long, { rate: 0.85 }), true);
+  assert.ok(calls.filter((u) => u.text && u.text.length > 1).length >= 3, 'длинная фраза не разбита на части');
+  assert.ok(calls.every((u) => !u.text || u.lang === 'de-DE'));
+  s.speak = origSpeak;
+  audio.stopSpeaking();
+});
+
+console.log('7. Корпус словаря');
 await check('новые темы и уникальность id', async () => {
   const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
   assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);
@@ -231,7 +289,7 @@ await check('новые темы и уникальность id', async () => {
   assert.ok(BY_ID['klinik_gesundheitswesen__die_wohltätigkeitswebsite'] || VOCAB.some(e => e.de === 'die Wohltätigkeitswebsite'));
 });
 
-console.log('7. Статические файлы');
+console.log('8. Статические файлы');
 await check('все ссылки из index.html и sw.js существуют', () => {
   const urls = new Set([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]));
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
@@ -242,7 +300,7 @@ await check('все ссылки из index.html и sw.js существуют',
   }
 });
 
-console.log('8. Сборка и обновление версии');
+console.log('9. Сборка и обновление версии');
 await check('сборка создаёт версионированный dist/', () => {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/build.mjs')], { cwd: ROOT, stdio: 'pipe' });
   const dist = path.join(ROOT, 'dist');
