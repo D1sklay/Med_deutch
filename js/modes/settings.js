@@ -1,4 +1,5 @@
 import { getSettings, setSetting, exportData, importData, resetAll, getState } from '../store.js';
+import { icon } from '../ui/icons.js';
 import { allVoicesForUI, speak, ttsAvailable } from '../audio.js';
 import { esc } from '../ui/common.js';
 
@@ -10,11 +11,11 @@ export function renderSettings(root, ctx) {
   const st = getState();
 
   root.innerHTML = `<div class="section" style="max-width:720px">
-    <h1>⚙️ Настройки</h1>
+    <h1 class="page-head__title">${icon('settings', 'head-ico')}<span>Настройки</span></h1>
     <p class="lead">Всё хранится только в этом браузере. Регулярно делайте экспорт JSON — это ваша единственная копия прогресса.</p>
 
     <div class="card" style="margin-bottom:16px">
-      <h2>🔊 Произношение и речь</h2>
+      <h2 class="card__title">${icon('volume')} Произношение и речь</h2>
       ${ttsAvailable() ? '' : '<div class="tip">Немецкий голос не найден в системе. Установите голос de-DE в настройках ОС или браузера — тогда заработает озвучка.</div>'}
       <div class="grid cols2" style="margin-top:12px">
         <div class="field"><label class="small muted">Голос (de-DE)</label>
@@ -34,7 +35,7 @@ export function renderSettings(root, ctx) {
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h2>🎯 Сессии</h2>
+      <h2 class="card__title">${icon('target')} Сессии</h2>
       <div class="grid cols2">
         <div class="field"><label class="small muted">Новых карточек за сессию повторения</label>
           <input id="newPerSession" type="number" min="1" max="60" value="${s.newPerSession}" style="width:100%;margin-top:4px">
@@ -47,7 +48,7 @@ export function renderSettings(root, ctx) {
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h2>💾 Данные и перенос</h2>
+      <h2 class="card__title">${icon('download')} Данные и перенос</h2>
       <p class="small muted">Прогресс: ${st.stats.totalAnswers} ответов, ${Object.keys(st.srs).length} карточек в расписании, ${st.custom.length} своих слов, серия ${st.stats.streak} дн.</p>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" id="exportBtn">⬇ Экспорт прогресса (JSON)</button>
@@ -59,7 +60,7 @@ export function renderSettings(root, ctx) {
     </div>
 
     <div class="card">
-      <h2>О приложении</h2>
+      <h2 class="card__title">${icon('info')} О приложении</h2>
       <p class="small muted">Deutsch Klinik — личный офлайн-тренажёр немецкого для врача уровня A0–A2: бытовой и клинический язык в одном месте, без аккаунта, без сервера и без рекламы. Работает как установленное приложение (PWA) на телефоне и в браузере на компьютере.</p>
       <p class="tiny muted">Озвучка и распознавание речи используют возможности вашего браузера и операционной системы. Учебный материал не заменяет официальную подготовку к экзаменам (FSP / Kenntnisprüfung).</p>
       <div class="row between" style="margin-top:14px">

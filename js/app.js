@@ -1,4 +1,5 @@
 import { getEntry, allEntries } from './data/index.js';
+import { icon } from './ui/icons.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
@@ -17,41 +18,41 @@ import { renderSettings } from './modes/settings.js';
 
 const NAV = [
   { group: 'Старт', items: [
-    ['home', '🏠', 'Обзор'],
-    ['lessons', '🗺️', 'Уроки A0–A1'],
+    ['home', 'home', 'Обзор'],
+    ['lessons', 'map', 'Уроки A0–A1'],
   ]},
   { group: 'Память и слова', items: [
-    ['cards', '🗂️', 'Карточки SRS'],
-    ['dictionary', '📚', 'Словарь'],
-    ['reading', '📖', 'Чтение'],
+    ['cards', 'cards', 'Карточки SRS'],
+    ['dictionary', 'book', 'Словарь'],
+    ['reading', 'reading', 'Чтение'],
   ]},
   { group: 'Тренировки', items: [
-    ['quiz', '🧩', 'Квиз'],
-    ['typing', '⌨️', 'Ввод текста'],
-    ['build', '🧱', 'Сборка фразы'],
-    ['dictation', '🎧', 'Диктант'],
-    ['article', '🎨', 'Артикли'],
-    ['plural', '🔁', 'Мн. число'],
-    ['numbers', '🔢', 'Числа и время'],
-    ['grammar', '📐', 'Грамматика'],
-    ['mistakes', '🩹', 'Мои ошибки'],
-    ['sprint', '⚡', 'Спринт 60 с'],
+    ['quiz', 'quiz', 'Квиз'],
+    ['typing', 'keyboard', 'Ввод текста'],
+    ['build', 'blocks', 'Сборка фразы'],
+    ['dictation', 'headphones', 'Диктант'],
+    ['article', 'palette', 'Артикли'],
+    ['plural', 'repeat', 'Мн. число'],
+    ['numbers', 'hash', 'Числа и время'],
+    ['grammar', 'grid', 'Грамматика'],
+    ['mistakes', 'bandage', 'Мои ошибки'],
+    ['sprint', 'zap', 'Спринт 60 с'],
   ]},
   { group: 'Речь и сценарии', items: [
-    ['shadow', '🎙️', 'Shadowing'],
-    ['dialogues', '💬', 'Диалоги'],
+    ['shadow', 'mic', 'Shadowing'],
+    ['dialogues', 'chat', 'Диалоги'],
   ]},
   { group: 'Система', items: [
-    ['settings', '⚙️', 'Настройки'],
+    ['settings', 'settings', 'Настройки'],
   ]},
 ];
 
 const BOTTOM = [
-  ['home', '🏠', 'Обзор'],
-  ['lessons', '🗺️', 'Уроки'],
-  ['cards', '🗂️', 'Карточки'],
-  ['quiz', '🧩', 'Квиз'],
-  ['__menu', '☰', 'Ещё'],
+  ['home', 'home', 'Обзор'],
+  ['lessons', 'map', 'Уроки'],
+  ['cards', 'cards', 'Карточки'],
+  ['quiz', 'quiz', 'Квиз'],
+  ['__menu', 'more', 'Ещё'],
 ];
 
 const view = document.getElementById('view');
@@ -93,17 +94,17 @@ const ctx = {
     const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, entries, Math.min(15, entries.length), {});
     if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
     ctx.cleanup?.();
-    runDrill(view, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору' });
+    runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору' });
   },
 };
 
 function buildNav() {
-  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">✚</span><div><div class="brand-title">Deutsch Klinik</div><span class="brand-sub">Атлас врача · A0 → A2</span></div></div>` +
+  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">${icon('cross')}</span><div><div class="brand-title">Deutsch Klinik</div><span class="brand-sub">Атлас врача · A0 → A2</span></div></div>` +
     NAV.map((g) => `<div class="nav-group"><div class="nav-group-title">${g.group}</div>
-      ${g.items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${ico}</span><span>${label}</span><span class="badge" data-badge="${id}"></span></button>`).join('')}
+      ${g.items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${icon(ico)}</span><span>${label}</span><span class="badge" data-badge="${id}"></span></button>`).join('')}
     </div>`).join('');
   bottomNav.innerHTML = BOTTOM.map(([id, ico, label]) =>
-    `<button data-nav="${id}"><span class="ico">${ico}</span><span>${label}</span></button>`).join('');
+    `<button data-nav="${id}"><span class="ico">${icon(ico)}</span><span>${label}</span></button>`).join('');
 
   document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
     closeMenu();
@@ -121,15 +122,23 @@ function closeMenu() {
   backdrop.hidden = true;
 }
 backdrop.addEventListener('click', closeMenu);
+document.getElementById('menuBtn').innerHTML = icon('menu');
 document.getElementById('menuBtn').addEventListener('click', () =>
   sidebar.classList.contains('open') ? closeMenu() : openMenu());
 document.getElementById('themeBtn').addEventListener('click', () => {
   setSetting('theme', getSettings().theme === 'light' ? 'dark' : 'light');
   ctx.applyTheme();
+  updateShellIcons();
 });
 const speechBtn = document.getElementById('speechStatus');
+const themeBtn = document.getElementById('themeBtn');
+const updateShellIcons = () => {
+  const light = document.documentElement.dataset.theme === 'light';
+  themeBtn.innerHTML = icon(light ? 'moon' : 'sun');
+  themeBtn.title = light ? 'Тёмная тема «Ночная смена»' : 'Светлая тема «Бумага»';
+};
 const updateSpeechStatus = () => {
-  speechBtn.textContent = ttsAvailable() ? '🔊' : '🔇';
+  speechBtn.innerHTML = icon(ttsAvailable() ? 'volume' : 'mute');
   speechBtn.title = ttsAvailable() ? 'Озвучка работает · нажмите для проверки' : 'Немецкий голос не найден · настройки';
 };
 speechBtn.addEventListener('click', () => {
@@ -171,6 +180,7 @@ function render() {
   const mode = currentMode();
   updateSpeechStatus();
   ctx.applyTheme();
+  updateShellIcons();
 
   switch (mode) {
     case 'home': renderDashboard(view, ctx); break;

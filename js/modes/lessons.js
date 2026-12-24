@@ -1,4 +1,5 @@
 import { LESSONS } from '../data/lessons.js';
+import { icon } from '../ui/icons.js';
 import { markDone, isDone, getState, getCardState, schedule } from '../store.js';
 import { buildQuestions } from '../exercises.js';
 import { esc, entryCardHTML, bindSpeak, progressBar } from '../ui/common.js';
@@ -49,7 +50,7 @@ export function renderLessons(root, ctx) {
       ${entries.length ? `<h2>Слова и фразы урока</h2>
         <div class="grid cols2" style="margin-bottom:18px">${entries.map((e) => entryCardHTML(e, ctx, { showTopic: false })).join('')}</div>` : ''}
       <div class="card">
-        <div class="tip" style="margin-top:0">💡 ${esc(l.takeaway)}</div>
+        <div class="tip" style="margin-top:0">${icon('lightbulb', 'tip-ico')} ${esc(l.takeaway)}</div>
         <div class="row" style="margin-top:16px">
           <button class="btn primary" id="checkLesson">${entries.length ? 'Проверить урок и добавить в повторение' : 'Отметить урок пройденным'}</button>
         </div>
@@ -74,12 +75,12 @@ export function renderLessons(root, ctx) {
             });
           }
           root.innerHTML = `<div class="section" style="max-width:560px;margin:0 auto">
-            <h1>${acc >= 70 ? 'Урок пройден! 🎉' : 'Почти получилось'}</h1>
+            <h1>${acc >= 70 ? 'Урок пройден!' : 'Почти получилось'}</h1>
             <div class="card" style="margin-top:16px">
               <div class="row" style="gap:24px">
                 <div><div class="stat-num" style="color:var(--accent)">${correct} / ${answered}</div><div class="stat-label">верных ответов · ${acc}%</div></div>
               </div>
-              <div class="tip" style="margin-top:14px">💡 ${esc(l.takeaway)}</div>
+              <div class="tip" style="margin-top:14px">${icon('lightbulb', 'tip-ico')} ${esc(l.takeaway)}</div>
               <div class="row" style="margin-top:18px">
                 <button class="btn primary" id="nextLessonBtn">${acc >= 70 ? 'Следующий урок' : 'Повторить попытку'}</button>
                 <button class="btn" id="toListBtn">К списку уроков</button>

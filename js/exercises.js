@@ -65,7 +65,7 @@ export function makeChoice(entry, format, pool) {
       explain = `${entry.article} ${entry.stem} → die ${entry.plural}`;
       break;
     case 'listen':
-      prompt = '🎧 Слушайте и выберите перевод';
+      prompt = 'Слушайте и выберите перевод';
       sub = 'Нажмите на динамик, если нужно повторить';
       explain = `${entry.de} — ${entry.ru}`;
       break;
@@ -101,7 +101,7 @@ export function makeDictation(entry) {
     ? entry.ex.de : entry.de;
   return {
     kind: 'type',
-    prompt: '🎧 Диктант: слушайте и запишите фразу по-немецки',
+    prompt: 'Диктант: слушайте и запишите фразу по-немецки',
     sub: 'Опечатки и раскладка ae/ä, oe/ö, ue/ü, ss/ß прощаются',
     answer: text,
     explain: `${text} — ${entry.ru}`,

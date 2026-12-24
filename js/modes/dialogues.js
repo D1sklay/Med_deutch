@@ -1,4 +1,5 @@
 import { DIALOGUES } from '../data/dialogues.js';
+import { icon } from '../ui/icons.js';
 import { markDone, isDone, getState, recordAnswer } from '../store.js';
 import { esc, speakBtn, bindSpeak } from '../ui/common.js';
 import { checkAnswer } from '../answer.js';
@@ -16,7 +17,7 @@ export function renderDialogues(root, ctx) {
 
   function list() {
     root.innerHTML = `<div class="section">
-      <h1>💬 Ролевые диалоги</h1>
+      <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
       <div class="grid cols2">${DIALOGUES.map((d) => `<div class="card clickable dlg-tile" data-id="${d.id}">
         <div class="row between"><span class="pill ${d.track === 'klinik' ? 'accent' : ''}">${d.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
@@ -43,7 +44,7 @@ export function renderDialogues(root, ctx) {
           <div class="options">${line.choices.map((c, i) =>
             `<button class="opt" data-ci="${i}"><span class="kbd">${i + 1}</span> &nbsp;${esc(c.de)}<div class="small muted" style="font-weight:400;margin-top:2px">${esc(c.ru)}</div></button>`).join('')}</div>
           <div class="row" style="margin-top:12px">
-            <button class="btn sm ghost" id="freeBtn">✍️ Написать свой вариант</button>
+            <button class="btn sm ghost" id="freeBtn">${icon('edit')} Написать свой вариант</button>
           </div>
           <div id="freeBox"></div>
           <div id="dlgFeedback"></div>
