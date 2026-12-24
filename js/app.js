@@ -244,7 +244,16 @@ buildNav();
 render();
 if (typeof MutationObserver !== 'undefined') {
   // Подхватываем select'ы, появляющиеся при перерисовке блоков результатов.
-  new MutationObserver(() => enhanceSelects(view)).observe(view, { childList: true, subtree: true });
+  // Мутаций на рендер — десятки; без coalescing enhanceSelects гонялся на каждую.
+  let scheduled = false;
+  const scheduleEnhance = () => {
+    if (scheduled) return;
+    scheduled = true;
+    const run = () => { scheduled = false; enhanceSelects(view); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  };
+  new MutationObserver(scheduleEnhance).observe(view, { childList: true, subtree: true });
 }
 
 const nav = globalThis.navigator || window.navigator;

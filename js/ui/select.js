@@ -114,6 +114,10 @@ function enhance(select) {
 
 export function enhanceSelects(root = document) {
   if (!root?.querySelectorAll) return;
+  // После перерисовок в OPEN могут остаться триггеры от удалённого DOM.
+  for (let i = OPEN.length - 1; i >= 0; i--) {
+    if (OPEN[i].trigger.isConnected === false) OPEN.splice(i, 1);
+  }
   for (const select of root.querySelectorAll('select:not([data-dropdown-ready]):not([data-filter="topic"])')) {
     enhance(select);
   }

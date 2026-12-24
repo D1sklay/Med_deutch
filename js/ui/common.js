@@ -104,7 +104,13 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
   </div>`;
 }
 
+// На экране одновременно одна панель фильтров. Храним cleanup её document-слушателей,
+// чтобы повторные bindFilters (drawShell словаря, повторные входы в режим) не копили их.
+let activeFilterCleanup = null;
+
 export function bindFilters(root, ctx, onChange) {
+  activeFilterCleanup?.();
+  activeFilterCleanup = null;
   const f = root.querySelector('#filters');
   if (!f) return;
   const closeTopicMenu = () => {
@@ -168,9 +174,22 @@ export function bindFilters(root, ctx, onChange) {
       if (e.key === 'Escape') { e.preventDefault(); closeMenus(); trigger.focus?.(); }
     });
   }
-  document.addEventListener('click', (e) => {
+  const onDocClick = (e) => {
     if (!e.target.closest?.('#topicDropdown')) closeMenus();
-  });
+  };
+  document.addEventListener('click', onDocClick);
+
+  const cleanupFilters = () => {
+    document.removeEventListener('dk:dropdown-open', closeTopicMenu);
+    document.removeEventListener('click', onDocClick);
+  };
+  activeFilterCleanup = cleanupFilters;
+  // Все экраны с фильтрами ставят ctx.cleanup = null до bindFilters, поэтому прежний
+  // cleanup здесь всегда пуст; app.js вызовет этот при смене режима.
+  ctx.cleanup = () => {
+    cleanupFilters();
+    if (activeFilterCleanup === cleanupFilters) activeFilterCleanup = null;
+  };
 
   const reset = f.querySelector('[data-filter-reset]');
   reset?.addEventListener('click', () => {
