@@ -188,6 +188,7 @@ function render() {
 }
 
 window.addEventListener('hashchange', render);
+window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
 buildNav();
 render();
 

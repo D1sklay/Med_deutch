@@ -1,5 +1,6 @@
 import { buildQuestions, makeNumberDrill } from '../exercises.js';
 import { getState, clearMistake, getSettings } from '../store.js';
+import { allEntries } from '../data/index.js';
 import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, emptyState } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
@@ -137,7 +138,7 @@ export function renderDrillLauncher(root, ctx, mode) {
       }
       if (mode === 'mistakes') {
         const list = mistakes.slice(0, 20).map((x) => x.entry);
-        const qs = buildQuestions('quiz', list, list.length, {});
+        const qs = buildQuestions('quiz', list, list.length, { pool: allEntries(getState().custom) });
         runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true });
         return;
       }

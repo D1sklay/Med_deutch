@@ -77,12 +77,15 @@ export function renderDialogues(root, ctx) {
           root.querySelector('#freeBox').innerHTML = `<div class="row" style="margin-top:10px">
             <input id="freeInput" class="field" style="flex:1;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 11px" placeholder="Напишите по-немецки…">
             <button class="btn primary sm" id="freeCheck">Проверить</button></div>`;
-          root.querySelector('#freeCheck').addEventListener('click', () => {
+          const checkFree = () => {
             const typed = root.querySelector('#freeInput').value;
-            const best = currentNPC.choices.reduce((acc, c) =>
-              Math.max(acc, checkAnswer(typed, c.de).ok ? 2 : 0), 0);
             const good = currentNPC.choices.find((c) => c.ok);
-            choose({ ...good, de: typed || good.de, ru: 'Ваш вариант', ok: !!best, why: best ? 'Смысл совпадает с ожидаемой репликой.' : `Лучше сказать: «${good.de}» — ${good.ru}` });
+            const ok = checkAnswer(typed || good.de, good.de).ok;
+            choose({ ...good, de: typed || good.de, ru: 'Ваш вариант', ok, why: ok ? 'Смысл совпадает с ожидаемой репликой.' : `Лучше сказать: «${good.de}» — ${good.ru}` });
+          };
+          root.querySelector('#freeCheck').addEventListener('click', checkFree);
+          root.querySelector('#freeInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !root.querySelector('#dlgFeedback')?.innerHTML) { e.preventDefault(); checkFree(); }
           });
         });
       }
@@ -146,6 +149,7 @@ export function renderDialogues(root, ctx) {
     stream.push({ who: first.who, de: first.de, ru: first.ru });
     step = 1;
     render();
+    if (ctx.getSettings().autoSpeak) ctx.speak(first.de, false);
   }
 
   list();
