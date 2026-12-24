@@ -1,6 +1,6 @@
 // Service Worker: офлайн-кэш с проверкой свежести при каждой выкладке.
 // VERSION подставляется скриптом сборки (scripts/build.mjs) из хеша содержимого.
-const VERSION = 'v3';
+const VERSION = 'v5';
 const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
@@ -8,7 +8,7 @@ const FILES = [
   './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
-  './js/ui/common.js',
+  './js/ui/common.js', './js/ui/icons.js',
   './js/modes/drill.js', './js/modes/dashboard.js', './js/modes/lessons.js', './js/modes/cards.js',
   './js/modes/drills.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
   './js/modes/reading.js', './js/modes/dictionary.js', './js/modes/settings.js',

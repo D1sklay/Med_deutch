@@ -2,6 +2,7 @@ import { reviewCard, summarize, isDue, pluralDays } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
 import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { shuffle } from '../answer.js';
+import { icon, ringSVG } from '../ui/icons.js';
 
 const RATINGS = [
   ['again', 'Снова', 'rate-again'],
@@ -78,27 +79,29 @@ function startSession(root, entries, ctx) {
          ${entry.plural && entry.plural !== '-' ? `<div class="small muted" style="margin-top:4px">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : ''}
          <div class="card-back-label">НЕМЕЦКИЙ · ${esc(entry.level)}</div>
          ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
-         ${entry.tip ? `<div class="tip" style="text-align:left">💡 ${esc(entry.tip)}</div>` : ''}
-         <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: '🔊 Прослушать', slow: true })}</div>`
+         ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
+         <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`
       : `<div class="word-de lg back-ru">${esc(entry.ru)}</div>
          <div class="card-back-label">ПЕРЕВОД · ${esc(entry.level)}</div>
          <div class="small muted" style="margin-top:10px">${deHTML(entry)}${entry.plural && entry.plural !== '-' ? ` · die ${esc(entry.plural)}` : ''}</div>
          ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
-         ${entry.tip ? `<div class="tip" style="text-align:left">💡 ${esc(entry.tip)}</div>` : ''}
-         <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: '🔊 Прослушать', slow: true })}</div>`;
-    const previews = flipped ? RATINGS.map(([key, label, cls]) => {
+         ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
+         <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`;
+    const previews = flipped ? RATINGS.map(([key, label, cls], ri) => {
       const { label: span } = reviewCard(getCardState(entry.id) || { state: 'new', step: 0, interval: 0, ease: 2.5, due: now }, key);
-      return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small>${esc(span)}</small></button>`;
+      return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small><span class="kbd">${ri + 1}</span> ${esc(span)}</small></button>`;
     }).join('') : '';
 
     root.innerHTML = `<div class="section" style="max-width:680px;margin:0 auto">
       <div class="row between" style="margin-bottom:10px">
-        <h1 style="font-size:20px">Повторение</h1>
+        <h1 class="page-head__title" style="font-size:20px">${icon('cards', 'head-ico')}<span>Повторение</span></h1>
         <span class="pill">${done} / ${sessionMax}</span>
       </div>
+      ${sessionMax <= 16 ? `<div class="dot-grid">${queue.map((_, qi) =>
+        `<span class="dot${qi === i ? ' now' : qi < i ? ' on' : ''}">${qi + 1}</span>`).join('')}</div>` : ''}
       ${progressBar((done / sessionMax) * 100)}
       <div class="card flashcard" id="flashcard">
-        <div class="card-face-label">${toGerman ? 'ВСПОМНИТЕ ПО-НЕМЕЦКИ' : 'ВСПОМНИТЕ ПЕРЕВОД'}</div>
+        <div class="card-face-label">${icon(toGerman ? 'keyboard' : 'reading')} ${toGerman ? 'ВСПОМНИТЕ ПО-НЕМЕЦКИ' : 'ВСПОМНИТЕ ПЕРЕВОД'}</div>
         <div class="${toGerman ? 'card-front-ru' : 'word-de lg'}">${toGerman ? esc(front) : deHTML(entry)}</div>
         ${flipped ? `<div class="back" style="margin-top:18px;width:100%">${backHTML}</div>`
           : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · <span class="kbd">T</span> озвучка</div>`}
@@ -160,15 +163,18 @@ function startSession(root, entries, ctx) {
     root.innerHTML = `<div class="section" style="max-width:580px;margin:0 auto">
       <h1>Сессия завершена</h1>
       <div class="card" style="margin-top:16px">
-        <div class="row" style="gap:24px">
-          <div><div class="stat-num" style="color:var(--accent)">${sessionCorrect} / ${sessionMax}</div><div class="stat-label">успешно</div></div>
-          <div><div class="stat-num">${pct}%</div><div class="stat-label">точность</div></div>
+        <div class="row between" style="gap:24px">
+          <div>
+            <div class="stat-num" style="color:var(--accent)">${sessionCorrect} / ${sessionMax}</div>
+            <div class="stat-label">успешно · точность ${pct}%</div>
+          </div>
+          ${ringSVG(pct, 96, 8)}
         </div>
         ${progressBar(pct)}
         <p class="small muted" style="margin-top:16px">Следующие интервалы уже рассчитаны. Возвращайтесь, когда появятся карточки «готовы сейчас» — или тренируйтесь в других режимах без ограничений.</p>
         <div class="row" style="margin-top:18px">
-          <button class="btn primary" id="againBtn">Ещё сессию</button>
-          <button class="btn" id="homeBtn">К обзору</button>
+          <button class="btn primary" id="againBtn">${icon('refresh')} Ещё сессию</button>
+          <button class="btn" id="homeBtn">${icon('home')} К обзору</button>
         </div>
       </div>
     </div>`;

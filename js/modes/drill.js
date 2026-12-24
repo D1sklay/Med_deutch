@@ -2,6 +2,7 @@ import { checkAnswer, norm, shuffle } from '../answer.js';
 import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak } from '../ui/common.js';
+import { icon, ringSVG } from '../ui/icons.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 
@@ -11,7 +12,7 @@ const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 export function runDrill(root, ctx, cfg) {
   const {
     questions, mode, title, subtitle = '',
-    scheduleSrs = false, timed = false, seconds = 60,
+    scheduleSrs = false, timed = false, seconds = 60, icon: modeIcon = 'quiz',
     onFinish, backLabel = 'К режиму',
   } = cfg;
 
@@ -50,16 +51,20 @@ export function runDrill(root, ctx, cfg) {
     root.innerHTML = `<div class="section">
       <h1>${esc(title)} — итог</h1>
       <div class="card" style="max-width:560px">
-        <div class="row" style="gap:24px">
-          <div><div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div><div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div></div>
-          <div><div class="stat-num">${pct}%</div><div class="stat-label">точность${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}</div></div>
+        <div class="row between" style="gap:24px">
+          <div>
+            <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div>
+            <div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div>
+            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}</div>
+          </div>
+          ${ringSVG(pct, 96, 8)}
         </div>
         ${progressBar(pct)}
         ${mistakes.length ? `<div style="margin-top:20px"><h3>Стоит повторить (${mistakes.length})</h3>
           <div class="list">${mistakes.slice(0, 12).map((m) => `<div class="list row between">
             <div><strong>${esc(m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
             ${speakBtn(m.de || m.answer, ctx)}
-          </div>`).join('')}</div></div>` : '<p class="muted" style="margin-top:18px">Ошибок нет — отличная работа! 🎉</p>'}
+          </div>`).join('')}</div></div>` : '<p class="muted" style="margin-top:18px">Ошибок нет — отличная работа!</p>'}
         <div class="row" style="margin-top:22px">
           <button class="btn primary" id="againBtn">Ещё раунд</button>
           <button class="btn" id="backBtn">${esc(backLabel)}</button>
@@ -87,9 +92,9 @@ export function runDrill(root, ctx, cfg) {
 
     let body = '';
     if (isChoice) {
-      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: '🔊 Прослушать ещё раз', title: 'Повторно прослушать' })}</div>` : ''}
+      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать ещё раз`, title: 'Повторно прослушать' })}</div>` : ''}
         <div class="options">${q.options.map((o, i) =>
-        `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`).join('')}</div>`;
+        `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
       body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку</span></div>
         <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
@@ -100,7 +105,7 @@ export function runDrill(root, ctx, cfg) {
     } else {
       const hintBtn = q.hintWord || q.dictation
         ? `<button class="btn sm ghost" id="hintBtn">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
-      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: '🔊 Прослушать', title: 'Прослушать ещё раз' })}</div>` : ''}
+      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
         <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.dictation ? 'Напишите то, что слышите…' : 'Введите ответ…'}">
         <div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>`;
@@ -108,12 +113,14 @@ export function runDrill(root, ctx, cfg) {
 
     root.innerHTML = `<div class="section">
       <div class="row between" style="margin-bottom:10px">
-        <h1 style="font-size:20px">${esc(title)}</h1>
+        <h1 class="page-head__title" style="font-size:20px">${icon(modeIcon, 'head-ico')}<span>${esc(title)}</span></h1>
         <div class="row">
-          ${timed ? `<span class="pill warn" id="timerPill">⏱ ${timeLeft} с</span>` : `<span class="pill">${idx + 1} / ${total}</span>`}
-          <span class="pill accent">${correct} ✓</span>
+          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill">${idx + 1} / ${total}</span>`}
+          <span class="pill accent">${icon('check')} ${correct}</span>
         </div>
       </div>
+      ${total <= 20 && !timed ? `<div class="dot-grid">${questions.map((_, i) =>
+        `<span class="dot${i === idx ? ' now' : i < idx ? ' on' : ''}">${i + 1}</span>`).join('')}</div>` : ''}
       ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100)}
       <div class="card q-card" id="qCard" style="margin-top:16px">
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
@@ -249,11 +256,11 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
     const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
-      <strong>${ok ? '✓ Верно' : '✕ Не совсем'}</strong>
+      <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
+      ${q.speak ? speakBtn(q.speak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
       ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${diffHTML}` : ''}
       <div class="explain">${esc(q.explain || '')}</div>
-      ${q.speak ? speakBtn(q.speak, ctx, { title: 'Повторить озвучку' }) : ''}
-      <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)}</button></div>
+      <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;
     bindSpeak(root.querySelector('#feedbackSlot'), ctx);
     root.querySelector('#nextBtn').addEventListener('click', next);
@@ -270,7 +277,8 @@ export function runDrill(root, ctx, cfg) {
     timer = setInterval(() => {
       timeLeft--;
       const p = root.querySelector('#timerPill');
-      if (p) p.textContent = `⏱ ${timeLeft} с`;
+      const v = root.querySelector('#timerVal');
+      if (v) v.textContent = timeLeft;
       if (timeLeft <= 0) finish();
     }, 1000);
   }

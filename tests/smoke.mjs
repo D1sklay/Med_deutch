@@ -34,7 +34,7 @@ const check = async (label, fn) => {
 };
 
 const errors = [];
-process.on('uncaughtException', (e) => errors.push(e.message));
+process.on('uncaughtException', (e) => { errors.push(e.message); console.error('Исключение:', e.message); process.exitCode = 1; });
 await import(path.join(ROOT, 'js/app.js'));
 
 const view = document.getElementById('view');
@@ -189,12 +189,25 @@ await check('все классы разметки оформлены в CSS', ()
     ...fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => 'js/ui/' + f), 'js/app.js'];
   for (const file of files) {
     for (const attr of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/class="([^"]*)"/g)) {
-      for (const tok of attr[1].split(/[\s${}?:|]+/)) {
+      for (const tok of attr[1].replace(/\$\{[^}]*\}/g, ' ').split(/\s+/)) {
         if (tok && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(tok)) {
           assert.ok(defined.has(tok) || templates.has(tok), `нет стиля для .${tok} (${file})`);
         }
       }
     }
+  }
+});
+await check('иконки единого набора и без эмодзи в интерфейсе', async () => {
+  const { icon, ringSVG } = await import(path.join(ROOT, 'js/ui/icons.js'));
+  assert.match(icon('cross'), /^<svg class="icon/);
+  assert.ok(icon('unknown-nonexistent').includes('<circle'), 'нет фолбэка иконки');
+  assert.match(ringSVG(42), /stroke-dashoffset/);
+  const files = ['index.html', ...fs.readdirSync(path.join(ROOT, 'js')).filter((f) => f.endsWith('.js')).map((f) => 'js/' + f),
+    ...fs.readdirSync(path.join(ROOT, 'js/modes')).map((f) => 'js/modes/' + f),
+    ...fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => 'js/ui/' + f),
+    ...fs.readdirSync(path.join(ROOT, 'js/data')).map((f) => 'js/data/' + f)];
+  for (const f of files) {
+    assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), `эмодзи в интерфейсе: ${f}`);
   }
 });
 await check('цвета тем и артиклей согласованы', () => {

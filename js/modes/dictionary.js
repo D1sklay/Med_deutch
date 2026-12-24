@@ -1,4 +1,5 @@
 import { allEntries, TOPICS, TRACKS, LEVELS } from '../data/index.js';
+import { icon } from '../ui/icons.js';
 import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
 import { isAnchored } from '../srs.js';
 import { esc, filtersHTML, bindFilters, redrawPreservingFilter, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
@@ -40,7 +41,7 @@ export function renderDictionary(root, ctx) {
 
     root.innerHTML = `<div class="section">
       <div class="row between">
-        <div><h1>📚 Словарь</h1><p class="lead">${all.length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.</p></div>
+        <div><h1 class="page-head__title">${icon('book', 'head-ico')}<span>Словарь</span></h1><p class="lead">${all.length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.</p></div>
         <button class="btn primary" id="toggleForm">${showForm ? 'Закрыть форму' : '+ Своя карточка'}</button>
       </div>
       ${form}

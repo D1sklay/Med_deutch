@@ -1,4 +1,5 @@
 import { currentEntries, esc, filtersHTML, bindFilters, redrawPreservingFilter, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
 import { recognize, compareSpoken, speechRecognitionAvailable, beep } from '../audio.js';
 import { recordAnswer, schedule, clearMistake, addMistake } from '../store.js';
@@ -10,7 +11,7 @@ export function renderShadow(root, ctx) {
   const draw = () => {
     const entries = currentEntries(ctx);
     root.innerHTML = `<div class="section">
-      <h1>🎙️ Shadowing · повторение за диктором</h1>
+      <h1 class="page-head__title">${icon('mic', 'head-ico')}<span>Shadowing · повторение за диктором</span></h1>
       <p class="lead">Слушайте фразу и повторяйте её вслух одновременно или сразу после. Микрофон сравнит слова, но можно заниматься и без него — просто оцените себя честно.</p>
       ${filtersHTML(ctx)}
       <div class="card">
@@ -23,7 +24,7 @@ export function renderShadow(root, ctx) {
             </select>
           </label>
           <button class="btn primary" id="startBtn" ${entries.length ? '' : 'disabled'}>Начать (12 фраз)</button>
-          ${speechRecognitionAvailable() ? '<span class="pill ok">🎙 микрофон доступен</span>' : '<span class="pill warn">микрофон не поддерживается — самопроверка</span>'}
+          ${speechRecognitionAvailable() ? `<span class="pill ok">${icon('mic')} микрофон доступен</span>` : '<span class="pill warn">микрофон не поддерживается — самопроверка</span>'}
         </div>
       </div>
     </div>`;
@@ -52,16 +53,16 @@ function start(root, ctx, items) {
     root.innerHTML = `<div class="section" style="max-width:700px;margin:0 auto">
       <div class="row between" style="margin-bottom:10px">
         <h1 style="font-size:20px">Shadowing</h1>
-        <span class="pill">${i + 1} / ${items.length} · 🔥 ${done} повторено</span>
+        <span class="pill">${i + 1} / ${items.length} · ${icon('flame')} ${done} повторено</span>
       </div>
       ${progressBar((i / items.length) * 100)}
       <div class="card q-card" style="margin-top:16px">
         <div class="q-prompt" style="font-size:24px">${esc(item.text)}</div>
         <div class="q-sub">${esc(item.ru)}</div>
         <div class="row" style="justify-content:center">
-          ${speakBtn(item.text, ctx, { slow: true, label: '🔊 Медленно', title: 'Медленно' })}
-          ${speakBtn(item.text, ctx, { label: '🔊 Обычно', title: 'Обычная скорость' })}
-          <button class="btn primary" id="micBtn">🎙 Сказать</button>
+          ${speakBtn(item.text, ctx, { slow: true, label: `${icon('volume')} Медленно`, title: 'Медленно' })}
+          ${speakBtn(item.text, ctx, { label: `${icon('volume')} Обычно`, title: 'Обычная скорость' })}
+          <button class="btn primary" id="micBtn">${icon('mic')} Сказать</button>
         </div>
         <div id="micResult" style="margin-top:14px"></div>
         <div id="rateSlot" style="margin-top:16px"></div>

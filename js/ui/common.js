@@ -1,5 +1,6 @@
 import { TOPICS, TRACKS, LEVELS, filterEntries, allEntries } from '../data/index.js';
 import { getState } from '../store.js';
+import { icon } from './icons.js';
 
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -18,8 +19,8 @@ export function deHTML(entry, large = false) {
   return esc(entry.de);
 }
 
-export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '🔊' } = {}) {
-  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${title}" aria-label="${title}">${label}</button>`;
+export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '' } = {}) {
+  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${title}" aria-label="${title}">${label || icon('volume')}</button>`;
 }
 
 export function bindSpeak(root, ctx) {
@@ -36,7 +37,7 @@ export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {
     ? `<div class="small muted">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : '';
   const ex = entry.ex
     ? `<div class="example"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : '';
-  const tip = entry.tip ? `<div class="tip">💡 ${esc(entry.tip)}</div>` : '';
+  const tip = entry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : '';
   return `<div class="card">
     <div class="row between">
       <div>
@@ -111,7 +112,7 @@ export function progressBar(pct, label = '') {
 
 export function emptyState(title, hint = '') {
   return `<div class="card center empty-state">
-    <div class="empty-ico">🔎</div>
+    <div class="empty-ico">${icon('search')}</div>
     <h3>${esc(title)}</h3>
     <p class="muted small">${esc(hint)}</p>
   </div>`;

@@ -4,6 +4,7 @@ import { summarize, isAnchored } from '../srs.js';
 import { LESSONS } from '../data/lessons.js';
 import { DIALOGUES } from '../data/dialogues.js';
 import { esc, progressBar } from '../ui/common.js';
+import { icon, ringSVG } from '../ui/icons.js';
 
 const TIPS = [
   'Учите существительное всегда с артиклем: не «Arzt», а «der Arzt».',
@@ -22,6 +23,7 @@ export function renderDashboard(root, ctx) {
   const entries = allEntries(st.custom);
   const s = summarize(st.srs, entries);
   const acc = st.stats.totalAnswers ? Math.round((st.stats.totalCorrect / st.stats.totalAnswers) * 100) : 0;
+  const anchoredPct = entries.length ? (s.anchored / entries.length) * 100 : 0;
   const nextLesson = LESSONS.find((l) => !st.doneLessons.includes(l.id)) || LESSONS[0];
   const nextDialogue = DIALOGUES.find((d) => !st.doneDialogues.includes(d.id)) || DIALOGUES[0];
   const mistakeIds = Object.keys(st.mistakes);
@@ -47,60 +49,70 @@ export function renderDashboard(root, ctx) {
   const dateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' }).format(new Date());
   root.innerHTML = `<div class="section">
     <div class="hero">
-      <div class="hero-kicker"><span class="rule"></span><span class="eyebrow">Лист дня · ${esc(dateLabel)}</span></div>
-      <h1>Deutsch Klinik</h1>
-      <p class="lead">Бытовой и медицинский немецкий с самого нуля. Занимайтесь в любом порядке — жёсткого плана нет.</p>
-      <div class="level-strip"><span class="on">A0</span><span>A1</span><span>A2</span><span>KLINIK</span></div>
+      <div>
+        <div class="hero-kicker"><span class="rule"></span><span class="eyebrow">Лист дня · ${esc(dateLabel)}</span></div>
+        <h1>Deutsch Klinik</h1>
+        <p class="lead">Бытовой и медицинский немецкий с самого нуля. Занимайтесь в любом порядке — жёсткого плана нет.</p>
+        <div class="level-strip"><span class="on">A0</span><span>A1</span><span>A2</span><span>KLINIK</span></div>
+        <div class="hero-actions">
+          <button class="btn primary" data-go="cards">${icon('cards')} Повторить · ${s.due}</button>
+          <button class="btn ghost" id="nextLessonBtn">${icon('arrowRight')} Следующий урок</button>
+        </div>
+      </div>
+      <div class="hero-aside">
+        ${ringSVG(anchoredPct, 112, 9)}
+        <div class="hero-note">${s.anchored} из ${entries.length} слов закреплено</div>
+      </div>
     </div>
 
     <div class="grid cols4" style="margin-bottom:18px">
-      <div class="card metric accent"><div class="stat-num">${s.due}</div><div class="stat-label">повторить</div></div>
-      <div class="card metric ok"><div class="stat-num">${s.anchored}</div><div class="stat-label">закреплено</div></div>
-      <div class="card metric"><div class="stat-num">${st.stats.streak}</div><div class="stat-label">дней подряд</div></div>
-      <div class="card metric"><div class="stat-num">${acc}%</div><div class="stat-label">точность</div></div>
+      <div class="card metric accent"><div class="row between"><div class="stat-num">${s.due}</div><span class="metric-ico">${icon('clock')}</span></div><div class="stat-label">повторить</div></div>
+      <div class="card metric ok"><div class="row between"><div class="stat-num">${s.anchored}</div><span class="metric-ico">${icon('checkCircle')}</span></div><div class="stat-label">закреплено</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${st.stats.streak}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${acc}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
     </div>
 
-    <div class="tip-note" style="margin-bottom:24px">
-      <span class="tip-mark">✦</span>
+    <div class="tip-note" style="margin-bottom:26px">
+      <span class="tip-mark">${icon('lightbulb')}</span>
       <div><div class="eyebrow" style="margin-bottom:4px">Совет дня</div><p>${esc(tip)}</p></div>
     </div>
 
     <h2>Быстрый старт</h2>
     <div class="grid cols4" style="margin-bottom:22px">
-      <button class="card clickable mode-tile" data-go="cards" style="text-align:left"><span class="ico">🗂️</span><strong>Карточки SRS</strong><span>${s.due} готовы сейчас</span></button>
-      <button class="card clickable mode-tile" data-go="quiz" style="text-align:left"><span class="ico">🧩</span><strong>Квиз</strong><span>выбор, артикль, мн.ч.</span></button>
-      <button class="card clickable mode-tile" data-go="shadow" style="text-align:left"><span class="ico">🎙️</span><strong>Shadowing</strong><span>произношение вслух</span></button>
-      <button class="card clickable mode-tile" data-go="dialogues" style="text-align:left"><span class="ico">💬</span><strong>Диалоги</strong><span>${st.doneDialogues.length} / ${DIALOGUES.length} пройдено</span></button>
+      <button class="card clickable mode-tile" data-go="cards"><span class="ico">${icon('cards')}</span><strong>Карточки SRS</strong><span>${s.due} готовы сейчас</span></button>
+      <button class="card clickable mode-tile" data-go="quiz"><span class="ico">${icon('quiz')}</span><strong>Квиз</strong><span>выбор, артикль, мн.ч.</span></button>
+      <button class="card clickable mode-tile" data-go="shadow"><span class="ico">${icon('mic')}</span><strong>Shadowing</strong><span>произношение вслух</span></button>
+      <button class="card clickable mode-tile" data-go="dialogues"><span class="ico">${icon('chat')}</span><strong>Диалоги</strong><span>${st.doneDialogues.length} / ${DIALOGUES.length} пройдено</span></button>
     </div>
 
     <div class="grid cols2" style="margin-bottom:22px">
       <div class="card">
-        <div class="row between"><h3>Следующий урок пути</h3><span class="pill accent">${nextLesson.level}</span></div>
-        <p style="margin:6px 0 4px;font-weight:700">${esc(nextLesson.title)}</p>
-        <p class="small muted" style="margin:0 0 12px">${esc(nextLesson.intro.slice(0, 130))}…</p>
-        <button class="btn primary sm" id="nextLessonBtn">Открыть урок →</button>
+        <div class="row between"><h3 class="card__title" style="margin:0">${icon('map')} Следующий урок пути</h3><span class="pill accent">${nextLesson.level}</span></div>
+        <p style="margin:10px 0 4px;font-weight:700">${esc(nextLesson.title)}</p>
+        <p class="small muted" style="margin:0 0 14px">${esc(nextLesson.intro.slice(0, 130))}…</p>
+        <button class="btn primary sm" id="nextLessonBtn2">Открыть урок ${icon('arrowRight')}</button>
       </div>
       <div class="card">
-        <div class="row between"><h3>Следующий диалог</h3><span class="pill">${nextDialogue.level}</span></div>
-        <p style="margin:6px 0 4px;font-weight:700">${esc(nextDialogue.title)}</p>
-        <p class="small muted" style="margin:0 0 12px">${esc(nextDialogue.situation)}</p>
-        <button class="btn sm" id="nextDlgBtn">Начать сценарий →</button>
+        <div class="row between"><h3 class="card__title" style="margin:0">${icon('chat')} Следующий диалог</h3><span class="pill">${nextDialogue.level}</span></div>
+        <p style="margin:10px 0 4px;font-weight:700">${esc(nextDialogue.title)}</p>
+        <p class="small muted" style="margin:0 0 14px">${esc(nextDialogue.situation)}</p>
+        <button class="btn sm" id="nextDlgBtn">Начать сценарий ${icon('arrowRight')}</button>
       </div>
     </div>
 
     <div class="grid cols2">
       <div class="card">
-        <h3>Прогресс по дорожкам</h3>
+        <h3 class="card__title">${icon('chart')} Прогресс по дорожкам</h3>
         ${Object.entries(TRACKS).map(([key, label]) => {
           const items = entries.filter((e) => e.track === key);
           const anch = items.filter((e) => isAnchored(st.srs[e.id])).length;
           const pct = items.length ? (anch / items.length) * 100 : 0;
-          return `<div style="margin-top:12px"><div class="row between small"><span>${esc(label)}</span><span class="muted">${anch} / ${items.length}</span></div>${progressBar(pct)}</div>`;
+          return `<div style="margin-top:13px"><div class="row between small"><span>${esc(label)}</span><span class="pill">${anch} / ${items.length} · ${Math.round(pct)}%</span></div>${progressBar(pct)}</div>`;
         }).join('')}
-        <p class="tiny muted" style="margin-top:10px">Слово закреплено, когда интервал повторения ≥ 21 дня.</p>
+        <p class="tiny muted" style="margin-top:12px">Слово закреплено, когда интервал повторения ≥ 21 дня.</p>
       </div>
       <div class="card">
-        <h3>Активность за 7 дней</h3>
+        <h3 class="card__title">${icon('calendar')} Активность за 7 дней</h3>
         <div class="activity-chart" role="img" aria-label="Активность за последние семь дней">
           ${last7.map((d) => `<div class="activity-col">
             <div class="activity-bar${d.answers ? ' on' : ''}" style="--bar:${Math.max(4, Math.round((d.answers / maxDay) * 62))}px" title="${d.answers} ответов"></div>
@@ -108,23 +120,25 @@ export function renderDashboard(root, ctx) {
           </div>`).join('')}
         </div>
         <div class="row small" style="margin-top:12px">
-          <span class="pill ${mistakeIds.length ? 'warn' : 'ok'}">🩹 Ошибок: ${mistakeIds.length}</span>
-          <span class="pill">⚡ Рекорд спринта: ${st.stats.sprintBest || 0}</span>
+          <span class="pill ${mistakeIds.length ? 'warn' : 'ok'}">${icon('bandage')} Ошибок: ${mistakeIds.length}</span>
+          <span class="pill">${icon('zap')} Рекорд спринта: ${st.stats.sprintBest || 0}</span>
         </div>
       </div>
     </div>
 
     ${topicRows.length ? `<div class="card" style="margin-top:18px">
-      <h3>Темы, которые стоит укрепить</h3>
+      <h3 class="card__title">${icon('sparkles')} Темы, которые стоит укрепить</h3>
       <div class="row" style="margin-top:10px">${topicRows.map(([k, v]) => `<button class="btn sm" data-topic="${k}">${esc(TOPICS[k]?.label || k)} · ${Math.round((v.anchored / v.total) * 100)}%</button>`).join('')}</div>
     </div>` : ''}
   </div>`;
 
   root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => ctx.go(b.dataset.go)));
-  root.querySelector('#nextLessonBtn').addEventListener('click', () => {
+  const openNextLesson = () => {
     ctx.go('lessons');
     setTimeout(() => root.querySelector(`[data-id="${nextLesson.id}"]`)?.click(), 30);
-  });
+  };
+  root.querySelector('#nextLessonBtn').addEventListener('click', openNextLesson);
+  root.querySelector('#nextLessonBtn2').addEventListener('click', openNextLesson);
   root.querySelector('#nextDlgBtn').addEventListener('click', () => {
     ctx.go('dialogues');
     setTimeout(() => root.querySelector(`[data-id="${nextDialogue.id}"]`)?.click(), 30);

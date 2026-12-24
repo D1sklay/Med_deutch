@@ -1,4 +1,5 @@
 import { GRAMMAR_RULES } from '../data/grammar.js';
+import { icon } from '../ui/icons.js';
 import { esc, speakBtn, bindSpeak } from '../ui/common.js';
 import { runDrill } from './drill.js';
 
@@ -8,7 +9,7 @@ export function renderGrammar(root, ctx) {
 
   function list() {
     root.innerHTML = `<div class="section">
-      <h1>📐 Грамматика-тренажёр</h1>
+      <h1 class="page-head__title">${icon('grid', 'head-ico')}<span>Грамматика-тренажёр</span></h1>
       <p class="lead">Правила объясняются по-русски, а упражнения генерируются из слов вашего корпуса. Ошибка сразу показывает причину.</p>
       <button class="btn primary" id="allRules" style="margin-bottom:16px">Смешанная тренировка (10 вопросов)</button>
       <div class="grid cols2">${GRAMMAR_RULES.map((r) => `<div class="card">

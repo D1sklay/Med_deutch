@@ -1,4 +1,5 @@
 import { TEXTS } from '../data/texts.js';
+import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
 import { getState, schedule, markDone, isDone, recordAnswer } from '../store.js';
@@ -31,7 +32,7 @@ export function renderReading(root, ctx) {
 
   function list() {
     root.innerHTML = `<div class="section">
-      <h1>📖 Чтение с подсказкой</h1>
+      <h1 class="page-head__title">${icon('reading', 'head-ico')}<span>Чтение с подсказкой</span></h1>
       <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение.</p>
       <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}">
         <div class="row between"><span class="pill ${t.track === 'klinik' ? 'accent' : ''}">${t.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
@@ -59,7 +60,7 @@ export function renderReading(root, ctx) {
         <button class="btn sm ghost" id="backRead">← Все тексты</button>
         <div style="margin-top:14px" class="row between">
           <div><div class="row"><span class="pill accent">${t.level}</span></div><h1 style="margin-top:8px">${esc(t.title)}</h1><div class="small muted">${esc(t.ruTitle)}</div></div>
-          ${speakBtn(t.body, ctx, { label: '🔊 Озвучить текст', title: 'Озвучить весь текст' })}
+          ${speakBtn(t.body, ctx, { label: `${icon('volume')} Озвучить текст`, title: 'Озвучить весь текст' })}
         </div>
         <div class="card" style="margin-top:16px">
           <div class="text-body">${tokens.map((tk) => tk.entry
@@ -75,7 +76,7 @@ export function renderReading(root, ctx) {
             <div class="word-ru">${esc(glossEntry.ru)}</div>
             ${glossEntry.plural && glossEntry.plural !== '-' ? `<div class="small muted">мн.: die ${esc(glossEntry.plural)}</div>` : ''}
           </div><div class="row">${speakBtn(glossEntry.de, ctx)}<button class="btn sm primary" id="addCardBtn">+ В повторение</button></div></div>
-          ${glossEntry.tip ? `<div class="tip">💡 ${esc(glossEntry.tip)}</div>` : ''}
+          ${glossEntry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${esc(glossEntry.tip)}</div>` : ''}
         </div>` : ''}
         ${q ? `<div class="card" style="margin-top:16px">
           <div class="row between"><strong>Вопрос ${qi + 1} из ${t.questions.length}</strong><span class="pill">${qCorrect} ✓</span></div>
