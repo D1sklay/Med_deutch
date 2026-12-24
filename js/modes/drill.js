@@ -252,7 +252,7 @@ export function runDrill(root, ctx, cfg) {
         if (q.entryId) addMistake(q.entryId, mode);
         if (scheduleSrs && q.entryId) {
           const s = getCardState(q.entryId);
-          if (s && s.state === 'review') schedule(q.entryId, 'again');
+          if (s && s.state !== 'new') schedule(q.entryId, 'again');
         }
       }
       mistakes.push(q.entry || { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });

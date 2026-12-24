@@ -56,13 +56,17 @@ export function renderSettings(root, ctx) {
     <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('target')} Сессии</h2>
       <div class="grid cols2">
-        <div class="field"><label class="small muted">Новых карточек за сессию повторения</label>
+        <div class="field"><label class="small muted">Новых карточек за сессию</label>
           <input id="newPerSession" type="number" min="1" max="60" value="${esc(s.newPerSession)}" style="width:100%;margin-top:4px">
-          <div class="tiny muted">Мягкий ориентир, не жёсткий лимит</div>
+          <div class="tiny muted">Сколько новых слов добавлять в один подход</div>
         </div>
-        <div class="field"><label class="small muted">Подсказки при вводе</label>
-          <label class="small"><input type="checkbox" id="showHints" ${s.showHints ? 'checked' : ''}> показывать первую букву по кнопке</label>
+        <div class="field"><label class="small muted">Повторений за сессию</label>
+          <input id="reviewPerSession" type="number" min="1" max="100" value="${esc(s.reviewPerSession)}" style="width:100%;margin-top:4px">
+          <div class="tiny muted">Максимум карточек к повторению за один подход</div>
         </div>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label class="small muted"><input type="checkbox" id="showHints" ${s.showHints ? 'checked' : ''}> показывать первую букву по кнопке при вводе</label>
       </div>
     </div>
 
@@ -103,6 +107,7 @@ export function renderSettings(root, ctx) {
   root.querySelector('#autoSpeak').addEventListener('change', (e) => setSetting('autoSpeak', e.target.checked));
   root.querySelector('#showHints').addEventListener('change', (e) => setSetting('showHints', e.target.checked));
   root.querySelector('#newPerSession').addEventListener('change', (e) => setSetting('newPerSession', Math.max(1, Math.min(60, Number(e.target.value) || 12))));
+  root.querySelector('#reviewPerSession').addEventListener('change', (e) => setSetting('reviewPerSession', Math.max(1, Math.min(100, Number(e.target.value) || 30))));
   root.querySelector('#testVoice').addEventListener('click', () => ctx.speak('Guten Tag, ich bin Arzt. Ich arbeite im Krankenhaus.', false));
 
   root.querySelector('#exportBtn').addEventListener('click', () => {

@@ -5,6 +5,7 @@ import { enhanceSelects } from './ui/select.js';
 import { primeSpeech } from './audio.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
+import { isDue } from './srs.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
 import { buildQuestions } from './exercises.js';
 import { runDrill } from './modes/drill.js';
@@ -183,10 +184,7 @@ function updateBadges() {
   const st = getState();
   const entries = allEntries(st.custom);
   const now = Date.now();
-  const due = entries.filter((e) => {
-    const s = st.srs[e.id];
-    return s && s.due <= now;
-  }).length;
+  const due = entries.filter((e) => isDue(st.srs[e.id], now)).length;
   const badges = {
     cards: due || '',
     mistakes: Object.keys(st.mistakes).length || '',

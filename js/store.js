@@ -246,6 +246,25 @@ export function schedule(id, rating) {
   return { next, label };
 }
 
+/** Добавляет слово в очередь повторения, не перезаписывая уже настроенные интервалы. */
+export function enrollCard(id) {
+  const now = Date.now();
+  const existing = state.srs[id];
+  if (!existing || existing.state === 'new') {
+    const s = newCardState(now);
+    s.state = 'learning';
+    s.step = 0;
+    s.due = now;
+    state.srs[id] = s;
+    save();
+    return { status: 'enrolled', state: s };
+  }
+  if (existing.due <= now) {
+    return { status: 'already_due', state: existing };
+  }
+  return { status: 'scheduled', state: existing };
+}
+
 export function gradeManually(id, status) {
   // Для текстов/уроков: пометить слово как выученное без принудительного рейтинга
   if (!state.srs[id]) {

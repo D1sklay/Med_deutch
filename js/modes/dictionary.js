@@ -1,6 +1,6 @@
 import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
-import { getState, getCardState, addCustomCard, deleteCustomCard, schedule, getLastSaveError } from '../store.js';
+import { getState, getCardState, addCustomCard, deleteCustomCard, enrollCard, getLastSaveError } from '../store.js';
 import { isAnchored } from '../srs.js';
 import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
@@ -32,8 +32,16 @@ export function renderDictionary(root, ctx) {
     root.querySelector('#headerCounter').textContent = `${allEntries(getState().custom).length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.`;
     box.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; renderResults(); });
     box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-      schedule(b.dataset.add, 'good');
-      ctx.toast(getLastSaveError() ? 'Добавлено в сессию, но браузер не сохранил данные' : 'Карточка отправлена в повторение');
+      const res = enrollCard(b.dataset.add);
+      if (getLastSaveError()) {
+        ctx.toast('Добавлено в сессию, но браузер не сохранил данные');
+      } else if (res.status === 'scheduled') {
+        ctx.toast('Уже в расписании повторения — интервал сохранён');
+      } else if (res.status === 'already_due') {
+        ctx.toast('Карточка уже ждёт повторения сейчас');
+      } else {
+        ctx.toast('Карточка отправлена в повторение');
+      }
       renderResults();
     }));
     box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
