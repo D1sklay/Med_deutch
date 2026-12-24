@@ -67,8 +67,8 @@ export function renderSettings(root, ctx) {
       <h2 class="card__title">${icon('download')} Данные и перенос</h2>
       <p class="small muted">Прогресс: ${st.stats.totalAnswers} ответов, ${Object.keys(st.srs).length} карточек в расписании, ${st.custom.length} своих слов, серия ${st.stats.streak} дн.</p>
       <div class="row" style="margin-top:12px">
-        <button class="btn primary" id="exportBtn">⬇ Экспорт прогресса (JSON)</button>
-        <button class="btn" id="importBtn">⬆ Импорт JSON</button>
+        <button class="btn primary" id="exportBtn">${icon('download')} Экспорт прогресса (JSON)</button>
+        <button class="btn" id="importBtn">${icon('upload')} Импорт JSON</button>
         <input type="file" id="importFile" accept=".json,application/json" hidden>
         <button class="btn danger" id="resetBtn">Сбросить весь прогресс</button>
       </div>

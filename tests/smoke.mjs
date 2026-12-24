@@ -274,8 +274,15 @@ await check('иконки единого набора и без эмодзи в 
     ...fs.readdirSync(path.join(ROOT, 'js/modes')).map((f) => 'js/modes/' + f),
     ...fs.readdirSync(path.join(ROOT, 'js/ui')).map((f) => 'js/ui/' + f),
     ...fs.readdirSync(path.join(ROOT, 'js/data')).map((f) => 'js/data/' + f)];
+  const iconsSrc = fs.readFileSync(path.join(ROOT, 'js/ui/icons.js'), 'utf8');
+  const definedIcons = new Set([...iconsSrc.matchAll(/^\s{2}([a-zA-Z]+):/gm)].map((m) => m[1]));
   for (const f of files) {
-    assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), `эмодзи в интерфейсе: ${f}`);
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(src), `эмодзи в интерфейсе: ${f}`);
+    // Каждое используемое имя иконки обязано существовать в PATHS (иначе тихий фолбэк на info, как было с 'edit').
+    for (const m of src.matchAll(/icon\('([a-zA-Z]+)'/g)) {
+      assert.ok(definedIcons.has(m[1]), `иконка '${m[1]}' не определена в js/ui/icons.js (${f})`);
+    }
   }
 });
 await check('цвета тем и артиклей согласованы', () => {

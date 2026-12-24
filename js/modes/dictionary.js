@@ -25,7 +25,7 @@ export function renderDictionary(root, ctx) {
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px"><span class="pill" id="shownCounter">Показано ${shown.length} из ${all.length}</span></div>
       <div class="grid cols2">${shown.map((e) => `<div>
-        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
+        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">${icon('trash', 'mini-ico')}</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
       </div>`).join('')}</div>
       ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}`;
     bindSpeak(box, ctx);
