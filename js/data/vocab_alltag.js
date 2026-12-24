@@ -258,7 +258,7 @@ export const VOCAB_ALLTAG = [
   n('das', 'Bürgeramt', 'Bürgerämter', 'госучреждение ( регистрация, паспорт )', A, 'A2', 'alltag_behoerden'),
   n('die', 'Versicherung', 'Versicherungen', 'страховка', A, 'A1', 'alltag_behoerden'),
   n('die', 'Krankenversicherung', 'Krankenversicherungen', 'медицинская страховка', A, 'A2', 'alltag_behoerden', '„gesetzlich“ = обязательная, „privat“ = частная'),
-  n('die', 'Krankenkasse', 'Krankenkassen', 'больничная касса', A, 'A2', 'alltag_behoerden'),
+  n('die', 'Krankenkasse', 'Krankenkassen', 'больничная касса / фонд медстрахования', A, 'A2', 'alltag_behoerden', null, '', 'в разговорной речи часто «медицинская страховка», но точнее — страховой фонд'),
   n('die', 'Versicherungskarte', 'Versicherungskarten', 'карта медстраховки', A, 'A2', 'alltag_behoerden', 'её просят в регистратуре'),
   n('das', 'Formular', 'Formulare', 'бланк / форма', A, 'A1', 'alltag_behoerden'),
   n('der', 'Antrag', 'Anträge', 'заявление', A, 'A2', 'alltag_behoerden'),

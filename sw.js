@@ -1,8 +1,8 @@
-const CACHE = 'deutsch-klinik-v1';
+const CACHE = 'deutsch-klinik-v2';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/exercises.js',
-  './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
+  './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js', './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
   './js/ui/common.js',
   './js/modes/drill.js', './js/modes/dashboard.js', './js/modes/lessons.js', './js/modes/cards.js',

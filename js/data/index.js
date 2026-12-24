@@ -1,10 +1,11 @@
 import { VOCAB_ALLTAG } from './vocab_alltag.js';
 import { VOCAB_KLINIK } from './vocab_klinik.js';
+import { VOCAB_HEALTH_SYSTEM } from './vocab_health_system.js';
 import { TOPICS, TRACKS, LEVELS } from './helpers.js';
 
 export { TOPICS, TRACKS, LEVELS };
 
-const BASE = [...VOCAB_ALLTAG, ...VOCAB_KLINIK];
+const BASE = [...VOCAB_ALLTAG, ...VOCAB_KLINIK, ...VOCAB_HEALTH_SYSTEM];
 
 // Проверка на дубли id (на всякий случай при расширении корпуса вручную)
 const seen = new Set();

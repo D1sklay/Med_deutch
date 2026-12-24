@@ -31,6 +31,8 @@ export const TOPICS = {
   klinik_station:     { label: 'Стационар и смена', track: 'klinik' },
   klinik_notfall:     { label: 'Неотложная помощь', track: 'klinik' },
   klinik_dokumentation:{ label: 'Документация и выписка', track: 'klinik' },
+  klinik_gesundheitswesen:{ label: 'Здравоохранение и страхование', track: 'klinik' },
+  klinik_versorgung:   { label: 'Практика и обслуживание', track: 'klinik' },
 };
 
 export const slug = (s) => s.toLowerCase()
