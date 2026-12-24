@@ -31,7 +31,7 @@ export function renderCards(root, ctx) {
           <label class="small muted">Направление
             <select id="dirSel" class="btn sm" style="margin-left:6px">
               <option value="ru_de"${ctx.cardDir === 'ru_de' ? ' selected' : ''}>Русский → Немецкий</option>
-              <option value="de_ru"${ctx.cardDir === 'de_ru' ? ' selected' : ''}>Немецкий → Русский</option>
+              <option value="de_ru"${ctx.cardDir === 'de_ru' ? ' selected' : ''}>Немецкий → Русский (перевод)</option>
               <option value="mix"${!ctx.cardDir || ctx.cardDir === 'mix' ? ' selected' : ''}>Смешанно</option>
             </select>
           </label>
@@ -70,8 +70,21 @@ function startSession(root, entries, ctx) {
 
   function render() {
     const { entry, direction } = current;
-    const showDe = flipped || direction === 'de_ru';
-    const front = direction === 'ru_de' ? entry.ru : (entry.article ? `${entry.article} ${entry.stem || entry.de}` : entry.de);
+    const toGerman = direction === 'ru_de';
+    const front = toGerman ? entry.ru : entry.de;
+    const backHTML = toGerman
+      ? `<div class="word-de lg">${deHTML(entry)}</div>
+         ${entry.plural && entry.plural !== '-' ? `<div class="small muted" style="margin-top:4px">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : ''}
+         <div class="card-back-label">НЕМЕЦКИЙ · ${esc(entry.level)}</div>
+         ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
+         ${entry.tip ? `<div class="tip" style="text-align:left">💡 ${esc(entry.tip)}</div>` : ''}
+         <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: '🔊 Прослушать', slow: true })}</div>`
+      : `<div class="word-de lg back-ru">${esc(entry.ru)}</div>
+         <div class="card-back-label">ПЕРЕВОД · ${esc(entry.level)}</div>
+         <div class="small muted" style="margin-top:10px">${deHTML(entry)}${entry.plural && entry.plural !== '-' ? ` · die ${esc(entry.plural)}` : ''}</div>
+         ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
+         ${entry.tip ? `<div class="tip" style="text-align:left">💡 ${esc(entry.tip)}</div>` : ''}
+         <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: '🔊 Прослушать', slow: true })}</div>`;
     const previews = flipped ? RATINGS.map(([key, label, cls]) => {
       const { label: span } = reviewCard(getCardState(entry.id) || { state: 'new', step: 0, interval: 0, ease: 2.5, due: now }, key);
       return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small>${esc(span)}</small></button>`;
@@ -84,15 +97,10 @@ function startSession(root, entries, ctx) {
       </div>
       ${progressBar((done / sessionMax) * 100)}
       <div class="card flashcard" id="flashcard">
-        <div class="pill" style="margin-bottom:14px">${direction === 'ru_de' ? 'Вспомните по-немецки' : 'Вспомните перевод'} · ${esc(entry.level)}</div>
-        <div style="font-size:${direction === 'ru_de' ? 24 : 28}px;font-weight:700;line-height:1.3">${esc(front)}</div>
-        ${flipped ? `<div class="back" style="margin-top:18px;width:100%">
-          <div class="word-de lg">${deHTML(entry)}</div>
-          ${entry.plural && entry.plural !== '-' ? `<div class="small muted" style="margin-top:4px">мн.: die ${esc(entry.plural)}</div>` : ''}
-          ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
-          ${entry.tip ? `<div class="tip" style="text-align:left">💡 ${esc(entry.tip)}</div>` : ''}
-          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: '🔊 Прослушать', slow: true })}</div>
-        </div>` : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · <span class="kbd">T</span> озвучка</div>`}
+        <div class="card-face-label">${toGerman ? 'ВСПОМНИТЕ ПО-НЕМЕЦКИ' : 'ВСПОМНИТЕ ПЕРЕВОД'}</div>
+        <div class="${toGerman ? 'card-front-ru' : 'word-de lg'}">${toGerman ? esc(front) : deHTML(entry)}</div>
+        ${flipped ? `<div class="back" style="margin-top:18px;width:100%">${backHTML}</div>`
+          : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · <span class="kbd">T</span> озвучка</div>`}
       </div>
       ${flipped ? `<div class="rate-grid">${previews}</div>` : `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="flipBtn">Показать ответ ↵</button></div>`}
       <div class="row small muted" style="justify-content:center;margin-top:14px"><span><span class="kbd">1</span>–<span class="kbd">4</span> оценка после открытия</span></div>
@@ -110,7 +118,7 @@ function startSession(root, entries, ctx) {
       if (!flipped && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); flip(); }
       else if (flipped && /^[1-4]$/.test(e.key)) rate(RATINGS[+e.key - 1][0]);
     };
-    if (showDe && ctx.getSettings().autoSpeak && flipped) ctx.speak(entry.de, false);
+    if (ctx.getSettings().autoSpeak && ((!toGerman && !flipped) || (toGerman && flipped))) ctx.speak(entry.de, false);
   }
 
   function flip() {
