@@ -13,9 +13,11 @@ const WHO = {
 export function renderDialogues(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup = null;
-  const done = getState().doneDialogues;
 
   function list() {
+    ctx.cleanup?.();
+    ctx.cleanup = null;
+    root.onkeydown = null;
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
@@ -33,9 +35,15 @@ export function renderDialogues(root, ctx) {
   function open(id) {
     const d = DIALOGUES.find((x) => x.id === id);
     let step = 0, correct = 0, answered = 0;
+    let speakTimer = null;
     const stream = [];
+    const userRole = d.lines.some((l) => l.who === 'arzt' || l.who === 'kollege' || l.who === 'pflege') ? 'Вы — пациент' : 'Вы — врач';
+
+    const clearSpeakTimer = () => { if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; } };
+    ctx.cleanup = () => { clearSpeakTimer(); root.onkeydown = null; };
 
     function render() {
+      clearSpeakTimer();
       let choicesHTML = '';
       const line = d.lines[step];
       if (line && line.who === 'ich') {
@@ -55,7 +63,7 @@ export function renderDialogues(root, ctx) {
 
       root.innerHTML = `<div class="section" style="max-width:760px;margin:0 auto">
         <button class="btn sm ghost" id="backDlg">← Все диалоги</button>
-        <div style="margin-top:14px"><div class="row"><span class="pill accent">${d.level}</span><span class="pill">${esc(WHO[d.lines[0].who] || 'Диалог')}</span></div>
+        <div style="margin-top:14px"><div class="row"><span class="pill accent">${d.level}</span><span class="pill">${esc(userRole)}</span></div>
         <h1 style="margin-top:8px">${esc(d.title)}</h1>
         <p class="lead">${esc(d.situation)}</p></div>
         <div class="dialogue-stream">${stream.map((m) => `<div class="msg ${m.who === 'ich' ? 'me' : 'npc'}">
@@ -67,35 +75,40 @@ export function renderDialogues(root, ctx) {
       </div>`;
       bindSpeak(root, ctx);
       root.querySelector('#backDlg').addEventListener('click', list);
-      const currentNPC = d.lines[step];
-      if (currentNPC && currentNPC.who !== 'ich' && ctx.getSettings().autoSpeak) {
-        setTimeout(() => ctx.speak(currentNPC.de, false), 220);
+
+      const currentLine = d.lines[step];
+      if (currentLine && currentLine.who !== 'ich' && ctx.getSettings().autoSpeak) {
+        speakTimer = setTimeout(() => { speakTimer = null; ctx.speak(currentLine.de, false); }, 220);
       }
 
-      if (currentNPC && currentNPC.who === 'ich') {
-        root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(currentNPC.choices[+b.dataset.ci])));
+      if (currentLine && currentLine.who === 'ich') {
+        root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(currentLine.choices[+b.dataset.ci])));
         root.querySelector('#freeBtn').addEventListener('click', () => {
           root.querySelector('#freeBox').innerHTML = `<div class="row" style="margin-top:10px">
-            <input id="freeInput" class="field grow" placeholder="Напишите по-немецки…">
+            <input id="freeInput" class="field grow" autocomplete="off" placeholder="Напишите по-немецки…">
             <button class="btn primary sm" id="freeCheck">Проверить</button></div>`;
           const checkFree = () => {
-            const typed = root.querySelector('#freeInput').value;
-            const good = currentNPC.choices.find((c) => c.ok);
-            const ok = checkAnswer(typed || good.de, good.de).ok;
-            choose({ ...good, de: typed || good.de, ru: 'Ваш вариант', ok, why: ok ? 'Смысл совпадает с ожидаемой репликой.' : `Лучше сказать: «${good.de}» — ${good.ru}` });
+            const typed = (root.querySelector('#freeInput')?.value || '').trim();
+            if (!typed) { ctx.toast('Напишите реплику по-немецки'); return; }
+            const good = currentLine.choices.find((c) => c.ok);
+            const ok = checkAnswer(typed, good.de).ok;
+            choose({ ...good, de: typed, ru: 'Ваш вариант', ok, why: ok ? 'Смысл совпадает с ожидаемой репликой.' : `Лучше сказать: «${good.de}» — ${good.ru}` });
           };
           root.querySelector('#freeCheck').addEventListener('click', checkFree);
           root.querySelector('#freeInput').addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !root.querySelector('#dlgFeedback')?.innerHTML) { e.preventDefault(); checkFree(); }
           });
+          root.querySelector('#freeInput').focus?.();
         });
       }
       root.querySelector('#dlgFinish')?.addEventListener('click', finish);
 
       root.onkeydown = (e) => {
-        if (/^[1-4]$/.test(e.key) && currentNPC?.who === 'ich' && !root.querySelector('#dlgFeedback')?.innerHTML) {
-          const c = currentNPC.choices[+e.key - 1];
-          if (c) choose(c);
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (/^[1-9]$/.test(e.key) && currentLine?.who === 'ich' && !root.querySelector('#dlgFeedback')?.innerHTML) {
+          const c = currentLine.choices[+e.key - 1];
+          if (c) { e.preventDefault(); choose(c); }
         }
       };
     }
@@ -112,20 +125,24 @@ export function renderDialogues(root, ctx) {
         ${choice.why ? `<div class="explain">${esc(choice.why)}</div>` : ''}
         <div style="margin-top:10px"><button class="btn primary sm" id="dlgNext">Продолжить ↵</button></div>
       </div>`;
-      root.querySelectorAll('[data-ci], #freeBtn, #freeCheck').forEach((b) => b.disabled = true);
+      root.querySelectorAll('[data-ci], #freeBtn, #freeCheck, #freeInput').forEach((b) => { b.disabled = true; });
       root.querySelector('#dlgNext').addEventListener('click', () => {
         step++;
         if (step < d.lines.length) {
           const npc = d.lines[step];
-          stream.push({ who: npc.who, de: npc.de, ru: npc.ru });
-          if (ctx.getSettings().autoSpeak) ctx.speak(npc.de, false);
+          if (npc.who !== 'ich') stream.push({ who: npc.who, de: npc.de, ru: npc.ru });
         }
         render();
       });
-      root.onkeydown = (e) => { if (e.key === 'Enter') root.querySelector('#dlgNext')?.click(); };
+      root.onkeydown = (e) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.key === 'Enter') { e.preventDefault(); root.querySelector('#dlgNext')?.click(); }
+      };
     }
 
     function finish() {
+      clearSpeakTimer();
       root.onkeydown = null;
       const pct = Math.round((correct / Math.max(1, answered)) * 100);
       markDone('doneDialogues', d.id);
@@ -145,12 +162,15 @@ export function renderDialogues(root, ctx) {
       root.querySelector('#allBtn').addEventListener('click', list);
     }
 
-    // Первая реплика NPC
+    // Первая реплика (обычно NPC)
     const first = d.lines[0];
-    stream.push({ who: first.who, de: first.de, ru: first.ru });
-    step = 1;
+    if (first.who !== 'ich') {
+      stream.push({ who: first.who, de: first.de, ru: first.ru });
+      step = 1;
+    } else {
+      step = 0;
+    }
     render();
-    if (ctx.getSettings().autoSpeak) ctx.speak(first.de, false);
   }
 
   list();

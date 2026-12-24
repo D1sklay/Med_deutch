@@ -114,7 +114,7 @@ export const DIALOGUES = [
   {
     id: 'd05', level: 'A2', track: 'klinik',
     title: 'Анамнез 2: лекарства и аллергии',
-    situation: 'Перед назначением терапии вы уточняете приём препаратов, аллергии и перенесённые операции.',
+    situation: 'Вы на приёме у врача. Отвечаете на вопросы о регулярных лекарствах, аллергиях и перенесённых операциях.',
     lines: [
       { who: 'arzt', de: 'Nehmen Sie regelmäßig Medikamente?', ru: 'Вы регулярно принимаете лекарства?' },
       { who: 'ich', choices: [
@@ -141,27 +141,29 @@ export const DIALOGUES = [
   {
     id: 'd06', level: 'A1', track: 'klinik',
     title: 'Осмотр: команды врача',
-    situation: 'Вы осматриваете пациента. Он не говорит по-немецки хорошо — ваши команды должны быть короткими и ясными.',
+    situation: 'Вы врач и осматриваете пациента. Он не говорит по-немецки хорошо — ваши команды должны быть короткими и ясными.',
     lines: [
-      { who: 'arzt', de: 'Darf ich Sie kurz untersuchen?', ru: 'Можно я вас коротко осмотрю?' },
+      { who: 'patient', de: 'Guten Tag, mir ist seit gestern schlecht und ich habe Husten.', ru: 'Добрый день, мне со вчерашнего дня нехорошо, и я кашляю.' },
       { who: 'ich', choices: [
-        { de: 'Ja, natürlich.', ru: 'Да, конечно.', ok: true },
-        { de: 'Wo ist der Notarzt?', ru: 'Где врач скорой?', ok: false, why: 'Пациент даёт согласие на осмотр.' },
+        { de: 'Guten Tag. Darf ich Sie kurz untersuchen?', ru: 'Добрый день. Можно я вас коротко осмотрю?', ok: true, why: 'Вежливо получите согласие и обозначьте осмотр простой фразой.' },
+        { de: 'Wo ist der Notarzt?', ru: 'Где врач скорой?', ok: false, why: 'Пациент ждёт от вас осмотра, а не вопроса о скорой.' },
+        { de: 'Bitte kommen Sie morgen wieder.', ru: 'Пожалуйста, приходите завтра снова.', ok: false, why: 'Сначала нужно осмотреть пациента с жалобами.' },
       ] },
-      { who: 'arzt', de: 'Bitte atmen Sie tief durch und husten Sie einmal.', ru: 'Пожалуйста, глубоко вдохните и кашляните один раз.' },
+      { who: 'patient', de: 'Ja, natürlich.', ru: 'Да, конечно.' },
       { who: 'ich', choices: [
-        { de: 'Tut das weh beim Husten?', ru: 'Больно при кашле?', ok: true, why: 'Вы на позиции врача и уточняете симптом.' },
-        { de: 'Ich habe Fieber und Husten.', ru: 'У меня температура и кашель.', ok: false, why: 'Это реплика пациента, а вы играете врача.' },
+        { de: 'Bitte atmen Sie tief durch und husten Sie einmal.', ru: 'Пожалуйста, глубоко вдохните и один раз кашляните.', ok: true, why: 'Чёткая и понятная команда для аускультации лёгких.' },
+        { de: 'Haben Sie heute gut geschlafen?', ru: 'Вы сегодня хорошо спали?', ok: false, why: 'Вы уже получили согласие — переходите к осмотру.' },
+        { de: 'Nehmen Sie drei Tabletten auf einmal.', ru: 'Примите три таблетки сразу.', ok: false, why: 'Нельзя назначать лечение без осмотра.' },
       ] },
-      { who: 'arzt', de: 'Jetzt messe ich Ihren Blutdruck. Bitte halten Sie den Arm still.', ru: 'Сейчас измерю давление. Пожалуйста, держите руку неподвижно.' },
+      { who: 'patient', de: 'So, ist das richtig?', ru: 'Вот так, правильно?' },
       { who: 'ich', choices: [
-        { de: 'Ist der Blutdruck zu hoch?', ru: 'Давление слишком высокое?', ok: true },
-        { de: 'Ich verstehe das Rezept nicht.', ru: 'Я не понимаю рецепт.', ok: false, why: 'Речь об измерении давления.' },
+        { de: 'Sehr gut. Jetzt messe ich Ihren Blutdruck — bitte halten Sie den Arm still.', ru: 'Очень хорошо. Сейчас измерю давление — пожалуйста, держите руку неподвижно.', ok: true, why: 'Похвалите пациента и заранее предупредите о следующем действии.' },
+        { de: 'Bitte stehen Sie sofort auf und gehen Sie nach Hause.', ru: 'Пожалуйста, сразу встаньте и идите домой.', ok: false, why: 'Осмотр ещё не завершён и давление не измерено.' },
       ] },
-      { who: 'arzt', de: 'Der Wert ist leicht erhöht. Wir kontrollieren das morgen.', ru: 'Показатель слегка повышен. Проверим завтра.' },
+      { who: 'patient', de: 'Ist der Blutdruck zu hoch?', ru: 'Давление слишком высокое?' },
       { who: 'ich', choices: [
-        { de: 'Verstanden, vielen Dank.', ru: 'Понял(а), большое спасибо.', ok: true },
-        { de: 'Bitte rufen Sie die Polizei.', ru: 'Пожалуйста, вызовите полицию.', ok: false, why: 'Ситуация спокойная.' },
+        { de: 'Der Wert ist leicht erhöht. Bitte ruhen Sie sich kurz aus, wir kontrollieren ihn später noch einmal.', ru: 'Показатель слегка повышен. Пожалуйста, немного отдохните, мы проверим его ещё раз позже.', ok: true, why: 'Спокойно назовите результат и объясните дальнейший шаг.' },
+        { de: 'Keine Ahnung, ich messe nie den Blutdruck.', ru: 'Понятия не имею, я никогда не измеряю давление.', ok: false, why: 'Врач должен объяснить результат и план контроля.' },
       ] },
     ],
   },
