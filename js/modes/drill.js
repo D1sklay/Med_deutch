@@ -1,4 +1,5 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
+import { checkPluralAnswer } from '../plural.js';
 import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak } from '../ui/common.js';
@@ -62,8 +63,8 @@ export function runDrill(root, ctx, cfg) {
         ${progressBar(pct)}
         ${mistakes.length ? `<div style="margin-top:20px"><h3>Стоит повторить (${mistakes.length})</h3>
           <div class="list">${mistakes.slice(0, 12).map((m) => `<div class="list row between">
-            <div><strong>${esc(m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
-            ${speakBtn(m.de || m.answer, ctx)}
+            <div><strong>${esc(m.label || m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
+            ${speakBtn(m.speak || m.de || m.answer, ctx)}
           </div>`).join('')}</div></div>` : '<p class="muted" style="margin-top:18px">Ошибок нет — отличная работа!</p>'}
         <div class="row" style="margin-top:22px">
           <button class="btn primary" id="againBtn">Ещё раунд</button>
@@ -93,6 +94,7 @@ export function runDrill(root, ctx, cfg) {
     locked = false;
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
+    const isPlural = q.kind === 'plural' && Boolean(q.entry && q.ruleHint);
     buildTokens = q.kind === 'build' ? [...q.tokens] : [];
     buildUsed = [];
     buildUsedIdx = [];
@@ -111,12 +113,25 @@ export function runDrill(root, ctx, cfg) {
         </div>`;
     } else {
       const hintBtn = q.hintWord || q.dictation
-        ? `<button class="btn sm ghost" id="hintBtn">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
+        ? `<button class="btn sm ghost" id="hintBtn" type="button">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
+      const ruleHintBlock = isPlural
+        ? `<div class="row" style="justify-content:center;margin-bottom:12px"><button class="btn sm ghost" id="ruleHintBtn" type="button" aria-expanded="false">${icon('lightbulb')} Подсказка: сценарий</button></div>
+          <div class="rule-hint" id="ruleHintBox" hidden>
+            <div class="rule-hint__head">
+              <span class="rule-hint__formula">${esc(q.ruleHint.formula)}</span>
+              <strong>${esc(q.ruleHint.title)}</strong>
+            </div>
+            <p class="rule-hint__text">${esc(q.ruleHint.rule)}</p>
+          </div>` : '';
       const showUmlauts = q.lang !== 'ru';
+      const placeholder = q.dictation
+        ? 'Напишите то, что слышите…'
+        : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
-        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${q.dictation ? 'Напишите то, что слышите…' : 'Введите ответ…'}">
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
-        <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>`;
+        <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
+        ${ruleHintBlock}`;
     }
 
     root.innerHTML = `<div class="section">
@@ -132,7 +147,7 @@ export function runDrill(root, ctx, cfg) {
       ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100)}
       <div class="card q-card" id="qCard" style="margin-top:16px">
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
-        <div class="q-prompt">${esc(q.prompt)}</div>
+        <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
         ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
         ${body}
         <div id="feedbackSlot"></div>
@@ -140,6 +155,7 @@ export function runDrill(root, ctx, cfg) {
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
+        ${isPlural ? '<span><span class="kbd">H</span> правило</span>' : ''}
         ${isChoice ? `<span><span class="kbd">1–${Math.min(9, q.options.length)}</span> выбор</span>` : ''}
       </div>
     </div>`;
@@ -148,6 +164,18 @@ export function runDrill(root, ctx, cfg) {
     if (q.speak && (q.dictation || ctx.getSettings().autoSpeak)) {
       setTimeout(() => ctx.speak(q.speak, q.dictation), 220);
     }
+
+    const toggleRuleHint = () => {
+      const box = root.querySelector('#ruleHintBox');
+      const btn = root.querySelector('#ruleHintBtn');
+      if (!box || !btn || locked) return;
+      const willShow = box.hidden;
+      box.hidden = !willShow;
+      btn.setAttribute('aria-expanded', String(willShow));
+      btn.innerHTML = `${icon('lightbulb')} ${willShow ? 'Скрыть подсказку' : 'Подсказка: сценарий'}`;
+      const inp = root.querySelector('#answerInput');
+      if (inp && !inp.disabled && !('ontouchstart' in window)) inp.focus();
+    };
 
     document.activeElement?.blur?.();
     const autoFocus = root.querySelector('#answerInput');
@@ -185,6 +213,7 @@ export function runDrill(root, ctx, cfg) {
         const inp = root.querySelector('#answerInput');
         if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); }
       });
+      root.querySelector('#ruleHintBtn')?.addEventListener('click', toggleRuleHint);
       root.querySelector('#answerInput')?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !locked) submit(e.target.value);
       });
@@ -195,6 +224,7 @@ export function runDrill(root, ctx, cfg) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
+      if (e.key.toLowerCase() === 'h' && isPlural && !locked) { e.preventDefault(); toggleRuleHint(); return; }
       if (isChoice && !locked && /^[1-9]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
@@ -231,9 +261,13 @@ export function runDrill(root, ctx, cfg) {
     }
     locked = true;
     answered++;
-    const ok = isChoice
-      ? norm(typed) === norm(q.answer)
-      : checkAnswer(typed, q.answer).ok;
+    const isPlural = q.kind === 'plural' && Boolean(q.entry);
+    const pluralRes = isPlural ? checkPluralAnswer(typed, q.entry) : null;
+    const ok = isPlural
+      ? pluralRes.ok
+      : isChoice
+        ? norm(typed) === norm(q.answer)
+        : checkAnswer(typed, q.answer).ok;
 
     if (ok) {
       correct++;
@@ -255,7 +289,9 @@ export function runDrill(root, ctx, cfg) {
           if (s && s.state !== 'new') schedule(q.entryId, 'again');
         }
       }
-      mistakes.push(q.entry || { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
+      mistakes.push(q.entry
+        ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
+        : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
       beep('bad', ctx.getSettings().beep !== false);
     }
 
@@ -270,18 +306,26 @@ export function runDrill(root, ctx, cfg) {
       inp.disabled = true;
       inp.classList.add(ok ? 'correct' : 'wrong');
     }
-    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #ruleHintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
 
-    const checked = q.kind === 'type' ? checkAnswer(typed, q.answer) : null;
-    const diffHTML = (!ok && checked?.diff)
+    const checked = isPlural
+      ? checkAnswer(String(typed || '').trim().replace(/^die\s+/i, ''), q.entry.plural)
+      : q.kind === 'type' ? checkAnswer(typed, q.answer) : null;
+    const diffHTML = (!ok && checked?.diff && pluralRes?.reason !== 'umlaut')
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
+    const warnHTML = (!ok && pluralRes?.message)
+      ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
     const explainText = q.explain || q.explanation || '';
+    const exHTML = q.exDe
+      ? `<div class="example"><div class="de">${esc(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
+    const feedbackSpeak = q.speakAnswer || q.speak;
     const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
-      ${q.speak ? speakBtn(q.speak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${diffHTML}` : ''}
+      ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${warnHTML}${diffHTML}` : ''}
       ${explainText ? `<div class="explain">${esc(explainText)}</div>` : ''}
+      ${exHTML}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;
     bindSpeak(root.querySelector('#feedbackSlot'), ctx);

@@ -1,4 +1,6 @@
 import { norm, shuffle, shuffleDifferent } from './answer.js';
+import { pluralHintFor } from './plural.js';
+import { esc, deHTML } from './ui/common.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
@@ -115,6 +117,28 @@ export function makeTyping(entry, { direction = 'ru_de', withHint = false } = {}
     speak: dir === 'ru_de' && entry.type === 'phrase' ? null : entry.de,
     entryId: entry.id,
     hintWord: withHint ? answer.split(' ')[0] : null,
+    entry,
+  };
+}
+
+export function makePluralTyping(entry) {
+  if (!canAskPlural(entry)) return null;
+  const ruleHint = pluralHintFor(entry);
+  return {
+    kind: 'plural',
+    lang: 'de',
+    prompt: `Множественное число: ${entry.article} ${entry.stem}`,
+    promptHTML: `Множественное число: ${deHTML(entry)}`,
+    sub: `${entry.ru} · можно вводить с «die» или без`,
+    answer: `die ${entry.plural}`,
+    speak: entry.de,
+    speakAnswer: `die ${entry.plural}`,
+    explain: `${entry.article} ${entry.stem} → die ${entry.plural} · ${ruleHint.title}`,
+    exDe: entry.ex?.de || '',
+    exRu: entry.ex?.ru || '',
+    entryId: entry.id,
+    mistakeLabel: `${entry.article} ${entry.stem} → die ${entry.plural}`,
+    ruleHint,
     entry,
   };
 }
@@ -293,12 +317,13 @@ export function buildQuestions(mode, entries, count = 12, opts = {}) {
       const formats = opts.formats?.length
         ? opts.formats
         : (e.type === 'noun' ? nounFormats : ['ru_de', 'de_ru']);
-      q = makeChoice(e, pick(formats), pool);
+      const fmt = pick(formats);
+      q = fmt === 'plural' ? makePluralTyping(e) : makeChoice(e, fmt, pool);
     } else if (mode === 'typing') q = makeTyping(e, { direction: opts.direction || 'ru_de', withHint: opts.showHints });
     else if (mode === 'dictation') q = makeDictation(e);
     else if (mode === 'build') q = makeBuild(e);
     else if (mode === 'article') q = canAskArticle(e) ? makeChoice(e, 'article', pool) : null;
-    else if (mode === 'plural') q = canAskPlural(e) ? makeChoice(e, 'plural', pool) : null;
+    else if (mode === 'plural') q = makePluralTyping(e);
     else if (mode === 'sprint') q = makeChoice(e, pick(['ru_de', 'de_ru']), pool);
     if (q) qs.push(q);
   }

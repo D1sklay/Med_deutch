@@ -701,6 +701,19 @@ select:focus, input:focus, textarea:focus {
 .answer-input.correct { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
 .answer-input.wrong { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-bg); }
 .umlaut-bar { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; flex-wrap: wrap; }
+.rule-hint {
+  margin: 12px auto 4px; max-width: 500px; text-align: left;
+  background: var(--accent-soft); border: 1px solid var(--accent-line);
+  border-radius: var(--r-md); padding: 12px 15px;
+  animation: viewIn .2s var(--ease) both;
+}
+.rule-hint[hidden] { display: none; }
+.rule-hint__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; font-size: 13.5px; color: var(--text); }
+.rule-hint__formula {
+  font: 700 11px/1.3 var(--font-mono); padding: 2px 8px;
+  border-radius: var(--r-full); background: var(--surface); border: 1px solid var(--accent-line); color: var(--accent);
+}
+.rule-hint__text { font-size: 13px; color: var(--text-2); line-height: 1.45; margin: 0; }
 .diff { font-family: var(--font-mono); font-size: 18px; letter-spacing: .05em; margin-top: 8px; }
 .diff .bad { color: var(--bad); text-decoration: underline wavy var(--bad); }
 .feedback {

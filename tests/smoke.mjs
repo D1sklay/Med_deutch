@@ -84,6 +84,29 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
+await check('множественное число: ввод ответа и скрытая подсказка со сценарием', () => {
+  go('plural');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-opt]'), null, 'вопросы мн. числа не должны быть с выбором');
+  assert.ok(view.querySelector('#answerInput'), 'должно быть поле ввода');
+  const hintBox = view.querySelector('#ruleHintBox');
+  const hintBtn = view.querySelector('#ruleHintBtn');
+  assert.ok(hintBtn && hintBox, 'нет кнопки или плашки подсказки правила');
+  assert.equal(hintBox.hidden, true, 'подсказка не должна показываться сразу');
+  click('#ruleHintBtn');
+  assert.equal(hintBox.hidden, false, 'подсказка не открылась по клику');
+  assert.ok(hintBox.textContent.trim().length > 10, 'пустой текст сценария в подсказке');
+  click('#ruleHintBtn');
+  assert.equal(hintBox.hidden, true, 'подсказка не скрылась повторным кликом');
+  click('#ruleHintBtn');
+  const inp = view.querySelector('#answerInput');
+  inp.value = 'falsch';
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи после ввода');
+  click('#nextBtn');
+  assert.equal(view.querySelector('#ruleHintBox')?.hidden, true, 'на следующем вопросе подсказка должна снова быть скрыта');
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {

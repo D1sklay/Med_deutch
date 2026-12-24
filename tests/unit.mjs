@@ -25,7 +25,8 @@ const { norm, levenshtein, checkAnswer, expectedVariants, shuffleDifferent } = a
 const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summarize } = await import('../js/srs.js');
 const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, makeBuild, makeNumberDrill, makeNumberQuestion } = await import('../js/exercises.js');
+const { buildQuestions, makeBuild, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural } = await import('../js/exercises.js');
+const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
 const { VOCAB } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 
@@ -201,6 +202,68 @@ test('все правила грамматики выдают валидные �
       if (q.options) assert.ok(q.options.includes(q.answer), `нет ответа в вариантах ${r.id}`);
     }
   }
+});
+
+console.log('6. plural.js — сценарии мн. числа и проверка ввода');
+test('pluralHintFor распознаёт все сценарии образования мн. числа', () => {
+  const find = (de) => VOCAB.find((e) => e.de === de);
+  assert.equal(pluralHintFor(find('der Arzt')).kind, 'umlaut_e');
+  assert.equal(pluralHintFor(find('der Arzt')).formula, 'a→ä + -e');
+  assert.equal(pluralHintFor(find('die Nacht')).kind, 'umlaut_e');
+  assert.equal(pluralHintFor(find('der Vater')).kind, 'umlaut_only');
+  assert.equal(pluralHintFor(find('das Zimmer')).kind, 'zero');
+  assert.equal(pluralHintFor(find('das Krankenhaus')).kind, 'umlaut_er');
+  assert.equal(pluralHintFor(find('das Kind')).kind, 'er');
+  assert.equal(pluralHintFor(find('der Tag')).kind, 'e');
+  assert.equal(pluralHintFor(find('die Woche')).kind, 'n');
+  assert.equal(pluralHintFor(find('die Wohnung')).kind, 'en');
+  assert.equal(pluralHintFor(find('die Ärztin')).kind, 'nen');
+  assert.equal(pluralHintFor(find('das Auto')).kind, 's');
+  assert.equal(pluralHintFor(find('das Ergebnis')).kind, 'se');
+  assert.equal(pluralHintFor(find('das Antibiotikum')).kind, 'um_a');
+  assert.equal(pluralHintFor(find('das Datum')).kind, 'um_en');
+  assert.equal(pluralHintFor(find('die Bronchitis')).kind, 'is_iden');
+  assert.equal(pluralHintFor(find('die Praxis')).kind, 'is_en');
+  // Ни один сценарий не пустой и не спойлерит готовую форму мн. числа
+  for (const e of VOCAB.filter(canAskPlural)) {
+    const h = pluralHintFor(e);
+    assert.ok(h.title && h.rule && h.formula, `пустая подсказка для ${e.id}`);
+    assert.notEqual(h.kind, 'special', `нераспознанный сценарий для ${e.id}: ${e.article} ${e.stem} -> die ${e.plural}`);
+  }
+});
+test('checkPluralAnswer принимает ввод с «die», без «die» и ae/oe/ue, ловит забытый умлаут и неверный артикль', () => {
+  const arzt = VOCAB.find((e) => e.de === 'der Arzt');
+  assert.equal(checkPluralAnswer('die Ärzte', arzt).ok, true);
+  assert.equal(checkPluralAnswer('Ärzte', arzt).ok, true);
+  assert.equal(checkPluralAnswer('die aerzte', arzt).ok, true);
+  assert.equal(checkPluralAnswer('aerzte', arzt).ok, true);
+  const noUml = checkPluralAnswer('Arzte', arzt);
+  assert.equal(noUml.ok, false);
+  assert.equal(noUml.reason, 'umlaut');
+  const badArt = checkPluralAnswer('der Ärzte', arzt);
+  assert.equal(badArt.ok, false);
+  assert.equal(badArt.reason, 'article');
+  assert.equal(checkPluralAnswer('die', arzt).ok, false);
+  assert.equal(checkPluralAnswer('', arzt).status, 'empty');
+
+  const behandelnder = VOCAB.find((e) => e.de === 'der behandelnde Arzt');
+  assert.equal(checkPluralAnswer('behandelnde Ärzte', behandelnder).ok, true);
+  assert.equal(checkPluralAnswer('die behandelnden Ärzte', behandelnder).ok, true);
+  assert.equal(checkPluralAnswer('die behandelnde Ärzte', behandelnder).ok, true);
+});
+test('buildQuestions("plural") возвращает вопросы на ввод со скрытой подсказкой-правилом', () => {
+  const nouns = VOCAB.filter(canAskPlural).slice(0, 10);
+  const qs = buildQuestions('plural', nouns, 10, {});
+  assert.equal(qs.length, 10);
+  for (const q of qs) {
+    assert.equal(q.kind, 'plural');
+    assert.ok(q.ruleHint && q.ruleHint.title && q.ruleHint.rule);
+    assert.equal(q.options, undefined);
+  }
+  const pq = buildQuestions('quiz', nouns, 5, { formats: ['plural'] });
+  assert.equal(pq.length, 5);
+  assert.ok(pq.every((q) => q.kind === 'plural'));
+  assert.equal(makePluralTyping(VOCAB.find((e) => e.type !== 'noun')), null);
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

@@ -34,7 +34,7 @@ export const DRILL_CONFIG = {
   },
   plural: {
     title: 'Множественное число',
-    subtitle: 'Мн. число и артикль учатся вместе с существительным: der Zahn → die Zähne.',
+    subtitle: 'Вписывайте форму множественного числа (можно с «die» или без). Сценарий образования всегда под рукой — откройте подсказку, когда нужно.',
     icon: 'repeat',
   },
   numbers: {
@@ -82,7 +82,7 @@ export function renderDrillLauncher(root, ctx, mode) {
           <option value="ru_de">Русский → Немецкий</option>
           <option value="de_ru">Немецкий → Русский</option>
           <option value="article">Артикль der/die/das</option>
-          <option value="plural">Множественное число</option>
+          <option value="plural">Множественное число (ввод)</option>
           <option value="listen">Аудирование → перевод</option>
         </select></label>`;
     } else if (mode === 'typing') {
