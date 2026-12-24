@@ -1,6 +1,6 @@
 import { buildQuestions, makeNumberDrill } from '../exercises.js';
 import { getState, clearMistake, getSettings } from '../store.js';
-import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, emptyState } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, emptyState } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
 
@@ -125,7 +125,7 @@ export function renderDrillLauncher(root, ctx, mode) {
           </div>`}
     </div>`;
     bindSpeak(root, ctx);
-    if (showFilters) bindFilters(root, ctx, draw);
+    if (showFilters) bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
 
     root.querySelector('#startBtn')?.addEventListener('click', () => {
       if (mode === 'numbers') {

@@ -122,3 +122,21 @@ export function formatDate(ts) {
   const d = new Date(ts);
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
+
+/** Перерисовка с сохранением фокуса и позиции курсора в поле фильтра */
+export function redrawPreservingFilter(root, draw) {
+  const active = document.activeElement;
+  const key = active?.dataset?.filter;
+  const start = active?.selectionStart ?? null;
+  const end = active?.selectionEnd ?? null;
+  draw();
+  if (key) {
+    const el = root.querySelector(`[data-filter="${key}"]`);
+    if (el) {
+      el.focus?.();
+      if (start !== null && el.setSelectionRange) {
+        try { el.setSelectionRange(start, end); } catch (_) { /* select не поддерживает */ }
+      }
+    }
+  }
+}

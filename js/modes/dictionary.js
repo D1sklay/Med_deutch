@@ -1,7 +1,7 @@
 import { allEntries, TOPICS, TRACKS, LEVELS } from '../data/index.js';
 import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
 import { isAnchored } from '../srs.js';
-import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, redrawPreservingFilter, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
 export function renderDictionary(root, ctx) {
   root.onkeydown = null;
@@ -52,7 +52,7 @@ export function renderDictionary(root, ctx) {
       ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}
     </div>`;
     bindSpeak(root, ctx);
-    bindFilters(root, ctx, draw);
+    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
 
     root.querySelector('#toggleForm').addEventListener('click', () => { showForm = !showForm; draw(); });
     root.querySelector('#cancelForm')?.addEventListener('click', () => { showForm = false; draw(); });

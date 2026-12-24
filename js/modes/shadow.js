@@ -1,4 +1,4 @@
-import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { currentEntries, esc, filtersHTML, bindFilters, redrawPreservingFilter, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { shuffle } from '../answer.js';
 import { recognize, compareSpoken, speechRecognitionAvailable, beep } from '../audio.js';
 import { recordAnswer, schedule, clearMistake, addMistake } from '../store.js';
@@ -27,7 +27,7 @@ export function renderShadow(root, ctx) {
         </div>
       </div>
     </div>`;
-    bindFilters(root, ctx, draw);
+    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
     root.querySelector('#startBtn').addEventListener('click', () => {
       const src = root.querySelector('#srcSel').value;
       const items = shuffle(entries).slice(0, 12).map((e) => {

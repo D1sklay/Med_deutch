@@ -1,6 +1,6 @@
 import { reviewCard, summarize, isDue, pluralDays } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
-import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { shuffle } from '../answer.js';
 
 const RATINGS = [
@@ -41,7 +41,7 @@ export function renderCards(root, ctx) {
         <div class="small muted">Оценки: <strong>Снова</strong> — не вспомнил(а), <strong>Трудно</strong> — с усилием, <strong>Хорошо</strong> — вспомнил(а), <strong>Легко</strong> — сразу. Кнопка показывает следующий интервал.</div>
       </div>
     </div>`;
-    bindFilters(root, ctx, draw);
+    bindFilters(root, ctx, () => redrawPreservingFilter(root, draw));
     root.querySelector('#dirSel').addEventListener('change', (e) => { ctx.cardDir = e.target.value; });
     root.querySelector('#startBtn').addEventListener('click', () => startSession(root, entries, ctx));
   };
