@@ -117,7 +117,7 @@ export function renderDialogues(root, ctx) {
       answered++;
       if (choice.ok) correct++;
       recordAnswer(!!choice.ok);
-      beep(choice.ok ? 'ok' : 'bad');
+      beep(choice.ok ? 'ok' : 'bad', ctx.getSettings().beep !== false);
       stream.push({ who: 'ich', de: choice.de, ru: choice.ru, ok: choice.ok });
       const fb = root.querySelector('#dlgFeedback');
       fb.innerHTML = `<div class="feedback ${choice.ok ? 'ok' : 'bad'}">

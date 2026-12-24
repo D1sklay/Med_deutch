@@ -10,6 +10,7 @@ import { norm, levenshtein } from './answer.js';
 let voicesCache = [];
 let keepAliveTimer = null;
 let primed = false;
+let speakToken = 0;
 
 const win = () => (typeof window !== 'undefined' ? window : null);
 const synth = () => (win() && 'speechSynthesis' in window ? window.speechSynthesis : null);
@@ -31,13 +32,13 @@ if (synth()) {
   else synth().onvoiceschanged = loadVoices;
 }
 
-/** Немецкие голоса: сначала de-DE, затем de-AT/de-CH, локальные предпочтительнее. */
+/** Немецкие голоса: сначала de-DE, затем de / de-AT / de-CH, локальные предпочтительнее. */
 export function germanVoices() {
   const all = voicesCache.length ? voicesCache : loadVoices();
+  const score = (v) => (/^de[-_]DE$/i.test(v.lang) ? 3 : /^de$/i.test(v.lang) ? 2 : 0) + (v.localService ? 1 : 0);
   return all
-    .filter((v) => /^de(-|_)/i.test(v.lang))
-    .sort((a, b) => (/de-DE/i.test(b.lang) ? 1 : 0) - (/de-DE/i.test(a.lang) ? 1 : 0)
-      || (b.localService ? 1 : 0) - (a.localService ? 1 : 0));
+    .filter((v) => /^de($|[-_])/i.test(v.lang))
+    .sort((a, b) => score(b) - score(a));
 }
 
 export function allVoicesForUI() {
@@ -74,10 +75,11 @@ function stopKeepAlive() {
 }
 
 /** Android Chrome замолкает на длинных репликах — периодически будим движок. */
-function startKeepAlive() {
+function startKeepAlive(token) {
   if (!isAndroid()) return;
   stopKeepAlive();
   keepAliveTimer = setInterval(() => {
+    if (token !== speakToken) return stopKeepAlive();
     const s = synth();
     if (!s || !s.speaking) return stopKeepAlive();
     try { s.pause(); s.resume(); } catch (_) {}
@@ -107,14 +109,17 @@ export function speak(text, { rate, voiceURI, slow = false, onEnd } = {}) {
   primeSpeech();
   const de = germanVoices();
   const chosen = de.find((v) => v.voiceURI === voiceURI)
-    || de.find((v) => /de-DE/i.test(v.lang))
+    || de.find((v) => /^de[-_]DE$/i.test(v.lang))
     || de[0];
   const chunks = chunksOf(text);
   let idx = 0;
+  const myToken = ++speakToken;
+  stopKeepAlive();
 
   try { if (s.speaking || s.pending) s.cancel(); } catch (_) {}
 
   const speakNext = () => {
+    if (myToken !== speakToken) return;
     if (idx >= chunks.length) { stopKeepAlive(); onEnd?.(); return; }
     const u = new SpeechSynthesisUtterance(chunks[idx++]);
     if (chosen) u.voice = chosen;
@@ -122,14 +127,14 @@ export function speak(text, { rate, voiceURI, slow = false, onEnd } = {}) {
     u.rate = slow ? Math.max(0.55, (rate || 0.85) - 0.2) : (rate || 0.85);
     u.pitch = 1;
     u.volume = 1;
-    u.onend = () => speakNext();
-    u.onerror = () => { stopKeepAlive(); onEnd?.(); };
+    u.onend = () => { if (myToken === speakToken) speakNext(); };
+    u.onerror = () => { if (myToken === speakToken) { stopKeepAlive(); onEnd?.(); } };
     try {
       s.resume?.();
       // На iOS cancel() и немедленный speak() в одном тике иногда теряют реплику.
-      if (isIOS()) setTimeout(() => s.speak(u), 50);
+      if (isIOS()) setTimeout(() => { if (myToken === speakToken) s.speak(u); }, 50);
       else s.speak(u);
-      startKeepAlive();
+      startKeepAlive(myToken);
     } catch (e) {
       console.warn('Озвучка недоступна:', e);
       stopKeepAlive();
@@ -142,6 +147,7 @@ export function speak(text, { rate, voiceURI, slow = false, onEnd } = {}) {
 }
 
 export function stopSpeaking() {
+  speakToken++;
   stopKeepAlive();
   const s = synth();
   if (s) { try { s.cancel(); } catch (_) {} }
@@ -216,7 +222,8 @@ export function compareSpoken(target, heard) {
 }
 
 // Короткий ненавязчивый звук подтверждения / ошибки (Web Audio, без файлов)
-export function beep(type = 'ok') {
+export function beep(type = 'ok', enabled = true) {
+  if (!enabled) return;
   try {
     const w = win();
     if (!w) return;

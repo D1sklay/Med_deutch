@@ -1,8 +1,9 @@
 import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
 import { THEMES, resolveTheme, themeIcon } from './ui/themes.js';
-import { enhanceSelects } from './ui/select.js';
-import { primeSpeech } from './audio.js';
+import { enhanceSelects, cleanupSelects } from './ui/select.js';
+import { cleanupFilters } from './ui/common.js';
+import { primeSpeech, cancelRecognition } from './audio.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
 import { isDue } from './srs.js';
@@ -59,6 +60,9 @@ const BOTTOM = [
   ['__menu', 'more', 'Ещё'],
 ];
 
+const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '' });
+const modeFilters = new Map();
+
 const view = document.getElementById('view');
 const sidebar = document.getElementById('sidebar');
 const backdrop = document.getElementById('backdrop');
@@ -67,7 +71,19 @@ const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
 const ctx = {
-  filter: { track: 'all', level: 'all', topic: 'all', query: '' },
+  mode: 'home',
+  filter: defaultFilter(),
+  setFilter: (patch, mode = ctx.mode) => {
+    const cur = modeFilters.get(mode) || defaultFilter();
+    const next = { ...cur, ...patch };
+    modeFilters.set(mode, next);
+    if (mode === ctx.mode) ctx.filter = next;
+  },
+  resetFilter: (mode = ctx.mode) => {
+    const next = defaultFilter();
+    modeFilters.set(mode, next);
+    if (mode === ctx.mode) ctx.filter = next;
+  },
   cardDir: 'ru_de',
   cleanup: null,
   getEntry: (id) => getEntry(id, getState().custom),
@@ -85,6 +101,7 @@ const ctx = {
   },
   go: (mode) => {
     stopSpeaking();
+    cancelRecognition();
     if (location.hash === `#${mode}`) render();
     else location.hash = `#${mode}`;
   },
@@ -121,18 +138,28 @@ function buildNav() {
   }));
 }
 
+const menuBtn = document.getElementById('menuBtn');
+menuBtn.innerHTML = icon('menu');
+menuBtn.setAttribute('aria-label', 'Открыть меню');
+menuBtn.setAttribute('aria-controls', 'sidebar');
+menuBtn.setAttribute('aria-expanded', 'false');
+
 function openMenu() {
   sidebar.classList.add('open');
   backdrop.hidden = false;
+  menuBtn.setAttribute('aria-expanded', 'true');
+  menuBtn.setAttribute('aria-label', 'Закрыть меню');
 }
 function closeMenu() {
   sidebar.classList.remove('open');
   backdrop.hidden = true;
+  menuBtn.setAttribute('aria-expanded', 'false');
+  menuBtn.setAttribute('aria-label', 'Открыть меню');
 }
 backdrop.addEventListener('click', closeMenu);
-document.getElementById('menuBtn').innerHTML = icon('menu');
-document.getElementById('menuBtn').addEventListener('click', () =>
+menuBtn.addEventListener('click', () =>
   sidebar.classList.contains('open') ? closeMenu() : openMenu());
+
 const themeBtn = document.getElementById('themeBtn');
 const themePopover = document.getElementById('themePopover');
 const swatchesHTML = (t) => `<span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
@@ -164,7 +191,12 @@ themeBtn.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (!themePopover.hidden && !themePopover.contains(e.target) && e.target !== themeBtn) closeThemeMenu();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeThemeMenu(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeThemeMenu();
+    closeMenu();
+  }
+});
 const speechBtn = document.getElementById('speechStatus');
 const updateShellIcons = () => {
   const t = resolveTheme(getSettings().theme);
@@ -205,10 +237,17 @@ function currentMode() {
 }
 
 function render() {
+  stopSpeaking();
+  cancelRecognition();
   ctx.cleanup?.();
   ctx.cleanup = null;
+  cleanupFilters();
+  cleanupSelects();
   view.onkeydown = null;
   const mode = currentMode();
+  ctx.mode = mode;
+  if (!modeFilters.has(mode)) modeFilters.set(mode, defaultFilter());
+  ctx.filter = modeFilters.get(mode);
   updateSpeechStatus();
   ctx.applyTheme();
   updateShellIcons();
@@ -229,7 +268,7 @@ function render() {
   }
   enhanceSelects(view);
   updateBadges();
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', render);

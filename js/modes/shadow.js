@@ -175,7 +175,7 @@ function start(root, ctx, items, backFn) {
       schedule(item.entry.id, ok ? 'good' : 'again');
       if (ok) clearMistake(item.entry.id); else addMistake(item.entry.id, 'shadow');
     }
-    beep(ok ? 'ok' : 'bad');
+    beep(ok ? 'ok' : 'bad', ctx.getSettings().beep !== false);
     if (ok) done++;
     i++;
     if (i >= items.length) return finish();

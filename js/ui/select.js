@@ -8,11 +8,42 @@ import { esc } from './common.js';
 const OPEN = [];
 
 export function closeAllDropdowns(except = null) {
-  while (OPEN.length) {
-    const d = OPEN.pop();
+  for (let i = OPEN.length - 1; i >= 0; i--) {
+    const d = OPEN[i];
+    if (!d.trigger.isConnected) {
+      OPEN.splice(i, 1);
+      continue;
+    }
     if (d === except) continue;
     d.menu.hidden = true;
     d.trigger.setAttribute('aria-expanded', 'false');
+    OPEN.splice(i, 1);
+  }
+}
+
+export function cleanupSelects() {
+  while (OPEN.length) {
+    const d = OPEN.pop();
+    if (!d.trigger.isConnected) continue;
+    d.menu.hidden = true;
+    d.trigger.setAttribute('aria-expanded', 'false');
+  }
+}
+
+export function syncSelectEl(select) {
+  const wrap = select?.closest?.('.dropdown');
+  if (!wrap) return;
+  const trigger = wrap.querySelector('.dropdown-trigger');
+  const menu = wrap.querySelector('.dropdown-menu');
+  if (trigger) trigger.disabled = !!select.disabled;
+  if (menu) {
+    const cur = [...select.options].find((o) => o.selected) || select.options[0];
+    if (trigger) trigger.textContent = cur ? cur.textContent : '';
+    menu.querySelectorAll('.dropdown-opt').forEach((b) => {
+      const on = b.dataset.val === (cur ? cur.value : '');
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-selected', String(on));
+    });
   }
 }
 
@@ -36,22 +67,29 @@ function enhance(select) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'dropdown-trigger' + (inline ? ' btn' : '');
+  trigger.disabled = !!select.disabled;
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
+  const ariaLabel = select.getAttribute('aria-label')
+    || select.closest('label')?.childNodes?.[0]?.textContent?.trim()
+    || '';
+  if (ariaLabel) trigger.setAttribute('aria-label', ariaLabel);
   const menu = document.createElement('div');
   menu.className = 'dropdown-menu';
   menu.setAttribute('role', 'listbox');
+  if (ariaLabel) menu.setAttribute('aria-label', ariaLabel);
   menu.hidden = true;
 
   const renderMenu = () => {
     const opts = [...select.options];
-    menu.innerHTML = opts.map((o) => `<button type="button" class="dropdown-opt${o.selected || o.value === select.value ? ' selected' : ''}"
+    menu.innerHTML = opts.map((o) => `<button type="button" tabindex="-1" class="dropdown-opt${o.selected || o.value === select.value ? ' selected' : ''}"
       role="option" aria-selected="${o.selected || o.value === select.value}" data-val="${esc(o.value)}">${esc(o.textContent)}</button>`).join('');
     syncLabel();
   };
   const syncLabel = () => {
     const cur = [...select.options].find((o) => o.selected) || select.options[0];
     trigger.textContent = cur ? cur.textContent : '';
+    trigger.disabled = !!select.disabled;
     menu.querySelectorAll('.dropdown-opt').forEach((b) => {
       const on = b.dataset.val === (cur ? cur.value : '');
       b.classList.toggle('selected', on);
@@ -66,10 +104,11 @@ function enhance(select) {
   select.classList.add('dropdown-native');
   renderMenu();
 
-  const api = { trigger, menu, sync: syncLabel };
+  const api = { wrap, trigger, menu, sync: syncLabel };
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (trigger.disabled) return;
     const wasOpen = !menu.hidden;
     closeAllDropdowns();
     if (wasOpen) return;
@@ -77,7 +116,6 @@ function enhance(select) {
     trigger.setAttribute('aria-expanded', 'true');
     OPEN.push(api);
     document.dispatchEvent(new (window.Event || globalThis.Event)('dk:dropdown-open'));
-    // Не даём меню выйти за правый край экрана на узких экранах.
     const r = menu.getBoundingClientRect?.();
     if (r && r.right > (window.innerWidth || 3840) - 8) {
       menu.style.left = 'auto';
@@ -103,9 +141,19 @@ function enhance(select) {
     else if (e.key === 'Escape') { e.preventDefault(); closeAllDropdowns(); trigger.focus?.(); }
   });
 
+  wrap.addEventListener('focusout', (e) => {
+    if (!menu.hidden && e.relatedTarget && !wrap.contains(e.relatedTarget)) {
+      closeAllDropdowns();
+    }
+  });
+
   trigger.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
-      if (menu.hidden) { e.preventDefault(); trigger.click(); }
+      if (menu.hidden) {
+        e.preventDefault();
+        trigger.click();
+        if (e.key === 'ArrowDown') menu.querySelector('.dropdown-opt')?.focus?.();
+      }
     }
   });
 

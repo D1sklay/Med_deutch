@@ -179,7 +179,7 @@ export function renderDashboard(root, ctx) {
     setTimeout(() => root.querySelector(`[data-id="${nextDialogue.id}"]`)?.click(), 30);
   });
   root.querySelectorAll('[data-topic]').forEach((b) => b.addEventListener('click', () => {
-    if (ctx.setFilter) ctx.setFilter({ track: 'all', level: 'all', topic: b.dataset.topic, query: '' });
+    if (ctx.setFilter) ctx.setFilter({ track: 'all', level: 'all', topic: b.dataset.topic, query: '' }, 'quiz');
     else ctx.filter = { track: 'all', level: 'all', topic: b.dataset.topic, query: '' };
     ctx.go('quiz');
   }));

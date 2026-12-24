@@ -20,7 +20,7 @@
   --text: #edf2fa;
   --text-2: #c9d6ea;
   --muted: #93a4bd;
-  --faint: #6c7e99;
+  --faint: #879ab5;
 
   --accent: #2ed3bd;
   --accent-strong: #56e6d1;
@@ -75,7 +75,7 @@ html[data-theme="ward"] {
   --text: #12263a;
   --text-2: #2f4a63;
   --muted: #5f7790;
-  --faint: #849bb2;
+  --faint: #566d85;
 
   --accent: #0b8494;
   --accent-strong: #0e9cb0;
@@ -117,7 +117,7 @@ html[data-theme="archive"] {
   --text: #f2ece1;
   --text-2: #d8cfc0;
   --muted: #a99c89;
-  --faint: #857966;
+  --faint: #9f917d;
 
   --accent: #e0a65c;
   --accent-strong: #efb970;
@@ -160,7 +160,7 @@ html[data-theme="paper"], html[data-theme="light"] {
   --text: #1a2433;
   --text-2: #34435a;
   --muted: #65748a;
-  --faint: #8a96a8;
+  --faint: #5f6e82;
 
   --accent: #0e9687;
   --accent-strong: #0b7f73;

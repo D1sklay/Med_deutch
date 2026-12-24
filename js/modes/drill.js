@@ -245,7 +245,7 @@ export function runDrill(root, ctx, cfg) {
           if (!s || s.state === 'new' || s.state === 'learning') schedule(q.entryId, 'good');
         }
       }
-      beep('ok');
+      beep('ok', ctx.getSettings().beep !== false);
     } else {
       if (!timed) {
         recordAnswer(false);
@@ -256,7 +256,7 @@ export function runDrill(root, ctx, cfg) {
         }
       }
       mistakes.push(q.entry || { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
-      beep('bad');
+      beep('bad', ctx.getSettings().beep !== false);
     }
 
     // Подсветка вариантов

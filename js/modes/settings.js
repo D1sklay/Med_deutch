@@ -50,6 +50,7 @@ export function renderSettings(root, ctx) {
       <div class="row" style="margin-top:14px">
         <button class="btn" id="testVoice">Проверить звук: „Guten Tag, ich bin Arzt“</button>
         <label class="small muted"><input type="checkbox" id="autoSpeak" ${s.autoSpeak ? 'checked' : ''}> автозвук в упражнениях</label>
+        <label class="small muted"><input type="checkbox" id="beepToggle" ${s.beep !== false ? 'checked' : ''}> звуковой сигнал при ответах</label>
       </div>
     </div>
 
@@ -105,6 +106,7 @@ export function renderSettings(root, ctx) {
     root.querySelector('#rateVal').textContent = Number(e.target.value).toFixed(2).replace('.', ',') + '×';
   });
   root.querySelector('#autoSpeak').addEventListener('change', (e) => setSetting('autoSpeak', e.target.checked));
+  root.querySelector('#beepToggle').addEventListener('change', (e) => setSetting('beep', e.target.checked));
   root.querySelector('#showHints').addEventListener('change', (e) => setSetting('showHints', e.target.checked));
   root.querySelector('#newPerSession').addEventListener('change', (e) => setSetting('newPerSession', Math.max(1, Math.min(60, Number(e.target.value) || 12))));
   root.querySelector('#reviewPerSession').addEventListener('change', (e) => setSetting('reviewPerSession', Math.max(1, Math.min(100, Number(e.target.value) || 30))));
