@@ -3,7 +3,7 @@
 ## Текущее состояние
 
 - Реальный сайт: **https://d1sklay.github.io/Med_deutch/**
-- Источник: GitHub Pages (`main`, корень репозитория, legacy-сборка), деплоится при каждом пуше в `main`, то есть **сразу после мержа PR**.
+- Источник публикации проверяется в Settings → Pages → Build and deployment → Source. Если выбран GitHub Actions, сайт собирается из `dist/` workflow (-пуш в `main` / ручной запуск для деплоя; на PR — только тесты). Если выбран legacy «Deploy from a branch», Pages публикует корень `main` как есть: обновление при пуше в `main` всё равно произойдёт, но без версионирования ассетов и без тестов перед публикацией. Ниже описана рекомендуемая конфигурация (Actions).
 - Проблема, которая была: старый Service Worker (`deutsch-klinik-v1`) работал по принципу «только кэш», поэтому даже после обновления файлов на сервере браузер мог неделями отдавать старый HTML/CSS/JS.
 
 ## Как теперь гарантируется новая версия
@@ -16,7 +16,7 @@
 
 ## Включение автоматической сборки на GitHub Pages
 
-Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) уже лежит в репозитории: на пуш в `main` он гоняет `npm test`, запускает `node scripts/build.mjs` и публикует `dist/` через `actions/deploy-pages`.
+Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) уже лежит в репозитории: на pull_request и пуш в `main` он гоняет `npm ci` + `npm test` и `node scripts/build.mjs`; публикует `dist/` через `actions/deploy-pages` только для деплойных событий (push в `main` / workflow_dispatch).
 
 Один раз включите источник сборки в настройках GitHub:
 
@@ -28,8 +28,9 @@ Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) уже �
 ## Локальная сборка и проверка
 
 ```bash
-npm install --no-package-lock
-npm test              # 43 проверки режимов, дизайн-системы и ассетов
+npm ci                # зависимости запинены в package-lock.json (можно и npm install)
+npm run check         # синтаксис всех модулей js/
+npm test              # unit-проверки чистой логики + smoke (режимы, дизайн-система, сборка)
 node scripts/build.mjs # собирает dist/
 python3 -m http.server 8080 --directory dist --bind 0.0.0.0
 ```
