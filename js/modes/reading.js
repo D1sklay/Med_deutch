@@ -2,7 +2,7 @@ import { TEXTS } from '../data/texts.js';
 import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
-import { getState, schedule, markDone, isDone, recordAnswer } from '../store.js';
+import { getState, scheduleNew, markDone, isDone, recordAnswer } from '../store.js';
 import { esc, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 
 function buildLookup(entries, text) {
@@ -97,8 +97,8 @@ export function renderReading(root, ctx) {
         render(e);
       }));
       root.querySelector('#addCardBtn')?.addEventListener('click', () => {
-        schedule(glossEntry.id, 'good');
-        ctx.toast(`«${glossEntry.de}» добавлено в повторение`);
+        const added = scheduleNew(glossEntry.id);
+        ctx.toast(added ? `«${glossEntry.de}» добавлено в повторение` : `«${glossEntry.de}» уже в повторении`);
       });
       root.querySelectorAll('[data-qo]').forEach((b) => b.addEventListener('click', () => {
         const ok = +b.dataset.qo === q.correct;
@@ -118,8 +118,8 @@ export function renderReading(root, ctx) {
       }));
       root.querySelector('#addAllBtn')?.addEventListener('click', () => {
         const uniq = [...new Map(tokens.filter((x) => x.entry).map((x) => [x.entry.id, x.entry])).values()];
-        uniq.forEach((e) => schedule(e.id, 'good'));
-        ctx.toast(`Добавлено карточек: ${uniq.length}`);
+        const added = uniq.filter((e) => scheduleNew(e.id)).length;
+        ctx.toast(added ? `Добавлено карточек: ${added}` : 'Все слова этого текста уже в повторении');
       });
       root.querySelector('#toListBtn')?.addEventListener('click', list);
     }

@@ -164,6 +164,19 @@ await check('словарь: добавление своей карточки', 
   assert.ok(view.innerHTML.includes('Testbefund'));
 });
 
+await check('чтение: повторное «в повторение» не сдвигает due карточки', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  go('reading');
+  click('.read-tile');
+  click('[data-gloss]');
+  const id = view.querySelector('[data-gloss]').dataset.gloss;
+  click('#addCardBtn');
+  const due1 = store.getCardState(id)?.due;
+  assert.ok(due1, 'карточка не попала в расписание');
+  click('#addCardBtn');
+  assert.equal(store.getCardState(id).due, due1, 'due сдвинулся при повторном клике');
+});
+
 console.log('5. Дизайн-система');
 await check('все CSS-переменные определены', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');

@@ -1,6 +1,6 @@
 import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
-import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
+import { getState, getCardState, addCustomCard, deleteCustomCard, scheduleNew } from '../store.js';
 import { isAnchored } from '../srs.js';
 import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
@@ -32,8 +32,7 @@ export function renderDictionary(root, ctx) {
     root.querySelector('#headerCounter').textContent = `${allEntries(getState().custom).length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.`;
     box.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; renderResults(); });
     box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-      schedule(b.dataset.add, 'good');
-      ctx.toast('Карточка отправлена в повторение');
+      ctx.toast(scheduleNew(b.dataset.add) ? 'Карточка отправлена в повторение' : 'Карточка уже в повторении');
       renderResults();
     }));
     box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
