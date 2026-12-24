@@ -1,6 +1,7 @@
 import { TOPICS, TRACKS, LEVELS, filterEntries, allEntries } from '../data/index.js';
 import { getState } from '../store.js';
 import { icon } from './icons.js';
+import { closeAllDropdowns } from './select.js';
 
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -52,10 +53,38 @@ export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {
   </div>`;
 }
 
+function selectedTopics(topic) {
+  if (!topic || topic === 'all') return [];
+  return String(topic).split(',').filter((k) => TOPICS[k]);
+}
+
+function topicTriggerLabel(topic) {
+  const sel = selectedTopics(topic);
+  if (!sel.length) return 'Все темы';
+  if (sel.length === 1) return TOPICS[sel[0]]?.label || sel[0];
+  return `Темы: ${sel.length}`;
+}
+
+function topicChecksHTML(filter) {
+  const selected = new Set(selectedTopics(filter.topic));
+  const list = Object.entries(TOPICS).filter(([, t]) => filter.track === 'all' || t.track === filter.track);
+  return `<button type="button" class="dropdown-opt${selected.size === 0 ? ' selected' : ''}" data-topic-all>Все темы</button>
+    <div class="dropdown-sep"></div>
+    ${list.map(([k, v]) => `<label class="dropdown-check"><input type="checkbox" value="${k}"${selected.has(k) ? ' checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}`;
+}
+
+export function refreshTopicWidget(root, ctx) {
+  const menu = root.querySelector('#topicMenu');
+  if (!menu) return;
+  menu.innerHTML = topicChecksHTML(ctx.filter);
+  const trigger = root.querySelector('#topicTrigger');
+  if (trigger) trigger.textContent = topicTriggerLabel(ctx.filter.topic);
+  const hidden = root.querySelector('[data-filter="topic"]');
+  if (hidden) hidden.value = ctx.filter.topic || 'all';
+}
+
 export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery = true } = {}) {
   const f = ctx.filter;
-  const topics = Object.entries(TOPICS)
-    .filter(([, t]) => f.track === 'all' || t.track === f.track);
   return `<div class="filters" id="filters">
     <select data-filter="track" aria-label="Дорожка">
       <option value="all"${f.track === 'all' ? ' selected' : ''}>Все дорожки</option>
@@ -65,10 +94,11 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
       <option value="all"${f.level === 'all' ? ' selected' : ''}>Все уровни</option>
       ${LEVELS.map((l) => `<option value="${l}"${f.level === l ? ' selected' : ''}>${l}</option>`).join('')}
     </select>` : ''}
-    ${showTopic ? `<select data-filter="topic" aria-label="Тема">
-      <option value="all"${f.topic === 'all' ? ' selected' : ''}>Все темы</option>
-      ${topics.map(([k, v]) => `<option value="${k}"${f.topic === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}
-    </select>` : ''}
+    ${showTopic ? `<div class="dropdown dropdown--multi" id="topicDropdown">
+      <button type="button" class="dropdown-trigger" id="topicTrigger" aria-haspopup="true" aria-expanded="false">${topicTriggerLabel(f.topic)}</button>
+      <div class="dropdown-menu" id="topicMenu" hidden>${topicChecksHTML(f)}</div>
+      <input type="hidden" data-filter="topic" value="${esc(f.topic || 'all')}">
+    </div>` : ''}
     ${showQuery ? `<input data-filter="query" type="search" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
     <button class="btn sm ghost" data-filter-reset>Сбросить</button>
   </div>`;
@@ -77,25 +107,75 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
 export function bindFilters(root, ctx, onChange) {
   const f = root.querySelector('#filters');
   if (!f) return;
+  const closeTopicMenu = () => {
+    const tm = f.querySelector('#topicMenu');
+    if (tm) tm.hidden = true;
+    f.querySelector('#topicTrigger')?.setAttribute('aria-expanded', 'false');
+  };
+  const closeMenus = () => { closeAllDropdowns(); closeTopicMenu(); };
+  document.addEventListener('dk:dropdown-open', closeTopicMenu);
+
   f.querySelectorAll('[data-filter]').forEach((inp) => {
     const ev = inp.tagName === 'INPUT' ? 'input' : 'change';
     inp.addEventListener(ev, () => {
       ctx.filter[inp.dataset.filter] = inp.value;
       if (inp.dataset.filter === 'track') {
         ctx.filter.topic = 'all';
-        const ts = f.querySelector('[data-filter="topic"]');
-        if (ts) {
-          ts.innerHTML = `<option value="all">Все темы</option>` + Object.entries(TOPICS)
-            .filter(([, t]) => ctx.filter.track === 'all' || t.track === ctx.filter.track)
-            .map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
-        }
+        refreshTopicWidget(root, ctx);
       }
       onChange?.();
     });
   });
+
+  // Мультивыбор тем словаря
+  const trigger = f.querySelector('#topicTrigger');
+  const menu = f.querySelector('#topicMenu');
+  const hidden = f.querySelector('[data-filter="topic"]');
+  if (trigger && menu && hidden) {
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasOpen = !menu.hidden;
+      closeMenus();
+      if (wasOpen) return;
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      const r = menu.getBoundingClientRect?.();
+      if (r && r.right > (window.innerWidth || 3840) - 8) {
+        menu.style.left = 'auto'; menu.style.right = '0';
+      }
+    });
+    menu.addEventListener('click', (e) => {
+      const all = e.target.closest('[data-topic-all]');
+      if (!all) return;
+      e.preventDefault();
+      menu.querySelectorAll('input[type="checkbox"]').forEach((c) => { c.checked = false; });
+      hidden.value = 'all';
+      trigger.textContent = 'Все темы';
+      menu.querySelectorAll('.dropdown-opt').forEach((o) => o.classList.toggle('selected', o === all));
+      hidden.dispatchEvent(new (window.Event || globalThis.Event)('input', { bubbles: true }));
+      closeMenus();
+    });
+    menu.addEventListener('change', (e) => {
+      if (!e.target.matches('input[type="checkbox"]')) return;
+      const picked = [...menu.querySelectorAll('input[type="checkbox"]')].filter((c) => c.checked).map((c) => c.value);
+      hidden.value = picked.length ? picked.join(',') : 'all';
+      trigger.textContent = topicTriggerLabel(hidden.value);
+      menu.querySelector('[data-topic-all]')?.classList.toggle('selected', picked.length === 0);
+      hidden.dispatchEvent(new (window.Event || globalThis.Event)('input', { bubbles: true }));
+      // Меню остаётся открытым: можно отметить сразу несколько тем.
+    });
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeMenus(); trigger.focus?.(); }
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('#topicDropdown')) closeMenus();
+  });
+
   const reset = f.querySelector('[data-filter-reset]');
   reset?.addEventListener('click', () => {
     ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '' };
+    refreshTopicWidget(root, ctx);
     onChange?.();
   });
 }
