@@ -4,52 +4,53 @@ import { allEntries } from '../data/index.js';
 import { esc, filtersHTML, bindFilters, redrawPreservingFilter, currentEntries, deHTML, speakBtn, bindSpeak, emptyState } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
+import { icon } from '../ui/icons.js';
 
 export const DRILL_CONFIG = {
   quiz: {
     title: 'Квиз · выбор ответа',
     subtitle: 'Узнавайте слова, артикли и формы. Смешанные форматы закрепляют материал с разных сторон.',
-    icon: '🧩',
+    icon: 'quiz',
   },
   typing: {
     title: 'Ввод с клавиатуры',
     subtitle: 'Печатайте немецкое слово или фразу по-русски. Опечатки и набор ae вместо ä прощаются.',
-    icon: '⌨️',
+    icon: 'keyboard',
   },
   build: {
     title: 'Сборка фразы',
     subtitle: 'Соберите предложение из перемешанных слов — так тренируется порядок слов.',
-    icon: '🧱',
+    icon: 'blocks',
   },
   dictation: {
     title: 'Диктант и аудирование',
     subtitle: 'Слушайте немецкую речь и записывайте её. Начните с замедленной скорости.',
-    icon: '🎧',
+    icon: 'headphones',
   },
   article: {
     title: 'Тренажёр артиклей',
     subtitle: 'der / die / das — цвет подскажет род, но попробуйте вспомнить без подсказки.',
-    icon: '🎨',
+    icon: 'palette',
   },
   plural: {
     title: 'Множественное число',
     subtitle: 'Мн. число и артикль учатся вместе с существительным: der Zahn → die Zähne.',
-    icon: '🔁',
+    icon: 'repeat',
   },
   numbers: {
     title: 'Числа, время, даты и дозы',
     subtitle: 'Бесконечный генератор: 1–1000, «halb acht», даты и назначения вида «1-0-1».',
-    icon: '🔢',
+    icon: 'hash',
   },
   sprint: {
     title: 'Спринт 60 секунд',
     subtitle: 'Быстрый замер скорости и точности. Не влияет на интервалы повторения — только рекорд.',
-    icon: '⚡',
+    icon: 'zap',
   },
   mistakes: {
     title: 'Мои ошибки',
     subtitle: 'Всё, где вы ошиблись, автоматически собирается сюда. Разберите очередь, чтобы убрать из неё слова.',
-    icon: '🩹',
+    icon: 'bandage',
   },
 };
 
@@ -98,7 +99,7 @@ export function renderDrillLauncher(root, ctx, mode) {
     const count = mode === 'sprint' ? 40 : 12;
 
     root.innerHTML = `<div class="section">
-      <h1>${cfg.icon} ${esc(cfg.title)}</h1>
+      <h1 class="page-head__title">${icon(cfg.icon, 'head-ico')}<span>${esc(cfg.title)}</span></h1>
       <p class="lead">${esc(cfg.subtitle)}</p>
       ${showFilters ? filtersHTML(ctx, { showLevel: mode !== 'numbers' }) : ''}
       ${mode === 'mistakes'
@@ -133,13 +134,13 @@ export function renderDrillLauncher(root, ctx, mode) {
         const kind = root.querySelector('#numKind')?.value || 'mix';
         const kinds = kind === 'mix' ? ['number', 'time', 'date', 'dosage'] : [kind];
         const qs = Array.from({ length: 16 }, (_, i) => makeNumberDrill(kinds[i % kinds.length]));
-        runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle });
+        runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle, icon: cfg.icon });
         return;
       }
       if (mode === 'mistakes') {
         const list = mistakes.slice(0, 20).map((x) => x.entry);
         const qs = buildQuestions('quiz', list, list.length, { pool: allEntries(getState().custom) });
-        runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true });
+        runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, icon: 'bandage' });
         return;
       }
       let qs = [];
@@ -161,6 +162,7 @@ export function renderDrillLauncher(root, ctx, mode) {
         title: cfg.title,
         subtitle: cfg.subtitle,
         scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
+        icon: cfg.icon,
         timed: mode === 'sprint',
         seconds: 60,
       });
