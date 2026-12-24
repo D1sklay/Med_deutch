@@ -1,4 +1,5 @@
 import { getEntry, allEntries } from './data/index.js';
+import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
 import { buildQuestions } from './exercises.js';
