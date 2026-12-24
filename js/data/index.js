@@ -21,7 +21,7 @@ export const BY_ID = Object.fromEntries(VOCAB.map((e) => [e.id, e]));
 
 export const getEntry = (id, custom = []) => BY_ID[id] || custom.find((e) => e.id === id) || null;
 
-export const allEntries = (custom = []) => [...VOCAB, ...custom];
+export const allEntries = (custom = []) => [...custom, ...VOCAB];
 
 export function filterEntries(entries, { track = 'all', level = 'all', topic = 'all', query = '' } = {}) {
   const q = query.trim().toLowerCase();

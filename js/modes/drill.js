@@ -18,7 +18,7 @@ export function runDrill(root, ctx, cfg) {
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
   let timeLeft = seconds, timer = null;
-  let buildTokens = [], buildUsed = [], q = null, keyHandler = null;
+  let buildTokens = [], buildUsed = [], q = null, isChoice = false, keyHandler = null;
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -81,11 +81,12 @@ export function runDrill(root, ctx, cfg) {
     if (timed && timeLeft <= 0) return finish();
     locked = false;
     q = questions[idx];
+    isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     buildTokens = q.kind === 'build' ? [...q.tokens] : [];
     buildUsed = [];
 
     let body = '';
-    if (q.kind === 'choice') {
+    if (isChoice) {
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: '🔊 Прослушать ещё раз', title: 'Повторно прослушать' })}</div>` : ''}
         <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`).join('')}</div>`;
@@ -137,7 +138,7 @@ export function runDrill(root, ctx, cfg) {
     const autoFocus = root.querySelector('#answerInput');
     if (autoFocus && !('ontouchstart' in window)) autoFocus.focus();
 
-    if (q.kind === 'choice') {
+    if (isChoice) {
       root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.opt)));
     } else if (q.kind === 'build') {
       root.querySelectorAll('[data-ti]').forEach((b) => b.addEventListener('click', () => {
@@ -177,7 +178,7 @@ export function runDrill(root, ctx, cfg) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
-      if (q.kind === 'choice' && !locked && /^[1-4]$/.test(e.key)) {
+      if (isChoice && !locked && /^[1-4]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
       } else if (e.key === 'Enter' && locked && tag !== 'BUTTON') {
@@ -202,7 +203,7 @@ export function runDrill(root, ctx, cfg) {
     }
     locked = true;
     answered++;
-    const ok = q.kind === 'choice'
+    const ok = isChoice
       ? norm(typed) === norm(q.answer)
       : checkAnswer(typed, q.answer).ok;
 
@@ -275,5 +276,4 @@ export function runDrill(root, ctx, cfg) {
   }
 
   show();
-  ctx.cleanup = () => stopTimer();
 }
