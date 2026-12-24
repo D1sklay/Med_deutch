@@ -180,4 +180,22 @@ await check('grammar: слабые маскулины в Akkusativ получа�
   assert.deepEqual(accusativeForm({ article: 'die', stem: 'Leber' }), { article: 'die', stem: 'Leber' });
   assert.deepEqual(accusativeForm({ article: 'das', stem: 'Kind' }), { article: 'das', stem: 'Kind' });
 });
+console.log('\n6. Свои карточки');
+await check('custom: чужой артикль в вводе срезается, основа без дубля артикля', () => {
+  store.resetAll();
+  const e = store.addCustomCard({ de: 'der Mann', ru: 'мужчина', article: 'die', type: 'noun', topic: 'alltag_personen' });
+  assert.equal(e.de, 'die Mann');
+  assert.equal(e.stem, 'Mann');
+  const e2 = store.addCustomCard({ de: 'Befund', ru: 'результат', article: 'der', type: 'noun' });
+  assert.equal(e2.de, 'der Befund');
+  assert.equal(e2.stem, 'Befund');
+});
+await check('custom: пустые de/ru запрещены, id уникальны даже при пустом slug', () => {
+  assert.throws(() => store.addCustomCard({ de: '  ', ru: 'x' }), /немецкое слово/);
+  assert.throws(() => store.addCustomCard({ de: 'Hallo', ru: '' }), /перевод/);
+  const a = store.addCustomCard({ de: 'привет', ru: 'hallo' });
+  const b = store.addCustomCard({ de: 'пока', ru: 'tschüss' });
+  assert.notEqual(a.id, b.id);
+  store.resetAll();
+});
 console.log(`\nПройдено юнит-проверок: ${passed}`);

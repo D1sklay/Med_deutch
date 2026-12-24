@@ -82,7 +82,7 @@ export function renderDictionary(root, ctx) {
       const val = (name) => f.querySelector(`[name="${name}"]`)?.value || '';
       const article = val('article');
       const rawDe = val('de').trim();
-      const de = rawDe.replace(new RegExp(`^${article}\\s+`, 'i'), '');
+      const de = article ? rawDe.replace(/^(der|die|das)\s+/i, '') : rawDe;
       addCustomCard({
         de,
         ru: val('ru'),

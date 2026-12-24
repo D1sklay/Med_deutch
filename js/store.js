@@ -295,20 +295,36 @@ export function isDone(list, id) {
 }
 
 export function addCustomCard({ de, ru, article = '', plural = '', type, track, level, topic, tip = '', ex = null }) {
-  const cleanDe = article && type === 'noun' ? `${article} ${de.trim()}` : de.trim();
+  const rawDe = typeof de === 'string' ? de.trim() : '';
+  const rawRu = typeof ru === 'string' ? ru.trim() : '';
+  if (!rawDe || !rawRu) throw new Error('Нужны немецкое слово и русский перевод');
+
+  const art = ['der', 'die', 'das'].includes(article) ? article : '';
+  // Срезаем любой ведущий артикль из ввода независимо от выбранного в форме:
+  // раньше «die» + набранное «der Mann» давали карточку «die der Mann» с битой основой.
+  const nounStem = rawDe.replace(/^(der|die|das)\s+/i, '').trim();
+  if (art && !nounStem) throw new Error('Нужны немецкое слово и русский перевод');
+  const cleanDe = art ? `${art} ${nounStem}` : rawDe;
+
+  const topicSafe = topic || 'klinik_dokumentation';
+  const baseId = `user_${topicSafe}__${slug(cleanDe) || 'card'}_${Date.now().toString(36).slice(-4)}`;
+  const taken = new Set(state.custom.map((e) => e.id));
+  let id = baseId;
+  for (let n = 2; taken.has(id); n++) id = `${baseId}_${n}`;
+
   const entry = {
-    id: `user_${topic}__${slug(cleanDe)}_${Date.now().toString(36).slice(-4)}`,
+    id,
     de: cleanDe,
-    ru: ru.trim(),
-    type: type || (article ? 'noun' : 'phrase'),
-    article: article || null,
-    stem: article ? de.trim() : null,
-    plural: plural || null,
-    track: track || 'klinik',
-    level: level || 'A1',
-    topic: topic || 'klinik_dokumentation',
-    tip: tip || '',
-    ex,
+    ru: rawRu,
+    type: type || (art ? 'noun' : 'phrase'),
+    article: art || null,
+    stem: art ? nounStem : null,
+    plural: typeof plural === 'string' && plural.trim() ? plural.trim() : null,
+    track: ['basis', 'alltag', 'klinik'].includes(track) ? track : 'klinik',
+    level: ['A0', 'A1', 'A2'].includes(level) ? level : 'A1',
+    topic: topicSafe,
+    tip: typeof tip === 'string' ? tip : '',
+    ex: ex && typeof ex.de === 'string' && typeof ex.ru === 'string' ? ex : null,
     custom: true,
   };
   state.custom.push(entry);
