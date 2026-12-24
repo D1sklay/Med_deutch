@@ -38,7 +38,7 @@ export const DIALOGUES = [
     title: 'Аптека: что-то от головной боли',
     situation: 'У вас головная боль. Вы зашли в аптеку и хотите спросить средство и дозировку.',
     lines: [
-      { who: 'apotheker', de: 'Guten Tag! Was können Sie für sich tun?', ru: 'Добрый день! Чем могу помочь?' },
+      { who: 'apotheker', de: 'Guten Tag! Was kann ich für Sie tun?', ru: 'Добрый день! Чем могу помочь?' },
       { who: 'ich', choices: [
         { de: 'Ich habe Kopfschmerzen. Haben Sie ein Schmerzmittel?', ru: 'У меня головная боль. Есть ли обезболивающее?', ok: true },
         { de: 'Ich habe einen Termin.', ru: 'У меня запись.', ok: false, why: 'Это про приём, а не про покупку.' },
@@ -114,7 +114,7 @@ export const DIALOGUES = [
   {
     id: 'd05', level: 'A2', track: 'klinik',
     title: 'Анамнез 2: лекарства и аллергии',
-    situation: 'Перед назначением терапии вы уточняете приём препаратов, аллергии и перенесённые операции.',
+    situation: 'Вы на приёме у врача. Отвечаете на вопросы о регулярных лекарствах, аллергиях и перенесённых операциях.',
     lines: [
       { who: 'arzt', de: 'Nehmen Sie regelmäßig Medikamente?', ru: 'Вы регулярно принимаете лекарства?' },
       { who: 'ich', choices: [
@@ -141,27 +141,29 @@ export const DIALOGUES = [
   {
     id: 'd06', level: 'A1', track: 'klinik',
     title: 'Осмотр: команды врача',
-    situation: 'Вы осматриваете пациента. Он не говорит по-немецки хорошо — ваши команды должны быть короткими и ясными.',
+    situation: 'Вы врач и осматриваете пациента. Он не говорит по-немецки хорошо — ваши команды должны быть короткими и ясными.',
     lines: [
-      { who: 'arzt', de: 'Darf ich Sie kurz untersuchen?', ru: 'Можно я вас коротко осмотрю?' },
+      { who: 'patient', de: 'Guten Tag, mir ist seit gestern schlecht und ich habe Husten.', ru: 'Добрый день, мне со вчерашнего дня нехорошо, и я кашляю.' },
       { who: 'ich', choices: [
-        { de: 'Ja, natürlich.', ru: 'Да, конечно.', ok: true },
-        { de: 'Wo ist der Notarzt?', ru: 'Где врач скорой?', ok: false, why: 'Пациент даёт согласие на осмотр.' },
+        { de: 'Guten Tag. Darf ich Sie kurz untersuchen?', ru: 'Добрый день. Можно я вас коротко осмотрю?', ok: true, why: 'Вежливо получите согласие и обозначьте осмотр простой фразой.' },
+        { de: 'Wo ist der Notarzt?', ru: 'Где врач скорой?', ok: false, why: 'Пациент ждёт от вас осмотра, а не вопроса о скорой.' },
+        { de: 'Bitte kommen Sie morgen wieder.', ru: 'Пожалуйста, приходите завтра снова.', ok: false, why: 'Сначала нужно осмотреть пациента с жалобами.' },
       ] },
-      { who: 'arzt', de: 'Bitte atmen Sie tief durch und husten Sie einmal.', ru: 'Пожалуйста, глубоко вдохните и кашляните один раз.' },
+      { who: 'patient', de: 'Ja, natürlich.', ru: 'Да, конечно.' },
       { who: 'ich', choices: [
-        { de: 'Tut das weh beim Husten?', ru: 'Больно при кашле?', ok: true, why: 'Вы на позиции врача и уточняете симптом.' },
-        { de: 'Ich habe Fieber und Husten.', ru: 'У меня температура и кашель.', ok: false, why: 'Это реплика пациента, а вы играете врача.' },
+        { de: 'Bitte atmen Sie tief durch und husten Sie einmal.', ru: 'Пожалуйста, глубоко вдохните и один раз кашляните.', ok: true, why: 'Чёткая и понятная команда для аускультации лёгких.' },
+        { de: 'Haben Sie heute gut geschlafen?', ru: 'Вы сегодня хорошо спали?', ok: false, why: 'Вы уже получили согласие — переходите к осмотру.' },
+        { de: 'Nehmen Sie drei Tabletten auf einmal.', ru: 'Примите три таблетки сразу.', ok: false, why: 'Нельзя назначать лечение без осмотра.' },
       ] },
-      { who: 'arzt', de: 'Jetzt messe ich Ihren Blutdruck. Bitte halten Sie den Arm still.', ru: 'Сейчас измерю давление. Пожалуйста, держите руку неподвижно.' },
+      { who: 'patient', de: 'So, ist das richtig?', ru: 'Вот так, правильно?' },
       { who: 'ich', choices: [
-        { de: 'Ist der Blutdruck zu hoch?', ru: 'Давление слишком высокое?', ok: true },
-        { de: 'Ich verstehe das Rezept nicht.', ru: 'Я не понимаю рецепт.', ok: false, why: 'Речь об измерении давления.' },
+        { de: 'Sehr gut. Jetzt messe ich Ihren Blutdruck — bitte halten Sie den Arm still.', ru: 'Очень хорошо. Сейчас измерю давление — пожалуйста, держите руку неподвижно.', ok: true, why: 'Похвалите пациента и заранее предупредите о следующем действии.' },
+        { de: 'Bitte stehen Sie sofort auf und gehen Sie nach Hause.', ru: 'Пожалуйста, сразу встаньте и идите домой.', ok: false, why: 'Осмотр ещё не завершён и давление не измерено.' },
       ] },
-      { who: 'arzt', de: 'Der Wert ist leicht erhöht, aber unauffällig. Wir kontrollieren das morgen.', ru: 'Показатель слегка повышен, но без отклонений. Проверим завтра.' },
+      { who: 'patient', de: 'Ist der Blutdruck zu hoch?', ru: 'Давление слишком высокое?' },
       { who: 'ich', choices: [
-        { de: 'Verstanden, vielen Dank.', ru: 'Понял(а), большое спасибо.', ok: true },
-        { de: 'Bitte rufen Sie die Polizei.', ru: 'Пожалуйста, вызовите полицию.', ok: false, why: 'Ситуация спокойная.' },
+        { de: 'Der Wert ist leicht erhöht. Bitte ruhen Sie sich kurz aus, wir kontrollieren ihn später noch einmal.', ru: 'Показатель слегка повышен. Пожалуйста, немного отдохните, мы проверим его ещё раз позже.', ok: true, why: 'Спокойно назовите результат и объясните дальнейший шаг.' },
+        { de: 'Keine Ahnung, ich messe nie den Blutdruck.', ru: 'Понятия не имею, я никогда не измеряю давление.', ok: false, why: 'Врач должен объяснить результат и план контроля.' },
       ] },
     ],
   },
@@ -182,8 +184,8 @@ export const DIALOGUES = [
       ] },
       { who: 'patient', de: 'Was ist, wenn ich Nebenwirkungen bekomme?', ru: 'Что, если появятся побочные эффекты?' },
       { who: 'ich', choices: [
-        { de: 'Dann setzen Sie das Medikament ab und melden Sie sich sofort bei uns.', ru: 'Тогда отмените препарат и сразу сообщите нам.', ok: true },
-        { de: 'Dann nehmen Sie einfach mehr Wasser.', ru: 'Тогда просто выпейте больше воды.', ok: false, why: 'При побочных эффектах нужно связаться с врачом.' },
+        { de: 'Bitte melden Sie sich sofort bei uns, dann passen wir die Therapie an.', ru: 'Пожалуйста, сразу сообщите нам — мы скорректируем лечение.', ok: true },
+        { de: 'Dann nehmen Sie einfach mehr Wasser.', ru: 'Тогда просто выпейте больше воды.', ok: false, why: 'При побочных эффектах нужно сразу связаться с врачом.' },
       ] },
       { who: 'patient', de: 'Muss ich zur Kontrolle kommen?', ru: 'Нужно ли прийти на контроль?' },
       { who: 'ich', choices: [
@@ -197,7 +199,7 @@ export const DIALOGUES = [
     title: 'Передача смены: сообщаем о пациенте',
     situation: 'Вы передаёте смену коллеге. Кратко и по фактам: кто, диагноз, что сделано, что ждёт.',
     lines: [
-      { who: 'kollege', de: 'Ich übernehme die Übergabe. Was ist auf Zimmer 12, Bett 2?', ru: 'Я принимаю смену. Кто в палате 12, койка 2?' },
+      { who: 'kollege', de: 'Ich übernehme die Übergabe. Wie ist die Situation auf Zimmer 12, Bett 2?', ru: 'Я принимаю смену. Какая обстановка в палате 12, койка 2?' },
       { who: 'ich', choices: [
         { de: 'Frau Meyer, 64 Jahre, Aufnahme wegen Brustschmerzen. Verdacht auf Angina pectoris.', ru: 'Госпожа Майер, 64 года, госпитализация из-за боли в груди. Подозрение на стенокардию.', ok: true },
         { de: 'Die Heizung im Zimmer ist kaputt.', ru: 'В палате сломано отопление.', ok: false, why: 'Передача смены начинается с пациента и его состояния.' },

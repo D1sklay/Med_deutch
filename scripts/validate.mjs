@@ -1,0 +1,152 @@
+/**
+ * Валидатор учебного корпуса Deutsch Klinik.
+ * Запуск: npm run validate  (или node scripts/validate.mjs)
+ *
+ * Проверяет:
+ *  • словарь: уникальность id и немецких слов, корректные артикли/род/мн. число, ссылки на темы/дорожки/уровни, примеры;
+ *  • уроки: уникальность id, существование всех слов в BY_ID, непустые заголовки/пояснения;
+ *  • диалоги: структура реплик, ровно один верный вариант на ход, отсутствие кириллицы в немецком тексте;
+ *  • тексты: валидные ссылки extra в BY_ID, корректные индексы ответов;
+ *  • грамматика: генерация вопросов по всем правилам без пустых ответов и дублей вариантов.
+ */
+import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS } from '../js/data/index.js';
+import { LESSONS } from '../js/data/lessons.js';
+import { DIALOGUES } from '../js/data/dialogues.js';
+import { TEXTS } from '../js/data/texts.js';
+import { GRAMMAR_RULES } from '../js/data/grammar.js';
+import { norm } from '../js/answer.js';
+
+const errors = [];
+const fail = (msg) => errors.push(msg);
+const hasCyrillic = (s) => /[а-яА-ЯёЁ]/.test(String(s || ''));
+
+// 1. Словарь
+const seenIds = new Set();
+const seenDe = new Map();
+const byTrack = {};
+let withEx = 0;
+
+for (const e of VOCAB) {
+  if (!e.id || typeof e.id !== 'string') fail(`Словарь: пустой id у ${JSON.stringify(e)}`);
+  if (seenIds.has(e.id)) fail(`Словарь: дубликат id ${e.id}`);
+  seenIds.add(e.id);
+
+  if (!e.de || !String(e.de).trim()) fail(`Словарь: пустое de у ${e.id}`);
+  if (!e.ru || !String(e.ru).trim() || !hasCyrillic(e.ru)) fail(`Словарь: некорректный перевод ru у ${e.id}: ${e.ru}`);
+  if (hasCyrillic(e.de)) fail(`Словарь: кириллица в немецском слове ${e.id}: ${e.de}`);
+
+  const nk = norm(e.de);
+  if (seenDe.has(nk)) fail(`Словарь: дубль немецкого слова «${e.de}» (${seenDe.get(nk)} и ${e.id})`);
+  else seenDe.set(nk, e.id);
+
+  if (!TRACKS[e.track]) fail(`Словарь: неизвестная дорожка ${e.track} у ${e.id}`);
+  if (!LEVELS.includes(e.level)) fail(`Словарь: неизвестный уровень ${e.level} у ${e.id}`);
+  if (!TOPICS[e.topic]) fail(`Словарь: неизвестная тема ${e.topic} у ${e.id}`);
+
+  if (e.article) {
+    if (!['der', 'die', 'das'].includes(e.article)) fail(`Словарь: неверный артикль ${e.article} у ${e.id}`);
+    if (!e.stem) fail(`Словарь: нет stem у существительного ${e.id}`);
+    if (e.plural == null || !String(e.plural).trim()) fail(`Словарь: нет plural у существительного ${e.id}`);
+  }
+
+  if (e.ex) {
+    withEx++;
+    if (!e.ex.de || hasCyrillic(e.ex.de)) fail(`Словарь: некорректный ex.de у ${e.id}: ${e.ex.de}`);
+    if (!e.ex.ru || !hasCyrillic(e.ex.ru)) fail(`Словарь: некорректный ex.ru у ${e.id}: ${e.ex.ru}`);
+  }
+  byTrack[e.track] = (byTrack[e.track] || 0) + 1;
+}
+
+if (Object.keys(BY_ID).length !== VOCAB.length) {
+  fail(`BY_ID (${Object.keys(BY_ID).length}) не совпадает с VOCAB (${VOCAB.length})`);
+}
+
+// 2. Уроки
+const lessonIds = new Set();
+for (const l of LESSONS) {
+  if (!l.id || lessonIds.has(l.id)) fail(`Уроки: дубликат или пустой id ${l.id}`);
+  lessonIds.add(l.id);
+  if (!LEVELS.includes(l.level)) fail(`Уроки: неверный уровень ${l.level} у ${l.id}`);
+  if (!l.title || !l.intro || !l.takeaway) fail(`Уроки: неполные поля у ${l.id}`);
+  if (!Array.isArray(l.items)) fail(`Уроки: items не массив у ${l.id}`);
+  for (const eid of l.items) {
+    if (!BY_ID[eid]) fail(`Уроки: битая ссылка ${eid} в уроке ${l.id}`);
+  }
+}
+
+// 3. Диалоги
+const dlgIds = new Set();
+for (const d of DIALOGUES) {
+  if (!d.id || dlgIds.has(d.id)) fail(`Диалоги: дубликат или пустой id ${d.id}`);
+  dlgIds.add(d.id);
+  if (!Array.isArray(d.lines) || d.lines.length < 2) fail(`Диалоги: мало реплик в ${d.id}`);
+  if (!d.lines.some((l) => l.who === 'ich')) fail(`Диалоги: нет реплик игрока в ${d.id}`);
+  for (let i = 0; i < d.lines.length; i++) {
+    const l = d.lines[i];
+    if (!l.who) fail(`Диалоги: нет who в ${d.id}[${i}]`);
+    if (l.who === 'ich') {
+      if (!Array.isArray(l.choices) || l.choices.length < 2) fail(`Диалоги: мало вариантов в ${d.id}[${i}]`);
+      const okCount = (l.choices || []).filter((c) => c.ok).length;
+      if (okCount !== 1) fail(`Диалоги: в ${d.id}[${i}] должно быть ровно 1 ok:true, найдено ${okCount}`);
+      for (const c of l.choices || []) {
+        if (!c.de || hasCyrillic(c.de)) fail(`Диалоги: некорректный вариант de в ${d.id}[${i}]`);
+        if (!c.ru || !hasCyrillic(c.ru)) fail(`Диалоги: некорректный вариант ru в ${d.id}[${i}]`);
+      }
+    } else {
+      if (!l.de || hasCyrillic(l.de)) fail(`Диалоги: некорректный de в ${d.id}[${i}]: ${l.de}`);
+      if (!l.ru || !hasCyrillic(l.ru)) fail(`Диалоги: некорректный ru в ${d.id}[${i}]: ${l.ru}`);
+    }
+  }
+}
+
+// 4. Тексты
+const textIds = new Set();
+for (const t of TEXTS) {
+  if (!t.id || textIds.has(t.id)) fail(`Тексты: дубликат или пустой id ${t.id}`);
+  textIds.add(t.id);
+  if (!t.body || hasCyrillic(t.body)) fail(`Тексты: некорректный body в ${t.id}`);
+  if (!t.translation || !hasCyrillic(t.translation)) fail(`Тексты: некорректный translation в ${t.id}`);
+  for (const [tok, eid] of Object.entries(t.extra || {})) {
+    if (eid && !BY_ID[eid]) fail(`Тексты: битая ссылка extra[${tok}]=${eid} в ${t.id}`);
+  }
+  if (!Array.isArray(t.questions) || !t.questions.length) fail(`Тексты: нет вопросов в ${t.id}`);
+  for (let i = 0; i < (t.questions || []).length; i++) {
+    const q = t.questions[i];
+    if (!Array.isArray(q.options) || q.options.length < 2) fail(`Тексты: мало вариантов в ${t.id}[q${i}]`);
+    if (!Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length) {
+      fail(`Тексты: неверный correct=${q.correct} в ${t.id}[q${i}]`);
+    }
+  }
+}
+
+// 5. Грамматика
+const ruleIds = new Set();
+let genCount = 0;
+for (const r of GRAMMAR_RULES) {
+  if (!r.id || ruleIds.has(r.id)) fail(`Грамматика: дубликат или пустой id ${r.id}`);
+  ruleIds.add(r.id);
+  if (!r.title || !r.rule || typeof r.gen !== 'function') fail(`Грамматика: неполное правило ${r.id}`);
+  for (let k = 0; k < 25; k++) {
+    const q = r.gen();
+    genCount++;
+    if (!q || !q.prompt || !q.answer) fail(`Грамматика: пустой вопрос в ${r.id}`);
+    if (q.options) {
+      const uniq = new Set(q.options);
+      if (uniq.size !== q.options.length) fail(`Грамматика: дубли вариантов в ${r.id}: ${JSON.stringify(q.options)}`);
+      if (!q.options.includes(q.answer)) fail(`Грамматика: ответ «${q.answer}» отсутствует в вариантах ${JSON.stringify(q.options)} (${r.id})`);
+    }
+  }
+}
+
+if (errors.length) {
+  console.error(`Валидация не пройдена — ошибок: ${errors.length}`);
+  for (const e of errors) console.error('  ✕', e);
+  process.exit(1);
+}
+
+console.log('Валидация корпуса пройдена (0 ошибок):');
+console.log(`  Словарь:    ${VOCAB.length} карточек (${Object.entries(byTrack).map(([k, v]) => `${k}: ${v}`).join(', ')}; с примерами: ${withEx})`);
+console.log(`  Уроки:      ${LESSONS.length} (A0: ${LESSONS.filter((l) => l.level === 'A0').length}, A1: ${LESSONS.filter((l) => l.level === 'A1').length}, A2: ${LESSONS.filter((l) => l.level === 'A2').length})`);
+console.log(`  Диалоги:    ${DIALOGUES.length} (${DIALOGUES.reduce((s, d) => s + d.lines.length, 0)} реплик)`);
+console.log(`  Тексты:     ${TEXTS.length}`);
+console.log(`  Грамматика: ${GRAMMAR_RULES.length} правил (${genCount} сгенерированных вопросов проверено)`);

@@ -1,7 +1,7 @@
 import { TOPICS, TRACKS, LEVELS, filterEntries, allEntries } from '../data/index.js';
 import { getState } from '../store.js';
 import { icon } from './icons.js';
-import { closeAllDropdowns } from './select.js';
+import { closeAllDropdowns, syncSelectEl } from './select.js';
 
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -21,7 +21,7 @@ export function deHTML(entry, large = false) {
 }
 
 export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '' } = {}) {
-  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${title}" aria-label="${title}">${label || icon('volume')}</button>`;
+  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${esc(title)}" aria-label="${esc(title)}">${label || icon('volume')}</button>`;
 }
 
 export function bindSpeak(root, ctx) {
@@ -70,7 +70,7 @@ function topicChecksHTML(filter) {
   const list = Object.entries(TOPICS).filter(([, t]) => filter.track === 'all' || t.track === filter.track);
   return `<button type="button" class="dropdown-opt${selected.size === 0 ? ' selected' : ''}" data-topic-all>Все темы</button>
     <div class="dropdown-sep"></div>
-    ${list.map(([k, v]) => `<label class="dropdown-check"><input type="checkbox" value="${k}"${selected.has(k) ? ' checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}`;
+    ${list.map(([k, v]) => `<label class="dropdown-check"><input type="checkbox" value="${esc(k)}"${selected.has(k) ? ' checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}`;
 }
 
 export function refreshTopicWidget(root, ctx) {
@@ -88,41 +88,68 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
   return `<div class="filters" id="filters">
     <select data-filter="track" aria-label="Дорожка">
       <option value="all"${f.track === 'all' ? ' selected' : ''}>Все дорожки</option>
-      ${Object.entries(TRACKS).map(([k, v]) => `<option value="${k}"${f.track === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}
+      ${Object.entries(TRACKS).map(([k, v]) => `<option value="${esc(k)}"${f.track === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}
     </select>
     ${showLevel ? `<select data-filter="level" aria-label="Уровень">
       <option value="all"${f.level === 'all' ? ' selected' : ''}>Все уровни</option>
       ${LEVELS.map((l) => `<option value="${l}"${f.level === l ? ' selected' : ''}>${l}</option>`).join('')}
     </select>` : ''}
     ${showTopic ? `<div class="dropdown dropdown--multi" id="topicDropdown">
-      <button type="button" class="dropdown-trigger" id="topicTrigger" aria-haspopup="true" aria-expanded="false">${topicTriggerLabel(f.topic)}</button>
+      <button type="button" class="dropdown-trigger" id="topicTrigger" aria-label="Темы" aria-haspopup="true" aria-expanded="false">${esc(topicTriggerLabel(f.topic))}</button>
       <div class="dropdown-menu" id="topicMenu" hidden>${topicChecksHTML(f)}</div>
       <input type="hidden" data-filter="topic" value="${esc(f.topic || 'all')}">
     </div>` : ''}
-    ${showQuery ? `<input data-filter="query" type="search" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
+    ${showQuery ? `<input data-filter="query" type="search" aria-label="Поиск" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
     <button class="btn sm ghost" data-filter-reset>Сбросить</button>
   </div>`;
 }
 
+let activeFiltersCleanup = null;
+
+export function cleanupFilters() {
+  if (activeFiltersCleanup) {
+    activeFiltersCleanup();
+    activeFiltersCleanup = null;
+  }
+}
+
 export function bindFilters(root, ctx, onChange) {
+  cleanupFilters();
   const f = root.querySelector('#filters');
   if (!f) return;
+
   const closeTopicMenu = () => {
     const tm = f.querySelector('#topicMenu');
     if (tm) tm.hidden = true;
     f.querySelector('#topicTrigger')?.setAttribute('aria-expanded', 'false');
   };
   const closeMenus = () => { closeAllDropdowns(); closeTopicMenu(); };
-  document.addEventListener('dk:dropdown-open', closeTopicMenu);
+
+  const onDropdownOpen = () => closeTopicMenu();
+  const onDocClick = (e) => {
+    if (!e.target.closest?.('#topicDropdown')) closeMenus();
+  };
+  document.addEventListener('dk:dropdown-open', onDropdownOpen);
+  document.addEventListener('click', onDocClick);
+  activeFiltersCleanup = () => {
+    document.removeEventListener('dk:dropdown-open', onDropdownOpen);
+    document.removeEventListener('click', onDocClick);
+    closeMenus();
+  };
+
+  const applyFilterPatch = (patch) => {
+    if (ctx.setFilter) ctx.setFilter(patch);
+    else Object.assign(ctx.filter, patch);
+  };
 
   f.querySelectorAll('[data-filter]').forEach((inp) => {
     const ev = inp.tagName === 'INPUT' ? 'input' : 'change';
     inp.addEventListener(ev, () => {
-      ctx.filter[inp.dataset.filter] = inp.value;
-      if (inp.dataset.filter === 'track') {
-        ctx.filter.topic = 'all';
-        refreshTopicWidget(root, ctx);
-      }
+      const key = inp.dataset.filter;
+      const patch = { [key]: inp.value };
+      if (key === 'track') patch.topic = 'all';
+      applyFilterPatch(patch);
+      if (key === 'track') refreshTopicWidget(root, ctx);
       onChange?.();
     });
   });
@@ -167,14 +194,26 @@ export function bindFilters(root, ctx, onChange) {
     menu.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); closeMenus(); trigger.focus?.(); }
     });
+    trigger.addEventListener('keydown', (e) => {
+      if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && menu.hidden) {
+        e.preventDefault();
+        trigger.click();
+        menu.querySelector('.dropdown-opt, input[type="checkbox"]')?.focus?.();
+      }
+    });
   }
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest?.('#topicDropdown')) closeMenus();
-  });
 
   const reset = f.querySelector('[data-filter-reset]');
   reset?.addEventListener('click', () => {
-    ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '' };
+    closeMenus();
+    if (ctx.resetFilter) ctx.resetFilter();
+    else ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '' };
+    const trackSel = f.querySelector('[data-filter="track"]');
+    const levelSel = f.querySelector('[data-filter="level"]');
+    const queryInp = f.querySelector('[data-filter="query"]');
+    if (trackSel) { trackSel.value = 'all'; syncSelectEl(trackSel); }
+    if (levelSel) { levelSel.value = 'all'; syncSelectEl(levelSel); }
+    if (queryInp) queryInp.value = '';
     refreshTopicWidget(root, ctx);
     onChange?.();
   });
@@ -200,6 +239,7 @@ export function emptyState(title, hint = '') {
 export function formatDate(ts) {
   if (!ts) return '—';
   const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 

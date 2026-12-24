@@ -3,17 +3,26 @@ import { icon } from '../ui/icons.js';
 import { esc, speakBtn, bindSpeak } from '../ui/common.js';
 import { runDrill } from './drill.js';
 
+const pluralRu = (n, one, few, many) => {
+  const mod10 = n % 10, mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${n} ${one}`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} ${few}`;
+  return `${n} ${many}`;
+};
+
 export function renderGrammar(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup = null;
 
   function list() {
+    ctx.cleanup?.();
+    ctx.cleanup = null;
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('grid', 'head-ico')}<span>Грамматика-тренажёр</span></h1>
       <p class="lead">Правила объясняются по-русски, а упражнения генерируются из слов вашего корпуса. Ошибка сразу показывает причину.</p>
       <button class="btn primary" id="allRules" style="margin-bottom:16px">Смешанная тренировка (10 вопросов)</button>
       <div class="grid cols2">${GRAMMAR_RULES.map((r) => `<div class="card">
-        <div class="row between"><span class="pill accent">${r.level}</span><span class="small muted">${r.examples.length} примера</span></div>
+        <div class="row between"><span class="pill accent">${r.level}</span><span class="small muted">${pluralRu(r.examples.length, 'пример', 'примера', 'примеров')}</span></div>
         <h3 style="margin-top:10px">${esc(r.title)}</h3>
         <p class="small muted" style="margin:0 0 10px">${esc(r.rule)}</p>
         <div class="tiny">${r.examples.map(([de, ru]) => `<div><strong>${esc(de)}</strong> — ${esc(ru)} ${speakBtn(de, ctx)}</div>`).join('')}</div>
@@ -23,25 +32,28 @@ export function renderGrammar(root, ctx) {
     bindSpeak(root, ctx);
     root.querySelectorAll('[data-rule]').forEach((b) => b.addEventListener('click', () => {
       const r = GRAMMAR_RULES.find((x) => x.id === b.dataset.rule);
-      const qs = Array.from({ length: 10 }, () => r.gen()).filter(Boolean);
-      start(qs, r.title);
+      startGen(() => Array.from({ length: 10 }, () => r.gen()).filter(Boolean), r.title);
     }));
     root.querySelector('#allRules').addEventListener('click', () => {
-      const qs = Array.from({ length: 10 }, () => {
+      startGen(() => Array.from({ length: 10 }, () => {
         const r = GRAMMAR_RULES[Math.floor(Math.random() * GRAMMAR_RULES.length)];
         return r.gen();
-      }).filter(Boolean);
-      start(qs, 'Грамматика · смешанно');
+      }).filter(Boolean), 'Грамматика · смешанно');
     });
   }
 
-  function start(questions, title) {
-    runDrill(root, ctx, {
-      questions, mode: 'grammar', title,
+  function startGen(makeQs, title) {
+    const run = () => runDrill(root, ctx, {
+      questions: makeQs(),
+      mode: 'grammar',
+      title,
       subtitle: 'Выберите правильную форму — объяснение появится после ответа',
       scheduleSrs: true,
       backLabel: 'К правилам',
+      onBack: list,
+      onRestart: run,
     });
+    run();
   }
 
   list();

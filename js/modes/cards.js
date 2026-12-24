@@ -1,4 +1,4 @@
-import { reviewCard, summarize, isDue, pluralDays } from '../srs.js';
+import { reviewCard, summarize, isDue, isNewCard, newCardState } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
 import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
@@ -64,15 +64,18 @@ export function renderCards(root, ctx) {
 function startSession(root, entries, ctx) {
   const now = Date.now();
   const st = getSettings();
-  const due = entries.filter((e) => { const s = getCardState(e.id); return s && s.due <= now; });
-  const fresh = entries.filter((e) => !getCardState(e.id));
+  const reviewLimit = Math.max(1, st.reviewPerSession || 30);
+  const newLimit = Math.max(1, st.newPerSession || 12);
+  const due = entries.filter((e) => isDue(getCardState(e.id), now));
+  const fresh = entries.filter((e) => isNewCard(getCardState(e.id)));
   const queue = [
-    ...shuffle(due),
-    ...shuffle(fresh).slice(0, st.newPerSession || 12),
+    ...shuffle(due).slice(0, reviewLimit),
+    ...shuffle(fresh).slice(0, newLimit),
   ];
   if (!queue.length) return;
   document.activeElement?.blur?.();
   let i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = queue.length;
+  const requeued = new Map();
 
   const cardFor = (entry) => {
     const direction = ctx.cardDir === 'mix'
@@ -100,7 +103,7 @@ function startSession(root, entries, ctx) {
          ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`;
     const previews = flipped ? RATINGS.map(([key, label, cls], ri) => {
-      const { label: span } = reviewCard(getCardState(entry.id) || { state: 'new', step: 0, interval: 0, ease: 2.5, due: now }, key);
+      const { label: span } = reviewCard(getCardState(entry.id) || newCardState(now), key);
       return `<button class="btn ${cls}" data-rate="${key}"><strong>${label}</strong><small><span class="kbd">${ri + 1}</span> ${esc(span)}</small></button>`;
     }).join('') : '';
 
@@ -155,10 +158,20 @@ function startSession(root, entries, ctx) {
   function rate(key) {
     if (!flipped) return;
     const ok = key !== 'again';
-    schedule(current.entry.id, key);
+    const entryId = current.entry.id;
+    schedule(entryId, key);
     recordAnswer(ok);
-    if (ok) clearMistake(current.entry.id);
-    else addMistake(current.entry.id, 'cards');
+    if (ok) clearMistake(entryId);
+    else {
+      addMistake(entryId, 'cards');
+      const times = requeued.get(entryId) || 0;
+      if (times < 2) {
+        requeued.set(entryId, times + 1);
+        const insertAt = Math.min(queue.length, i + 4);
+        queue.splice(insertAt, 0, current.entry);
+        sessionMax++;
+      }
+    }
     if (ok) sessionCorrect++;
     done++;
     i++;

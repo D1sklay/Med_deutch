@@ -1,10 +1,12 @@
 import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
 import { THEMES, resolveTheme, themeIcon } from './ui/themes.js';
-import { enhanceSelects } from './ui/select.js';
-import { primeSpeech } from './audio.js';
+import { enhanceSelects, cleanupSelects } from './ui/select.js';
+import { cleanupFilters } from './ui/common.js';
+import { primeSpeech, cancelRecognition } from './audio.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
+import { isDue } from './srs.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
 import { buildQuestions } from './exercises.js';
 import { runDrill } from './modes/drill.js';
@@ -58,6 +60,9 @@ const BOTTOM = [
   ['__menu', 'more', 'Ещё'],
 ];
 
+const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '' });
+const modeFilters = new Map();
+
 const view = document.getElementById('view');
 const sidebar = document.getElementById('sidebar');
 const backdrop = document.getElementById('backdrop');
@@ -65,8 +70,24 @@ const bottomNav = document.getElementById('bottomNav');
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
+let swRegistration = null;
+let waitingSW = null;
+let userRequestedReload = false;
+
 const ctx = {
-  filter: { track: 'all', level: 'all', topic: 'all', query: '' },
+  mode: 'home',
+  filter: defaultFilter(),
+  setFilter: (patch, mode = ctx.mode) => {
+    const cur = modeFilters.get(mode) || defaultFilter();
+    const next = { ...cur, ...patch };
+    modeFilters.set(mode, next);
+    if (mode === ctx.mode) ctx.filter = next;
+  },
+  resetFilter: (mode = ctx.mode) => {
+    const next = defaultFilter();
+    modeFilters.set(mode, next);
+    if (mode === ctx.mode) ctx.filter = next;
+  },
   cardDir: 'ru_de',
   cleanup: null,
   getEntry: (id) => getEntry(id, getState().custom),
@@ -82,8 +103,29 @@ const ctx = {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
   },
+  checkForUpdate: async () => {
+    if (!swRegistration) return { status: 'unregistered' };
+    if (waitingSW || swRegistration.waiting) {
+      waitingSW = waitingSW || swRegistration.waiting;
+      return { status: 'ready' };
+    }
+    await swRegistration.update();
+    if (waitingSW || swRegistration.waiting) {
+      waitingSW = waitingSW || swRegistration.waiting;
+      return { status: 'ready' };
+    }
+    return { status: 'current' };
+  },
+  applyUpdate: () => {
+    const worker = waitingSW || swRegistration?.waiting;
+    if (!worker) return false;
+    userRequestedReload = true;
+    worker.postMessage({ type: 'SKIP_WAITING' });
+    return true;
+  },
   go: (mode) => {
     stopSpeaking();
+    cancelRecognition();
     if (location.hash === `#${mode}`) render();
     else location.hash = `#${mode}`;
   },
@@ -94,10 +136,14 @@ const ctx = {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.meta);
   },
   startSession: (mode, entries) => {
-    const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, entries, Math.min(15, entries.length), {});
-    if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
-    ctx.cleanup?.();
-    runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору' });
+    const pool = [...entries];
+    const run = () => {
+      const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, pool, Math.min(15, pool.length), {});
+      if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
+      ctx.cleanup?.();
+      runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
+    };
+    run();
   },
 };
 
@@ -116,18 +162,28 @@ function buildNav() {
   }));
 }
 
+const menuBtn = document.getElementById('menuBtn');
+menuBtn.innerHTML = icon('menu');
+menuBtn.setAttribute('aria-label', 'Открыть меню');
+menuBtn.setAttribute('aria-controls', 'sidebar');
+menuBtn.setAttribute('aria-expanded', 'false');
+
 function openMenu() {
   sidebar.classList.add('open');
   backdrop.hidden = false;
+  menuBtn.setAttribute('aria-expanded', 'true');
+  menuBtn.setAttribute('aria-label', 'Закрыть меню');
 }
 function closeMenu() {
   sidebar.classList.remove('open');
   backdrop.hidden = true;
+  menuBtn.setAttribute('aria-expanded', 'false');
+  menuBtn.setAttribute('aria-label', 'Открыть меню');
 }
 backdrop.addEventListener('click', closeMenu);
-document.getElementById('menuBtn').innerHTML = icon('menu');
-document.getElementById('menuBtn').addEventListener('click', () =>
+menuBtn.addEventListener('click', () =>
   sidebar.classList.contains('open') ? closeMenu() : openMenu());
+
 const themeBtn = document.getElementById('themeBtn');
 const themePopover = document.getElementById('themePopover');
 const swatchesHTML = (t) => `<span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
@@ -159,7 +215,12 @@ themeBtn.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (!themePopover.hidden && !themePopover.contains(e.target) && e.target !== themeBtn) closeThemeMenu();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeThemeMenu(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeThemeMenu();
+    closeMenu();
+  }
+});
 const speechBtn = document.getElementById('speechStatus');
 const updateShellIcons = () => {
   const t = resolveTheme(getSettings().theme);
@@ -179,10 +240,7 @@ function updateBadges() {
   const st = getState();
   const entries = allEntries(st.custom);
   const now = Date.now();
-  const due = entries.filter((e) => {
-    const s = st.srs[e.id];
-    return s && s.due <= now;
-  }).length;
+  const due = entries.filter((e) => isDue(st.srs[e.id], now)).length;
   const badges = {
     cards: due || '',
     mistakes: Object.keys(st.mistakes).length || '',
@@ -203,10 +261,17 @@ function currentMode() {
 }
 
 function render() {
+  stopSpeaking();
+  cancelRecognition();
   ctx.cleanup?.();
   ctx.cleanup = null;
+  cleanupFilters();
+  cleanupSelects();
   view.onkeydown = null;
   const mode = currentMode();
+  ctx.mode = mode;
+  if (!modeFilters.has(mode)) modeFilters.set(mode, defaultFilter());
+  ctx.filter = modeFilters.get(mode);
   updateSpeechStatus();
   ctx.applyTheme();
   updateShellIcons();
@@ -227,7 +292,7 @@ function render() {
   }
   enhanceSelects(view);
   updateBadges();
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', render);
@@ -248,10 +313,26 @@ if (typeof MutationObserver !== 'undefined') {
 
 const nav = globalThis.navigator || window.navigator;
 if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
-  const hadController = !!nav.serviceWorker.controller;
+  const watchWaiting = (reg) => {
+    if (reg.waiting && nav.serviceWorker.controller) {
+      waitingSW = reg.waiting;
+    }
+    reg.addEventListener?.('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener?.('statechange', () => {
+        if (installing.state === 'installed' && nav.serviceWorker.controller) {
+          waitingSW = installing;
+          if (typeof ctx.toast === 'function') ctx.toast('Доступна новая версия (можно применить в Настройках)');
+        }
+      });
+    });
+  };
   window.addEventListener('load', () => {
     nav.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
+        swRegistration = reg;
+        watchWaiting(reg);
         // Проверяем обновление при возвращении на вкладку, чтобы не ждать 24 часа.
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) reg.update().catch(() => {});
@@ -259,16 +340,15 @@ if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
       })
       .catch(() => { /* офлайн не критичен */ });
 
-    // Новый SW активировался и взял управление → показываем свежую версию.
-    // Перезагружаем один раз за сессию: состояние SRS хранится в localStorage,
-    // поэтому активная сессия не теряет уже сохранённые ответы.
+    // Никогда не перезагружаем страницу посреди активной сессии без согласия пользователя.
     nav.serviceWorker.addEventListener('controllerchange', () => {
-      let reloaded = false;
-      try { reloaded = sessionStorage.getItem('dk-sw-reloaded') === '1'; } catch (_) {}
-      if (reloaded || !hadController) return;
-      try { sessionStorage.setItem('dk-sw-reloaded', '1'); } catch (_) {}
-      if (typeof ctx.toast === 'function') ctx.toast('Установлена новая версия · обновляю страницу');
-      setTimeout(() => window.location.reload(), 250);
+      waitingSW = null;
+      if (!userRequestedReload) {
+        if (typeof ctx.toast === 'function') ctx.toast('Обновление готово — применится при следующем запуске');
+        return;
+      }
+      userRequestedReload = false;
+      window.location.reload();
     });
   });
 }
