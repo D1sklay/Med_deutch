@@ -24,15 +24,19 @@ export function renderLessons(root, ctx) {
         const items = LESSONS.filter((l) => l.level === lv);
         if (!items.length) return '';
         return `<div class="section"><h2>${lv}${lv === 'A0' ? ' · фундамент до А1' : ''}</h2>
-          <div class="grid cols2">${items.map((l, i) => `<div class="card clickable lesson-tile" data-id="${l.id}">
+          <div class="grid cols2">${items.map((l, i) => `<div class="card clickable lesson-tile" data-id="${l.id}" tabindex="0" role="button">
             <div class="row between"><span class="pill ${isDone('doneLessons', l.id) ? 'ok' : ''}">${isDone('doneLessons', l.id) ? '✓ пройден' : `${l.items.length} слов`}</span><span class="small muted">${esc(l.track === 'klinik' ? 'Клиника' : l.track === 'alltag' ? 'Быт' : 'Фундамент')}</span></div>
             <h3 style="margin-top:10px">${i + 1}. ${esc(l.title)}</h3>
             <div class="small muted">${esc(l.intro.slice(0, 105))}${l.intro.length > 105 ? '…' : ''}</div>
           </div>`).join('')}</div></div>`;
       }).join('')}
     </div>`;
-    root.querySelectorAll('.lesson-tile').forEach((tile) =>
-      tile.addEventListener('click', () => openLesson(tile.dataset.id)));
+    root.querySelectorAll('.lesson-tile').forEach((tile) => {
+      tile.addEventListener('click', () => openLesson(tile.dataset.id));
+      tile.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLesson(tile.dataset.id); }
+      });
+    });
   }
 
   function openLesson(id) {

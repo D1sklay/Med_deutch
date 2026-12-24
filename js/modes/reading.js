@@ -34,14 +34,19 @@ export function renderReading(root, ctx) {
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('reading', 'head-ico')}<span>Чтение с подсказкой</span></h1>
       <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение.</p>
-      <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}">
+      <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}" tabindex="0" role="button">
         <div class="row between"><span class="pill ${t.track === 'klinik' ? 'accent' : ''}">${t.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
           <span class="pill ${isDone('doneTexts', t.id) ? 'ok' : ''}">${isDone('doneTexts', t.id) ? '✓ прочитано' : t.level}</span></div>
         <h3 style="margin-top:10px">${esc(t.title)}</h3>
         <div class="small muted">${esc(t.ruTitle)} · ${t.questions.length} вопроса</div>
       </div>`).join('')}</div>
     </div>`;
-    root.querySelectorAll('.read-tile').forEach((t) => t.addEventListener('click', () => open(t.dataset.id)));
+    root.querySelectorAll('.read-tile').forEach((t) => {
+      t.addEventListener('click', () => open(t.dataset.id));
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(t.dataset.id); }
+      });
+    });
   }
 
   function open(id) {
@@ -64,7 +69,7 @@ export function renderReading(root, ctx) {
         </div>
         <div class="card" style="margin-top:16px">
           <div class="text-body">${tokens.map((tk) => tk.entry
-            ? `<span class="hit" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
+            ? `<span class="hit" tabindex="0" role="button" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
             : esc(tk.raw)).join(' ')}</div>
           <div class="row" style="margin-top:16px"><button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button>
           <span class="small muted">Нажимайте на подчёркнутые слова</span></div>
@@ -92,10 +97,13 @@ export function renderReading(root, ctx) {
       bindSpeak(root, ctx);
       root.querySelector('#backRead').addEventListener('click', list);
       root.querySelector('#transBtn').addEventListener('click', () => { showTranslation = !showTranslation; render(glossEntry); });
-      root.querySelectorAll('[data-gloss]').forEach((h) => h.addEventListener('click', () => {
-        const e = entries.find((x) => x.id === h.dataset.gloss);
-        render(e);
-      }));
+      root.querySelectorAll('[data-gloss]').forEach((h) => {
+        const show = () => render(entries.find((x) => x.id === h.dataset.gloss));
+        h.addEventListener('click', show);
+        h.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); }
+        });
+      });
       root.querySelector('#addCardBtn')?.addEventListener('click', () => {
         const added = scheduleNew(glossEntry.id);
         ctx.toast(added ? `«${glossEntry.de}» добавлено в повторение` : `«${glossEntry.de}» уже в повторении`);

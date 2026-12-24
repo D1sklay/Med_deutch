@@ -19,7 +19,7 @@ export function renderDialogues(root, ctx) {
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
-      <div class="grid cols2">${DIALOGUES.map((d) => `<div class="card clickable dlg-tile" data-id="${d.id}">
+      <div class="grid cols2">${DIALOGUES.map((d) => `<div class="card clickable dlg-tile" data-id="${d.id}" tabindex="0" role="button">
         <div class="row between"><span class="pill ${d.track === 'klinik' ? 'accent' : ''}">${d.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
           <span class="pill ${isDone('doneDialogues', d.id) ? 'ok' : ''}">${isDone('doneDialogues', d.id) ? '✓ пройден' : d.level}</span></div>
         <h3 style="margin-top:10px">${esc(d.title)}</h3>
@@ -27,7 +27,12 @@ export function renderDialogues(root, ctx) {
         <div class="tiny muted" style="margin-top:8px">${d.lines.filter((l) => l.who === 'ich').length} ваших реплик</div>
       </div>`).join('')}</div>
     </div>`;
-    root.querySelectorAll('.dlg-tile').forEach((t) => t.addEventListener('click', () => open(t.dataset.id)));
+    root.querySelectorAll('.dlg-tile').forEach((t) => {
+      t.addEventListener('click', () => open(t.dataset.id));
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(t.dataset.id); }
+      });
+    });
   }
 
   function open(id) {

@@ -177,6 +177,27 @@ await check('чтение: повторное «в повторение» не �
   assert.equal(store.getCardState(id).due, due1, 'due сдвинулся при повторном клике');
 });
 
+await check('уроки и чтение: плитки и глоссы открываются с клавиатуры', () => {
+  const enter = (el) => {
+    const e = new window.Event('keydown', { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'key', { value: 'Enter' });
+    el.dispatchEvent(e);
+  };
+  go('lessons');
+  const tile = view.querySelector('.lesson-tile');
+  assert.equal(tile.getAttribute('tabindex'), '0');
+  assert.equal(tile.getAttribute('role'), 'button');
+  enter(tile);
+  assert.ok(view.querySelector('#checkLesson'), 'Enter не открыл урок');
+
+  go('reading');
+  click('.read-tile');
+  const hit = view.querySelector('[data-gloss]');
+  assert.equal(hit.getAttribute('tabindex'), '0');
+  enter(hit);
+  assert.ok(view.querySelector('#addCardBtn'), 'Enter не открыл глоссу');
+});
+
 console.log('5. Дизайн-система');
 await check('все CSS-переменные определены', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
