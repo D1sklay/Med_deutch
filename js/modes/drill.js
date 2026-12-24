@@ -18,7 +18,18 @@ export function runDrill(root, ctx, cfg) {
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
   let timeLeft = seconds, timer = null;
-  let buildTokens = [], buildUsed = [], q = null;
+  let buildTokens = [], buildUsed = [], q = null, keyHandler = null;
+
+  function setKeyHandler(fn) {
+    if (keyHandler) document.removeEventListener('keydown', keyHandler);
+    keyHandler = fn;
+    if (fn) document.addEventListener('keydown', fn);
+  }
+  ctx.cleanup = () => {
+    stopTimer();
+    if (keyHandler) document.removeEventListener('keydown', keyHandler);
+    keyHandler = null;
+  };
 
   const total = questions.length;
   if (!total) {
@@ -31,7 +42,7 @@ export function runDrill(root, ctx, cfg) {
 
   function finish() {
     stopTimer();
-    root.onkeydown = null;
+    setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed) recordSprint(correct);
     if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
@@ -121,6 +132,7 @@ export function runDrill(root, ctx, cfg) {
       setTimeout(() => ctx.speak(q.speak, q.dictation), 220);
     }
 
+    document.activeElement?.blur?.();
     const autoFocus = root.querySelector('#answerInput');
     if (autoFocus && !('ontouchstart' in window)) autoFocus.focus();
 
@@ -159,15 +171,18 @@ export function runDrill(root, ctx, cfg) {
       });
     }
 
-    root.onkeydown = (e) => {
-      if (e.key.toLowerCase() === 't' && q.speak) { ctx.speak(q.speak, true); return; }
+    setKeyHandler((e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
       if (q.kind === 'choice' && !locked && /^[1-4]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
-        if (o) submit(o);
-      } else if (e.key === 'Enter' && locked) {
+        if (o) { e.preventDefault(); submit(o); }
+      } else if (e.key === 'Enter' && locked && tag !== 'BUTTON') {
         e.preventDefault(); next();
       }
-    };
+    });
   }
 
   function renderSlot() {

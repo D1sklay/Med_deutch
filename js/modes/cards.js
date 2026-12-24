@@ -58,6 +58,7 @@ function startSession(root, entries, ctx) {
     ...shuffle(fresh).slice(0, st.newPerSession || 12),
   ];
   if (!queue.length) return;
+  document.activeElement?.blur?.();
   let i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = queue.length;
 
   const cardFor = (entry) => {
@@ -113,11 +114,20 @@ function startSession(root, entries, ctx) {
     root.querySelector('#flipBtn')?.addEventListener('click', flip);
     root.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', () => rate(b.dataset.rate)));
 
-    root.onkeydown = (e) => {
-      if (e.key.toLowerCase() === 't') { ctx.speak(entry.de, true); return; }
-      if (!flipped && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); flip(); }
-      else if (flipped && /^[1-4]$/.test(e.key)) rate(RATINGS[+e.key - 1][0]);
+    // Горячие клавиши живут на document: после перерисовки фокус часто уходит на body,
+    // и обработчик на #view перестаёт получать события.
+    ctx.cleanup?.();
+    const onKey = (e) => {
+      if (e.repeat) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = e.key;
+      if (k.toLowerCase() === 't') { e.preventDefault(); ctx.speak(current.entry.de, true); return; }
+      if (!flipped && (k === ' ' || k === 'Enter')) { e.preventDefault(); flip(); return; }
+      if (flipped && /^[1-4]$/.test(k)) { e.preventDefault(); rate(RATINGS[+k - 1][0]); return; }
     };
+    document.addEventListener('keydown', onKey);
+    ctx.cleanup = () => document.removeEventListener('keydown', onKey);
     if (ctx.getSettings().autoSpeak && ((!toGerman && !flipped) || (toGerman && flipped))) ctx.speak(entry.de, false);
   }
 
@@ -144,7 +154,8 @@ function startSession(root, entries, ctx) {
   }
 
   function finish() {
-    root.onkeydown = null;
+    ctx.cleanup?.();
+    ctx.cleanup = null;
     const pct = Math.round((sessionCorrect / sessionMax) * 100);
     root.innerHTML = `<div class="section" style="max-width:580px;margin:0 auto">
       <h1>Сессия завершена</h1>
