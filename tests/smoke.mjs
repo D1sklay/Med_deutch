@@ -27,8 +27,8 @@ globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = te
 globalThis.confirm = () => true;
 
 let passed = 0;
-const check = (label, fn) => {
-  try { fn(); passed++; console.log('  ✓', label); }
+const check = async (label, fn) => {
+  try { await fn(); passed++; console.log('  ✓', label); }
   catch (e) { console.error('  ✕', label, '\n', e.stack || e); process.exitCode = 1; }
 };
 
@@ -59,11 +59,11 @@ const go = (mode) => {
 console.log('1. Все разделы навигации');
 const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build',
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
-for (const mode of MODES) check(`раздел ${mode}`, () => go(mode));
+for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
 
 console.log('2. Упражнения');
 for (const mode of ['quiz','typing','build','dictation','article','plural','numbers','sprint','mistakes']) {
-  check(`раунд ${mode}`, () => {
+  await check(`раунд ${mode}`, () => {
     go(mode);
     click('#startBtn');
     if (view.querySelector('[data-opt]')) {
@@ -84,13 +84,13 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
 }
 
 console.log('3. Карточки: направления и клавиатура');
-check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
+await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {
   const node = view.querySelector(sel);
   Object.defineProperty(node, 'value', { value, configurable: true });
   node.dispatchEvent(new window.Event('change', { bubbles: true }));
 };
-check('RU→DE: на обороте немецкое слово', () => {
+await check('RU→DE: на обороте немецкое слово', () => {
   go('cards');
   setSelect('#dirSel', 'ru_de');
   click('#startBtn');
@@ -99,7 +99,7 @@ check('RU→DE: на обороте немецкое слово', () => {
   assert.ok(view.querySelector('.word-de.lg'), 'нет немецкого ответа');
   assert.ok(view.querySelector('[data-rate="good"]'), 'нет оценок');
 });
-check('DE→RU: на лицевой немецкое, на обороте русский перевод', () => {
+await check('DE→RU: на лицевой немецкое, на обороте русский перевод', () => {
   go('cards');
   setSelect('#dirSel', 'de_ru');
   click('#startBtn');
@@ -110,7 +110,7 @@ check('DE→RU: на лицевой немецкое, на обороте рус
   assert.ok(view.querySelector('.back-ru'), 'нет русского перевода на обороте');
   assert.ok(view.querySelector('.back-ru').textContent.trim().length > 1);
 });
-check('клавиши Пробел / Enter / 1–4 работают в сессии карточек', () => {
+await check('клавиши Пробел / Enter / 1–4 работают в сессии карточек', () => {
   go('cards');
   click('#startBtn');
   assert.equal(view.querySelector('[data-rate]'), null);
@@ -124,35 +124,35 @@ check('клавиши Пробел / Enter / 1–4 работают в сесс�
 });
 
 console.log('4. Остальные сценарии');
-check('уроки: открытие и проверка', () => {
+await check('уроки: открытие и проверка', () => {
   go('lessons');
   click('.lesson-tile');
   click('#checkLesson');
   assert.ok(view.querySelector('[data-opt]'));
 });
-check('диалоги: выбор реплики и разбор', () => {
+await check('диалоги: выбор реплики и разбор', () => {
   go('dialogues');
   click('.dlg-tile');
   click('[data-ci]');
   assert.ok(view.querySelector('#dlgNext'));
 });
-check('чтение: глосса и вопрос', () => {
+await check('чтение: глосса и вопрос', () => {
   go('reading');
   click('.read-tile');
   if (view.querySelector('[data-gloss]')) click('[data-gloss]');
   if (view.querySelector('[data-qo]')) click('[data-qo]');
 });
-check('грамматика: генератор правил', () => {
+await check('грамматика: генератор правил', () => {
   go('grammar');
   click('[data-rule]');
   assert.ok(view.querySelector('[data-opt]'));
 });
-check('shadowing: запуск сессии', () => {
+await check('shadowing: запуск сессии', () => {
   go('shadow');
   click('#startBtn');
   assert.ok(view.querySelector('#micBtn'));
 });
-check('словарь: добавление своей карточки', () => {
+await check('словарь: добавление своей карточки', () => {
   go('dictionary');
   click('#toggleForm');
   const form = view.querySelector('#addForm');
@@ -163,8 +163,18 @@ check('словарь: добавление своей карточки', () => 
   assert.ok(view.innerHTML.includes('Testbefund'));
 });
 
-console.log('5. Статические файлы');
-check('все ссылки из index.html и sw.js существуют', () => {
+console.log('5. Корпус словаря');
+await check('новые темы и уникальность id', async () => {
+  const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
+  assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);
+  assert.equal(Object.keys(BY_ID).length, VOCAB.length, 'есть дубли id');
+  assert.ok(TOPICS.klinik_gesundheitswesen && TOPICS.klinik_versorgung, 'нет новых тем');
+  assert.ok(BY_ID['klinik_notfall__der_krankenwagen'], 'нет der Krankenwagen');
+  assert.ok(BY_ID['klinik_gesundheitswesen__die_wohltätigkeitswebsite'] || VOCAB.some(e => e.de === 'die Wohltätigkeitswebsite'));
+});
+
+console.log('6. Статические файлы');
+await check('все ссылки из index.html и sw.js существуют', () => {
   const urls = new Set([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]));
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   for (const m of sw.matchAll(/'(\.\/[^']+)'/g)) urls.add(m[1]);
@@ -174,5 +184,5 @@ check('все ссылки из index.html и sw.js существуют', () =>
   }
 });
 
-check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
+await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);
