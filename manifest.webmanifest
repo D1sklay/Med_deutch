@@ -6,12 +6,12 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0e1420",
-  "theme_color": "#0e1420",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
   "orientation": "any",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%230e1420'/%3E%3Cpath d='M84 40h24v44h44v24h-44v44H84v-44H40V84h44z' fill='%2335d0ba'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%230b1220'/%3E%3Cpath d='M84 40h24v44h44v24h-44v44H84v-44H40V84h44z' fill='%2335d0ba'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
       "purpose": "any maskable"

@@ -62,6 +62,10 @@ export function renderSettings(root, ctx) {
       <h2>О приложении</h2>
       <p class="small muted">Deutsch Klinik — личный офлайн-тренажёр немецкого для врача уровня A0–A2: бытовой и клинический язык в одном месте, без аккаунта, без сервера и без рекламы. Работает как установленное приложение (PWA) на телефоне и в браузере на компьютере.</p>
       <p class="tiny muted">Озвучка и распознавание речи используют возможности вашего браузера и операционной системы. Учебный материал не заменяет официальную подготовку к экзаменам (FSP / Kenntnisprüfung).</p>
+      <div class="row between" style="margin-top:14px">
+        <span class="tiny muted">Сборка: <span class="mono" id="appVersion">${esc(document.querySelector('meta[name="app-version"]')?.content || 'dev')}</span></span>
+        <button class="btn sm" id="checkUpdate">Проверить обновление</button>
+      </div>
     </div>
   </div>`;
 
@@ -96,6 +100,16 @@ export function renderSettings(root, ctx) {
     } catch (err) {
       ctx.toast('Ошибка импорта: ' + err.message);
     }
+  });
+  root.querySelector('#checkUpdate').addEventListener('click', async () => {
+    const nav = globalThis.navigator || window.navigator;
+    if (!nav || !('serviceWorker' in nav)) { ctx.toast('Офлайн-режим недоступен в этом браузере'); return; }
+    try {
+      const reg = await nav.serviceWorker.getRegistration();
+      if (!reg) { ctx.toast('Приложение не установлено как PWA'); return; }
+      await reg.update();
+      ctx.toast(reg.waiting ? 'Найдена новая версия — перезагрузите страницу' : 'У вас актуальная версия');
+    } catch (_) { ctx.toast('Не удалось проверить обновление'); }
   });
   root.querySelector('#resetBtn').addEventListener('click', () => {
     if (confirm('Удалить весь прогресс, ошибки и свои карточки? Это нельзя отменить.')) {

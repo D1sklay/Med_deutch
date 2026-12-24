@@ -195,8 +195,29 @@ window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
 buildNav();
 render();
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+const nav = globalThis.navigator || window.navigator;
+if (nav && 'serviceWorker' in nav && location.protocol.startsWith('http')) {
+  const hadController = !!nav.serviceWorker.controller;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => { /* офлайн не критичен */ });
+    nav.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        // Проверяем обновление при возвращении на вкладку, чтобы не ждать 24 часа.
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) reg.update().catch(() => {});
+        });
+      })
+      .catch(() => { /* офлайн не критичен */ });
+
+    // Новый SW активировался и взял управление → показываем свежую версию.
+    // Перезагружаем один раз за сессию: состояние SRS хранится в localStorage,
+    // поэтому активная сессия не теряет уже сохранённые ответы.
+    nav.serviceWorker.addEventListener('controllerchange', () => {
+      let reloaded = false;
+      try { reloaded = sessionStorage.getItem('dk-sw-reloaded') === '1'; } catch (_) {}
+      if (reloaded || !hadController) return;
+      try { sessionStorage.setItem('dk-sw-reloaded', '1'); } catch (_) {}
+      if (typeof ctx.toast === 'function') ctx.toast('Установлена новая версия · обновляю страницу');
+      setTimeout(() => window.location.reload(), 250);
+    });
   });
 }
