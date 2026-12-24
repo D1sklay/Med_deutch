@@ -44,22 +44,40 @@ export const entryId = (topic, de) => `${topic}__${slug(de)}`;
 const mk = (type, de, ru, track, level, topic, extra = {}) => ({
   id: `${topic}__${slug(de)}`,
   de, ru, type, track, level, topic,
-  article: null, plural: null, ex: null, tip: '',
+  article: null, stem: null, plural: null, ex: null, tip: '',
+  pluralOnly: false,
+  weak: false,
+  hasAdj: false,
   ...extra,
 });
 
 /** Существительное: артикль хранится отдельно, мн. число — без артикля */
-export const n = (article, stem, plural, ru, track, level, topic, exDe, exRu, tip = '') =>
+export const n = (article, stem, plural, ru, track, level, topic, exDe, exRu, tip = '', opts = {}) =>
   mk('noun', `${article} ${stem}`, ru, track, level, topic, {
-    article, stem, plural,
-    ex: exDe ? { de: exDe, ru: exRu } : null,
-    tip,
+    article,
+    stem,
+    plural,
+    ex: (exDe && exRu) ? { de: exDe.trim(), ru: exRu.trim() } : null,
+    tip: tip || '',
+    ...opts,
+  });
+
+/** Существительное, употребляемое только во множественном числе (Pluralwort, напр. die Kopfschmerzen) */
+export const np = (stem, ru, track, level, topic, exDe, exRu, tip = '') =>
+  mk('noun', `die ${stem}`, ru, track, level, topic, {
+    article: 'die',
+    stem,
+    plural: '-',
+    pluralOnly: true,
+    ex: (exDe && exRu) ? { de: exDe.trim(), ru: exRu.trim() } : null,
+    tip: tip || '',
   });
 
 /** Глагол */
 export const v = (de, ru, track, level, topic, exDe, exRu, tip = '') =>
   mk('verb', de, ru, track, level, topic, {
-    ex: exDe ? { de: exDe, ru: exRu } : null, tip,
+    ex: (exDe && exRu) ? { de: exDe.trim(), ru: exRu.trim() } : null,
+    tip: tip || '',
   });
 
 /** Прилагательное / наречие / предлог / союз / местоимение */
@@ -71,4 +89,4 @@ export const p = (de, ru, track, level, topic, tip = '') =>
   mk('phrase', de, ru, track, level, topic, { tip });
 
 export const pluralArticle = (article) => article === 'das' ? 'die' : 'die';
-export const nounWithPlural = (entry) => entry.plural ? `die ${entry.plural}` : '';
+export const nounWithPlural = (entry) => entry.plural && entry.plural !== '-' ? `die ${entry.plural}` : '';
