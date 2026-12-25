@@ -479,6 +479,36 @@ await check('диалоги: выбор реплики и разбор', () => {
   click('[data-ci]');
   assert.ok(view.querySelector('#dlgNext'));
 });
+await check('диалог проходится до конца: ответ → продолжение → следующий ход → финал', async () => {
+  const { DIALOGUES } = await import(path.join(ROOT, 'js/data/dialogues.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('dialogues');
+  const tile = view.querySelector('.dlg-tile');
+  click('.dlg-tile');
+  const dialogue = DIALOGUES.find((d) => view.textContent.includes(d.title));
+  assert.ok(dialogue, 'не удалось определить открытый диалог');
+  assert.ok(view.textContent.includes(dialogue.role), 'роль игрока не показана в шапке');
+  const myTurns = dialogue.lines.filter((line) => line.who === 'ich').length;
+  let steps = 0;
+  while (!view.querySelector('#dlgFinish')) {
+    steps++;
+    assert.ok(steps <= myTurns + 2, 'диалог не доходит до финала');
+    assert.equal(view.querySelectorAll('[data-ci]').length > 0, true, `на ходе ${steps} нет вариантов ответа`);
+    click('[data-ci]');
+    click('#dlgNext');
+    if (!view.querySelector('#dlgFinish')) {
+      assert.ok(view.querySelector('[data-ci]') || view.querySelector('#dlgFinish'), 'экран остановился после реплики собеседника');
+    }
+  }
+  assert.equal(steps, myTurns, `отвечено ходов ${steps}, в сценарии ${myTurns}`);
+  click('#dlgFinish');
+  assert.match(view.textContent, /Диалог завершён/);
+  assert.equal(store.getState().doneDialogues.includes(dialogue.id), true, 'пройденный диалог не отмечен');
+  store.resetAll();
+  void tile; void VOCAB;
+});
 await check('чтение: глосса и вопрос', () => {
   go('reading');
   click('.read-tile');
