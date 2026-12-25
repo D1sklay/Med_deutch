@@ -19,7 +19,7 @@ const formulaWordKey = (value) => String(value || '')
   .replace(/[^A-Za-zÄÖÜäöüß]/g, '').toLowerCase();
 
 /** Общий класс для обозначения и самой формы спрягаемого глагола. */
-function grammarHintHTML(hint) {
+function grammarHintHTML(hint, id = 'buildGrammarHint') {
   if (!hint) return '';
   const parts = String(hint.formula || '').split(' → ');
   let verbIndex = Number.isInteger(hint.verbIndex) ? hint.verbIndex : -1;
@@ -50,7 +50,8 @@ function grammarHintHTML(hint) {
     ruleHTML = ruleHTML.replace(/спрягаемый глагол/gi, (label) =>
       `<span class="grammar-verb" data-grammar-verb>${label}</span>`);
   }
-  return `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+  const idHTML = id ? ` id="${esc(id)}"` : '';
+  return `<div class="rule-hint"${idHTML} data-grammar-hint>
     <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(hint.title)}</strong></div>
     <div class="rule-hint__formula">${formulaHTML}</div>
     <p class="rule-hint__text">${ruleHTML}</p>
@@ -234,6 +235,9 @@ export function runDrill(root, ctx, cfg) {
     buildTokens = q.kind === 'build' ? normalizeBuildTokens(q.tokens, q.answer) : [];
     buildPunctuation = buildParts?.punctuation || '';
     buildPunctuationSeparator = buildParts?.separator || '';
+    const buildHint = q.kind === 'build'
+      ? grammarHintHTML(grammarHintFor(q.answer, q.entry) || q.grammarHint, 'buildHintContent')
+      : '';
     buildSplits = q.kind === 'build' ? analyzeBuildTokens(buildTokens) : [];
     buildUsed = [];
     buildUsedIdx = [];
@@ -263,9 +267,11 @@ export function runDrill(root, ctx, cfg) {
             : `<button class="token" data-ti="${i}">${esc(t)}</button>`;
         }).join('')}</div>
         <div class="row center" style="justify-content:center">
+          <button class="btn sm ghost" id="buildHintBtn" type="button" aria-expanded="false" aria-controls="buildHintBox">${icon('lightbulb')} Подсказка</button>
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
           <button class="btn primary" id="checkBtn">Проверить ↵</button>
-        </div>`;
+        </div>
+        <div id="buildHintBox" hidden>${buildHint}</div>`;
     } else {
       const hintBtn = q.hintWord || q.dictation
         ? `<button class="btn sm ghost" id="hintBtn" type="button">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
@@ -320,6 +326,7 @@ export function runDrill(root, ctx, cfg) {
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
         ${isPlural && q.ruleHint ? '<span><span class="kbd">H</span> правило</span>' : ''}
+        ${q.kind === 'build' ? '<span><span class="kbd">H</span> подсказка</span>' : ''}
         ${isChoice ? `<span><span class="kbd">1–${Math.min(9, q.options.length)}</span> выбор</span>` : ''}
       </div>
     </div>`;
@@ -342,6 +349,15 @@ export function runDrill(root, ctx, cfg) {
       btn.innerHTML = `${icon('lightbulb')} ${willShow ? 'Скрыть подсказку' : 'Подсказка: сценарий'}`;
       const inp = root.querySelector('#answerInput');
       if (inp && !inp.disabled && !('ontouchstart' in window)) inp.focus();
+    };
+    const toggleBuildHint = () => {
+      const box = root.querySelector('#buildHintBox');
+      const btn = root.querySelector('#buildHintBtn');
+      if (!box || !btn || locked) return;
+      const willShow = box.hidden;
+      box.hidden = !willShow;
+      btn.setAttribute('aria-expanded', String(willShow));
+      btn.innerHTML = `${icon('lightbulb')} ${willShow ? 'Скрыть подсказку' : 'Подсказка'}`;
     };
 
     document.activeElement?.blur?.();
@@ -372,6 +388,7 @@ export function runDrill(root, ctx, cfg) {
         renderSlot();
       });
       root.querySelector('#checkBtn')?.addEventListener('click', submitBuild);
+      root.querySelector('#buildHintBtn')?.addEventListener('click', toggleBuildHint);
     } else {
       root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
@@ -397,7 +414,12 @@ export function runDrill(root, ctx, cfg) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
-      if (e.key.toLowerCase() === 'h' && isPlural && !locked) { e.preventDefault(); toggleRuleHint(); return; }
+      if (e.key.toLowerCase() === 'h' && !locked && (isPlural || q.kind === 'build')) {
+        e.preventDefault();
+        if (q.kind === 'build') toggleBuildHint();
+        else toggleRuleHint();
+        return;
+      }
       if (isChoice && !locked && /^[1-9]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
@@ -599,7 +621,12 @@ export function runDrill(root, ctx, cfg) {
       inp.disabled = true;
       inp.classList.add(ok ? 'correct' : 'wrong');
     }
-    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #ruleHintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #ruleHintBtn, #buildHintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+    if (q.kind === 'build') {
+      const hintBox = root.querySelector('#buildHintBox');
+      if (hintBox) hintBox.hidden = true;
+      root.querySelector('#buildHintBtn')?.setAttribute('aria-expanded', 'false');
+    }
 
     const checked = isPlural
       ? checkAnswer(String(typed || '').trim().replace(/^die\s+/i, ''), q.entry.plural)

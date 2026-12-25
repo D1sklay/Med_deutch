@@ -322,7 +322,7 @@ await check('сборка фразы: глагол ставится осново
   host.remove();
 });
 
-await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
+await check('сборка фразы: подсказка по кнопке и разбор после ошибки', async () => {
   const [{ runDrill }, { grammarHintFor }] = await Promise.all([
     import('../js/modes/drill.js'),
     import('../js/exercises.js'),
@@ -377,6 +377,16 @@ await check('сборка фразы: грамматическая подска�
     getSettings: () => ({ beep: false }),
     autoSpeak: () => false, speak: () => true, toast: () => {}, getEntry: () => null,
   }, { mode: 'build', title: 'Сборка фразы', questions });
+
+  const preHintBox = host.querySelector('#buildHintBox');
+  assert.ok(preHintBox, 'нет контейнера подсказки сборки');
+  assert.equal(preHintBox.hidden, true, 'подсказка раскрылась без запроса');
+  assert.equal(host.querySelector('#buildGrammarHint'), null, 'автоподсказка появилась до ответа');
+  host.querySelector('#buildHintBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(preHintBox.hidden, false, 'кнопка не открыла подсказку');
+  assert.ok(host.querySelector('#buildHintContent'), 'в подсказке нет правила');
+  host.querySelector('#buildHintBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(preHintBox.hidden, true, 'повторный клик не закрыл подсказку');
 
   const chooseAll = () => {
     for (const token of [...host.querySelectorAll('#tokens [data-ti]')]) {
