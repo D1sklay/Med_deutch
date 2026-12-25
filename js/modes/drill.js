@@ -69,6 +69,25 @@ export function runDrill(root, ctx, cfg) {
   const sourceQuestions = restored ? restored.questions : cfg.questions;
   const questions = restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []);
 
+  // Пустая выборка: показываем понятный экран с возвратом, а не пустой shell
+  // без кнопок (иначе после «Начать» нельзя было вернуться к лаунчеру).
+  if (!questions.length) {
+    setEmptyState();
+    return;
+  }
+
+  function setEmptyState() {
+    root.innerHTML = `<div class="section"><div class="card" style="max-width:520px">
+      <h2>Нет вопросов для этой выборки</h2>
+      <p class="muted">Снимите часть фильтров или выберите другую тему — по текущим условиям нечего спрашивать.</p>
+      <div class="row"><button class="btn primary" id="emptyBackBtn">${esc(backLabel)}</button></div>
+    </div></div>`;
+    root.querySelector('#emptyBackBtn')?.addEventListener('click', () => {
+      if (cfg.onBack) cfg.onBack();
+      else ctx.go(mode || 'home');
+    });
+  }
+
   let idx = restored ? Math.min(restored.idx, questions.length) : 0;
   let correct = restored ? restored.correct : 0;
   let answered = restored ? restored.answered : 0;

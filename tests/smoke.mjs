@@ -93,6 +93,43 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
+await check('после завершения раунда возврат и перезапуск не падают', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('quiz');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  let guard = 0;
+  while (!view.querySelector('#backBtn') && guard++ < 40) {
+    if (view.querySelector('[data-opt]')) click('[data-opt]');
+    else if (view.querySelector('#answerInput')) {
+      view.querySelector('#answerInput').value = 'falsch';
+      click('#checkBtn');
+    } else if (view.querySelector('[data-ti]')) {
+      click('[data-ti]');
+      fillEndings();
+      click('#checkBtn');
+    }
+    click('#nextBtn');
+  }
+  assert.ok(view.querySelector('#backBtn'), 'раунд не дошёл до итогового экрана');
+  click('#backBtn');
+  assert.ok(view.querySelector('#resultsMount') && view.querySelector('#startBtn'), 'возврат с итогового экрана не вернул лаунчер');
+  store.resetAll();
+});
+await check('пустая выборка упражнения показывает экран с возвратом', async () => {
+  const { runDrill } = await import(path.join(ROOT, 'js/modes/drill.js'));
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let backs = 0;
+  runDrill(host, { getSettings: () => ({ beep: false }), toast: () => {}, getEntry: () => null }, {
+    mode: 'quiz', title: 'Тест', questions: [], persist: false, onBack: () => { backs++; },
+  });
+  assert.match(host.textContent, /Нет вопросов/, 'нет сообщения о пустой выборке');
+  host.querySelector('#emptyBackBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(backs, 1, 'кнопка возврата не сработала');
+  host.remove();
+});
 await check('множественное число: ввод ответа и скрытая подсказка со сценарием', () => {
   go('plural');
   click('#startBtn');

@@ -66,6 +66,13 @@ export function renderDrillLauncher(root, ctx, mode) {
   const renderResults = () => {
     ctx.cleanup?.();
     ctx.cleanup = null;
+    // runDrill().finish() заменяет содержимое root целиком, поэтому после
+    // завершённого раунда стабильного #resultsMount уже нет: сначала
+    // перерисовываем лаунчер, иначе возврат падает на null.innerHTML.
+    if (!root.querySelector('#resultsMount')) {
+      renderDrillLauncher(root, ctx, mode);
+      return;
+    }
     const entries = currentEntries(ctx);
     const articleEntries = entries.filter(canAskArticle);
     const pluralEntries = entries.filter(canAskPlural);
