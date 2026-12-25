@@ -94,6 +94,8 @@ function sanitizeMistakeEntry(raw) {
 }
 
 const GRAMMAR_MAX_ITEMS = 5;
+// Типы грамматических заданий, которые журнал умеет проигрывать повторно.
+const GRAMMAR_KINDS = new Set(['plural']);
 const clipStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /**
@@ -108,7 +110,12 @@ function sanitizeGrammarQuestion(raw) {
     ? raw.options.filter((o) => typeof o === 'string' && o.trim()).slice(0, 6).map((o) => o.slice(0, 120))
     : [];
   const entryId = clipStr(raw.entryId, 160).trim();
+  // kind нужен, чтобы повтор из журнала знал тип задания: у вопроса о
+  // множественном числе нет вариантов, ответ вводят в поле, и без kind
+  // он превращался в «choice без вариантов» — пустой экран.
+  const kind = GRAMMAR_KINDS.has(raw.kind) ? raw.kind : null;
   return {
+    kind,
     prompt,
     sub: clipStr(raw.sub, 300),
     answer: clipStr(raw.answer, 120),
@@ -758,8 +765,12 @@ function pruneCardFromSessions(id) {
         continue;
       }
       const at = Number.isInteger(session.i) ? session.i : 0;
+      // Удалённые элементы до текущей позиции сдвигают индекс: иначе после
+      // «Продолжить» открывался следующий элемент, а текущий пропускался.
+      const removedBefore = session.items.slice(0, at)
+        .filter((item) => (item?.entryId || item?.entry?.id) === id).length;
       session.items = kept;
-      session.i = Math.max(0, Math.min(kept.length - 1, at));
+      session.i = Math.max(0, Math.min(kept.length - 1, at - removedBefore));
       changed = true;
     }
   }

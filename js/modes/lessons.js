@@ -118,14 +118,15 @@ export function renderLessons(root, ctx) {
       }
       startLesson();
     });
-    root.querySelector('#resumeLessonBtn')?.addEventListener('click', () => startLesson(true));
+    root.querySelector('#resumeLessonBtn')?.addEventListener('click', () => startLesson());
 
-    function startLesson(forceResume = false) {
-      const practice = forceResume ? savedPractice : getActiveSession(practiceKeyOf(l));
-      const control = forceResume ? savedControl : getActiveSession(controlKeyOf(l));
-      if (practice) return startPractice(true);
-      if (control) return startControl(true);
-      if (!forceResume && getActiveSession(`drill:lessons:${l.id}`)) return startControl(true, true);
+    function startLesson() {
+      // Состояние читаем заново на каждый запуск: страница могла быть открыта до
+      // того, как сессия появилась, а старое сохранение без суффикса шага
+      // (drill:lessons:<id>) тоже должно подхватываться по «Продолжить».
+      if (getActiveSession(practiceKeyOf(l))) return startPractice(true);
+      if (getActiveSession(controlKeyOf(l))) return startControl(true);
+      if (getActiveSession(`drill:lessons:${l.id}`)) return startControl(true, true);
       return preview(0);
     }
 

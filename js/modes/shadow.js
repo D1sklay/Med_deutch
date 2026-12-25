@@ -70,9 +70,11 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
   const saved = resume ? getActiveSession(sessionKey) : null;
   const restored = saved?.kind === 'shadow' ? saved : null;
   if (restored) {
+    // Если карточка удалена, снимок entry её не воскрешает: для элемента с
+    // entryId источник истины — только корпус, снимок нужен лишь старым сессиям.
     items = restored.items.map((item) => ({
       ...item,
-      entry: (item.entryId ? ctx.getEntry(item.entryId) : null) || item.entry,
+      entry: item.entryId ? ctx.getEntry(item.entryId) : item.entry,
     })).filter((item) => item.text);
     // Свою карточку могли удалить: из очереди выпадают и элементы, чьей карточки
     // больше нет, — иначе ответ снова записывал бы прогресс по удалённому id.

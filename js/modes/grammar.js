@@ -3,6 +3,8 @@ import { icon } from '../ui/icons.js';
 import { esc, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { getActiveSession, getGrammarMistakes, clearGrammarJournal } from '../store.js';
+import { getEntry } from '../data/index.js';
+import { makePluralTyping } from '../exercises.js';
 import { formatSpan } from '../srs.js';
 
 const grammarSessionKey = (title) => `drill:grammar:${title}`;
@@ -14,11 +16,15 @@ const mixedQuestions = (n = 10) => Array.from({ length: n }, () => {
   const r = GRAMMAR_RULES[Math.floor(Math.random() * GRAMMAR_RULES.length)];
   return r.gen?.();
 }).filter(Boolean);
-const journalQuestions = (entries) => entries.flatMap(([ruleId, rec]) => (rec.items || []).map((q) => ({
-  ...q,
-  ruleId,
-  ruleTitle: rec.title || ruleId,
-})));
+const journalQuestions = (entries) => entries.flatMap(([ruleId, rec]) => (rec.items || []).map((q) => {
+  // Промах по множественному числу хранится без карточки: задание с полем
+  // ввода собираем из корпуса заново, иначе повтор упирается в пустой экран.
+  const base = q.kind === 'plural'
+    ? (q.entryId && getEntry(q.entryId) ? makePluralTyping(getEntry(q.entryId)) : null)
+    : q;
+  if (!base) return null;
+  return { ...base, ruleId, ruleTitle: rec.title || ruleId };
+}).filter(Boolean));
 
 const pluralRu = (n, one, few, many) => {
   const mod10 = n % 10, mod100 = n % 100;

@@ -203,6 +203,15 @@ test('журнал грамматики: хранит вопрос, не дуб�
   assert.equal(rec.items.filter((x) => x.prompt === 'вопрос 5').length, 1);
   assert.equal(rec.items[0].prompt, 'вопрос 5');
 
+  // Тип задания переживает сохранение в журнале: иначе повтор из журнала
+  // рисовал «choice без вариантов» и поля ввода не было вовсе.
+  store.addGrammarMistake('g_plural', 'Множественное число', {
+    kind: 'plural', lang: 'de', prompt: 'Напишите множественное число: der Chef',
+    sub: 'начальник', answer: 'die Chefs', explanation: 'der Chef → die Chefs', entryId: 'basis__der_chef',
+  });
+  assert.equal(store.getGrammarMistakes().g_plural.items[0].kind, 'plural');
+  store.clearGrammarMistake('g_plural');
+
   // верный ответ на посторонний вопрос правила ничего не списывает
   const before = JSON.stringify(store.getGrammarMistakes().g_sein);
   store.clearGrammarMistake('g_sein', 'совсем другой вопрос');

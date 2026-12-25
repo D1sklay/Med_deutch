@@ -766,6 +766,30 @@ await check('грамматика: журнал ошибок виден в сп�
   store.resetAll();
   go('home');
 });
+await check('грамматика: разбор промаха по множественному числу снова даёт поле ввода', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { makePluralTyping } = await import(path.join(ROOT, 'js/exercises.js'));
+  const { getEntry } = await import(path.join(ROOT, 'js/data/index.js'));
+  const { GRAMMAR_RULES } = await import(path.join(ROOT, 'js/data/grammar.js'));
+  store.resetAll();
+  const generated = GRAMMAR_RULES.find((r) => r.id === 'g_plural').gen();
+  const entry = getEntry(generated.entryId);
+  assert.ok(entry, 'нет карточки для пробы');
+  const question = makePluralTyping(entry);
+  assert.equal(question.kind, 'plural');
+  store.addGrammarMistake('g_plural', 'Множественное число существительных', question);
+  assert.equal(store.getGrammarMistakes().g_plural.items[0].kind, 'plural', 'тип задания не сохранился в журнале');
+  go('grammar');
+  click('[data-journal-rule="g_plural"]');
+  assert.ok(view.querySelector('#qCard'), 'повтор из журнала не открыл карточку вопроса');
+  assert.ok(view.querySelector('#answerInput'), 'у повтора нет поля ввода ответа');
+  const input = view.querySelector('#answerInput');
+  input.value = `die ${entry.plural}`;
+  click('#checkBtn');
+  assert.equal(store.getGrammarMistakes().g_plural, undefined, 'верный ответ не убрал промах из журнала');
+  store.resetAll();
+  go('home');
+});
 await check('«Мои ошибки»: журнал грамматики подключён ссылкой, а не смешан со словами', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   store.resetAll();
@@ -1331,6 +1355,51 @@ await check('drill мн. числа: неверный ответ даёт пре
   click('#checkBtn');
   assert.ok(view.querySelector('#feedbackSlot .feedback.bad'), `неверный ответ на «${promptText}» должен дать feedback.bad`);
 });
+await check('shadowing: удалённая карточка не возвращается из сохранённого снимка', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  const card = store.addCustomCard({ de: 'Alpha', ru: 'альфа', type: 'word', track: 'alltag', level: 'A1', topic: 'alltag_kommunikation' });
+  const snapshot = { id: card.id, de: 'Alpha', ru: 'альфа', type: 'word', track: 'alltag', level: 'A1', topic: 'alltag_kommunikation' };
+  // Состояние пришло из старого экспорта: карточки в корпусе уже нет, а снимок в сессии остался.
+  store.deleteCustomCard(card.id);
+  store.saveActiveSession('shadow', {
+    kind: 'shadow', mode: 'shadow', title: 'Shadowing',
+    items: [{ text: 'Alpha', ru: 'альфа', entryId: card.id, entry: snapshot }], i: 0, done: 0,
+  });
+  go('shadow');
+  click('#resumeShadowBtn');
+  assert.ok(!view.textContent.includes('Alpha'), 'удалённая карточка снова попала в shadowing');
+  assert.equal(store.getActiveSession('shadow'), null, 'устаревшая сессия не очищена');
+  assert.ok(store.getState().srs[card.id] === undefined, 'по удалённой карточке снова создан SRS');
+  go('home');
+  store.resetAll();
+});
+
+await check('shadowing: удаление карточки не пропускает текущий элемент', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  const card = store.addCustomCard({ de: 'Alpha', ru: 'альфа', type: 'word', track: 'alltag', level: 'A1', topic: 'alltag_kommunikation' });
+  store.saveActiveSession('shadow', {
+    kind: 'shadow', mode: 'shadow', title: 'Shadowing',
+    items: [
+      { text: 'Alpha', ru: 'альфа', entryId: card.id, entry: null },
+      { text: 'Hallo', ru: 'привет', entryId: 'basis__hallo', entry: null },
+      { text: 'Guten Tag', ru: 'добрый день', entryId: 'basis__guten_tag', entry: null },
+    ],
+    i: 1, done: 0,
+  });
+  store.deleteCustomCard(card.id);
+  const session = store.getActiveSession('shadow');
+  assert.equal(session.items.length, 2, 'удалённая карточка осталась в очереди');
+  assert.equal(session.i, 0, 'индекс не пересчитан: текущий элемент пропущен');
+  assert.equal(session.items[0].text, 'Hallo', 'после удаления открывается не тот элемент');
+  go('shadow');
+  click('#resumeShadowBtn');
+  assert.ok(view.textContent.includes('Hallo'), 'после продолжения показан пропущенный элемент');
+  go('home');
+  store.resetAll();
+});
+
 await check('shadowing: тихий onEnd без onResult/onError показывает ручную оценку', async () => {
   const w = window;
   const origSR = w.SpeechRecognition;
@@ -1887,6 +1956,30 @@ await check('deep link: копирование ссылки обновляет �
   assert.ok(view.innerHTML.includes(lesson.title), 'раздел перерисовался и потерял урок');
   go('home');
 });
+await check('урок: «Продолжить с места остановки» подхватывает старое сохранение', async () => {
+  const store = await import('../js/store.js');
+  const { LESSONS } = await import('../js/data/lessons.js');
+  store.resetAll();
+  const lesson = LESSONS[0];
+  go('lessons');
+  click(`.lesson-tile[data-id="${lesson.id}"]`);
+  // Формат до появления шагов: вопросы проверки лежали под ключом без суффикса.
+  store.saveActiveSession(`drill:lessons:${lesson.id}`, {
+    kind: 'drill', mode: 'lessons', title: `Проверка: ${lesson.title}`,
+    questions: [{ kind: 'choice', prompt: 'Что значит: Hallo', options: ['Привет', 'Пока'], answer: 'Привет', speak: 'Hallo' }],
+    idx: 0, correct: 0, answered: 0, mistakes: [],
+  });
+  go('lessons');
+  click(`.lesson-tile[data-id="${lesson.id}"]`);
+  assert.ok(view.querySelector('#resumeLessonBtn'), 'нет кнопки продолжения для старого сохранения');
+  click('#resumeLessonBtn');
+  assert.ok(view.querySelector('#qCard'), 'старое сохранение не восстановилось: снова показано знакомство');
+  assert.ok(view.querySelector('[data-opt]'), 'восстановленный вопрос без вариантов ответа');
+  assert.ok(!view.textContent.includes('Знакомство'), 'вместо продолжения открылся шаг знакомства');
+  store.resetAll();
+  go('home');
+});
+
 await check('урок, грамматика и shadowing тоже восстанавливаются', async () => {
   const store = await import('../js/store.js');
   store.resetAll();
