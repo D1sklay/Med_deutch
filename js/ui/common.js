@@ -273,7 +273,8 @@ export function currentEntries(ctx) {
 
 export function progressBar(pct, label = '') {
   const w = Math.max(0, Math.min(100, Math.round(pct)));
-  return `<div class="progress" title="${esc(label)}"><span style="width:${w}%"></span></div>`;
+  // role=progressbar: полоса — это не декор, скринридер должен знать процент.
+  return `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w}" aria-label="${esc(label || 'Прогресс')}" title="${esc(label)}"><span aria-hidden="true" style="width:${w}%"></span></div>`;
 }
 
 export function emptyState(title, hint = '') {

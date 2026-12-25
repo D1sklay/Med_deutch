@@ -258,7 +258,7 @@ export function runDrill(root, ctx, cfg) {
         ? 'Напишите то, что слышите…'
         : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
-        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}">
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${placeholder}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
         ${ruleHintBlock}`;
@@ -268,19 +268,19 @@ export function runDrill(root, ctx, cfg) {
       <div class="row between" style="margin-bottom:10px">
         <h1 class="page-head__title" style="font-size:20px">${icon(modeIcon, 'head-ico')}<span>${esc(title)}</span></h1>
         <div class="row">
-          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill">${idx + 1} / ${total}</span>`}
-          <span class="pill accent">${icon('check')} ${correct}</span>
+          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill" aria-label="Вопрос ${idx + 1} из ${total}">${idx + 1} / ${total}</span>`}
+          <span class="pill accent" aria-label="Верных ответов: ${correct}">${icon('check')} ${correct}</span>
         </div>
       </div>
       ${total <= 20 && !timed ? `<div class="dot-grid">${questions.map((_, i) =>
         `<span class="dot${i === idx ? ' now' : i < idx ? ' on' : ''}">${i + 1}</span>`).join('')}</div>` : ''}
-      ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100)}
-      <div class="card q-card" id="qCard" style="margin-top:16px">
+      ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100, `Вопрос ${idx + 1} из ${total}`)}
+      <div class="card q-card" id="qCard" style="margin-top:16px" tabindex="-1" aria-live="off">
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
         <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
         ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
         ${body}
-        <div id="feedbackSlot"></div>
+        <div id="feedbackSlot" role="status" aria-live="polite"></div>
       </div>
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
@@ -313,6 +313,9 @@ export function runDrill(root, ctx, cfg) {
     document.activeElement?.blur?.();
     const autoFocus = root.querySelector('#answerInput');
     if (autoFocus && !('ontouchstart' in window)) autoFocus.focus();
+    // Вопрос с вариантами: фокус на карточке вопроса, чтобы скринридер прочитал
+    // новый вопрос, а стрелки/Tab вели себя предсказуемо.
+    if (isChoice) root.querySelector('#qCard')?.focus?.();
 
     if (isChoice) {
       root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.opt)));
@@ -579,6 +582,15 @@ export function runDrill(root, ctx, cfg) {
     const exHTML = q.exDe
       ? `<div class="example"><div class="de">${answerTextHTML(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;
+    // Полоса прогресса не перерисовывается целиком: после ответа обновляем
+    // только её значение, иначе aria-valuenow остаётся на предыдущем вопросе.
+    const bar = root.querySelector('.progress');
+    if (bar) {
+      const w = Math.max(0, Math.min(100, Math.round(((idx + 1) / total) * 100)));
+      bar.setAttribute('aria-valuenow', String(w));
+      const fill = bar.querySelector('span');
+      if (fill) fill.style.width = `${w}%`;
+    }
     const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
@@ -590,7 +602,11 @@ export function runDrill(root, ctx, cfg) {
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;
     bindSpeak(root.querySelector('#feedbackSlot'), ctx);
-    root.querySelector('#nextBtn').addEventListener('click', next);
+    const nextBtn = root.querySelector('#nextBtn');
+    nextBtn.addEventListener('click', next);
+    // После ответа фокус уходит на «Дальше»: клавиатура и скринридер
+    // продолжают поток одним Enter, не разыскивая кнопку заново.
+    nextBtn.focus?.();
   }
 
   function next() {

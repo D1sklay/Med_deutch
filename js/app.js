@@ -276,9 +276,16 @@ function updateBadges() {
     lessons: `${st.doneLessons.length}/${LESSONS.length}`,
   };
   document.querySelectorAll('[data-badge]').forEach((el) => { el.textContent = badges[el.dataset.badge] || ''; });
-  document.querySelectorAll('[data-nav].active').forEach((el) => el.classList.remove('active'));
+  document.querySelectorAll('[data-nav].active').forEach((el) => {
+    el.classList.remove('active');
+    el.removeAttribute('aria-current');
+  });
   const mode = currentMode();
-  document.querySelectorAll(`[data-nav="${mode}"]`).forEach((el) => el.classList.add('active'));
+  document.querySelectorAll(`[data-nav="${mode}"]`).forEach((el) => {
+    el.classList.add('active');
+    // aria-current: активный раздел должен быть озвучен, а не только подсвечен
+    el.setAttribute('aria-current', 'page');
+  });
   const label = NAV.flatMap((g) => g.items).find(([id]) => id === mode)?.[2] || 'Обзор';
   const sec = document.getElementById('topbarSection');
   if (sec) sec.textContent = label;
@@ -289,6 +296,16 @@ function currentMode() {
   const m = (location.hash || '#home').slice(1).split('/')[0];
   return VALID_MODES.has(m) ? m : 'home';
 }
+
+/** Фокус на заголовок раздела: работает и когда h1 отрисован без tabindex. */
+function focusModeHeading() {
+  const h = view.querySelector('h1') || view.querySelector('h2');
+  if (!h) return;
+  if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+  h.focus?.();
+}
+
+let lastRenderedMode = null;
 
 function render() {
   closeVerbForms();
@@ -319,6 +336,8 @@ function render() {
   // пишут в view.innerHTML напрямую, и до половины разметки дело не доходило.
   // Теперь сбой локализован — пользователь видит экран ошибки с повторным
   // рендером и уходом на главную, а прогресс в localStorage уже сохранён.
+  const modeChanged = mode !== lastRenderedMode;
+  lastRenderedMode = mode;
   const ok = withRenderGuard(() => {
     switch (mode) {
       case 'home': renderDashboard(view, ctx); break;
@@ -340,7 +359,11 @@ function render() {
     console.error(`Режим «${mode}» (${modeTitle(mode)}) упал при отрисовке:`, err);
     renderModeError(view, ctx, mode, err);
   });
-  if (ok) window.scrollTo(0, 0);
+  if (ok) {
+    window.scrollTo(0, 0);
+    // Смена раздела: фокус на заголовок, чтобы скринридер объявил новую страницу.
+    if (modeChanged) focusModeHeading();
+  }
 }
 
 window.addEventListener('hashchange', render);

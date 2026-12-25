@@ -1570,13 +1570,86 @@ await check('новые темы и уникальность id', async () => {
   assert.ok(BY_ID['klinik_gesundheitswesen__die_wohltätigkeitswebsite'] || VOCAB.some(e => e.de === 'die Wohltätigkeitswebsite'));
 });
 
+console.log('7c. Доступность: прогресс, live-регион, фокус, навигация');
+await check('вопрос: прогрессбар с процентом, live-регион ответа и фокус на «Дальше»', async () => {
+  const { runDrill } = await import(path.join(ROOT, 'js/modes/drill.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const entry = VOCAB.find((e) => e.de === 'der Kopf');
+  // linkedom не ведёт document.activeElement, поэтому следим за вызовами focus()
+  const proto = window.HTMLElement.prototype;
+  const origFocus = proto.focus;
+  const focused = [];
+  proto.focus = function () { focused.push(this.id || this.tagName.toLowerCase()); return origFocus?.call(this); };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  try {
+    runDrill(host, {
+      getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+      toast: () => {}, getEntry: (id) => VOCAB.find((e) => e.id === id) || null,
+    }, {
+      mode: 'quiz', title: 't', persist: false, questions: [
+        { kind: 'choice', prompt: 'der Kopf', options: ['голова', 'нога'], answer: 'голова', entryId: entry.id, entry },
+        { kind: 'choice', prompt: 'der Fuß', options: ['стопа', 'рука'], answer: 'стопа' },
+      ],
+    });
+    const bar = host.querySelector('.progress');
+    assert.equal(bar.getAttribute('role'), 'progressbar', 'у полосы прогресса нет role=progressbar');
+    assert.equal(bar.getAttribute('aria-valuenow'), '0');
+    assert.equal(bar.getAttribute('aria-valuemin'), '0');
+    assert.equal(bar.getAttribute('aria-valuemax'), '100');
+    assert.ok(bar.getAttribute('aria-label').includes('Вопрос 1 из 2'), `подпись прогресса: ${bar.getAttribute('aria-label')}`);
+    assert.equal(bar.querySelector('span').getAttribute('aria-hidden'), 'true', 'заливка полосы не скрыта от скринридера');
+    const slot = host.querySelector('#feedbackSlot');
+    assert.equal(slot.getAttribute('role'), 'status');
+    assert.equal(slot.getAttribute('aria-live'), 'polite');
+    assert.ok(host.querySelector('.pill[aria-label^="Вопрос 1 из 2"]'), 'счётчик вопроса без aria-label');
+    assert.equal(host.querySelector('#answerInput'), null, 'в вопросах-вариантах нет поля ввода');
+    assert.ok(focused.includes('qCard'), `фокус не поставлен на карточку вопроса: ${focused.join(',')}`);
+
+    host.querySelector('[data-opt="голова"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+    assert.equal(host.querySelector('.progress').getAttribute('aria-valuenow'), '50', 'прогресс не обновился после ответа');
+    assert.ok(focused.includes('nextBtn'), `фокус не перешёл на «Дальше»: ${focused.join(',')}`);
+  } finally {
+    proto.focus = origFocus;
+    host.remove();
+  }
+});
+await check('навигация: aria-current у активного раздела, фокус на заголовке, ссылка «к содержимому»', async () => {
+  const proto = window.HTMLElement.prototype;
+  const origFocus = proto.focus;
+  const focused = [];
+  proto.focus = function () { focused.push(this.tagName.toLowerCase()); return origFocus?.call(this); };
+  try {
+    go('cards');
+    const active = [...document.querySelectorAll('[data-nav].active')];
+    assert.ok(active.length, 'нет активного пункта навигации');
+    assert.ok(active.every((el) => el.getAttribute('aria-current') === 'page'), 'у активного пункта нет aria-current=page');
+    const h = view.querySelector('h1');
+    assert.ok(h, 'в разделе нет заголовка');
+    assert.equal(h.getAttribute('tabindex'), '-1');
+    assert.ok(focused.includes('h1'), `фокус не перешёл на заголовок раздела: ${focused.join(',')}`);
+    go('home');
+    const navCount = document.querySelectorAll('[data-nav].active').length;
+    const currentCount = document.querySelectorAll('[aria-current="page"]').length;
+    assert.equal(currentCount, navCount, 'aria-current остался на неактивных пунктах');
+  } finally {
+    proto.focus = origFocus;
+    go('home');
+  }
+  const skip = html.match(/<a class="skip-link" href="#view">([^<]+)<\/a>/);
+  assert.ok(skip, 'в index.html нет ссылки «к содержимому»');
+  assert.equal(document.getElementById('view').getAttribute('tabindex'), '-1', 'у #view нет tabindex для перехода по ссылке');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8').includes('.skip-link:focus'), 'ссылка «к содержимому» не появляется при фокусе');
+});
+
 console.log('8. Статические файлы');
 await check('все ссылки из index.html и sw.js существуют', () => {
   const urls = new Set([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]));
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   for (const m of sw.matchAll(/'(\.\/[^']+)'/g)) urls.add(m[1]);
   for (const u of urls) {
-    if (u.startsWith('data:')) continue;
+    // data:-URI и внутренние якоря (#view у ссылки «к содержимому») — не файлы
+    if (u.startsWith('data:') || u.startsWith('#') || u.startsWith('http')) continue;
     assert.ok(fs.existsSync(path.join(ROOT, u)), `отсутствует файл: ${u}`);
   }
 });

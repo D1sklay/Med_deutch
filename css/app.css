@@ -433,6 +433,16 @@ select:focus, input:focus, textarea:focus {
   height: 7px; border-radius: var(--r-full); background: var(--surface-3);
   overflow: hidden; margin-top: 12px;
 }
+/* Ссылка «к содержимому»: видна только при фокусе с клавиатуры */
+.skip-link {
+  position: fixed; left: 12px; top: -60px; z-index: 100;
+  background: var(--accent); color: var(--accent-ink);
+  padding: 9px 16px; border-radius: var(--r-full);
+  font-size: 13px; font-weight: 700; text-decoration: none;
+  transition: top .15s var(--ease);
+}
+.skip-link:focus { top: 12px; }
+
 .progress > span {
   display: block; height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--der));
