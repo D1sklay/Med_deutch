@@ -1118,6 +1118,31 @@ test('число незавершённых сессий ограничено, �
   store.resetAll();
 });
 
+test('усилители zu / sehr / so объяснены в подсказках и не подменяют друг друга', () => {
+  // Подсказки — единственное место, где пользователь видит разницу между
+  // «очень», «слишком» и «так», поэтому они обязаны её называть.
+  const byDe = (de) => VOCAB.find((e) => e.de === de);
+  const sehr = byDe('sehr');
+  const zu = byDe('zu');
+  const so = byDe('so');
+  const zuSehr = byDe('zu sehr');
+  const soSehr = byDe('so sehr');
+  for (const [de, entry] of Object.entries({ sehr, zu, so, 'zu sehr': zuSehr, 'so sehr': soSehr })) {
+    assert.ok(entry, `нет карточки «${de}»`);
+    assert.ok(entry.tip.length > 40, `слишком короткая подсказка у «${de}»`);
+    assert.ok(entry.ex?.de && entry.ex?.ru, `нет примера у «${de}»`);
+  }
+  assert.match(zu.tip, /слишком/i, 'zu не объяснено как «слишком»');
+  assert.match(zu.tip, /sehr/i, 'zu не сравнивается с sehr');
+  assert.match(sehr.tip, /очень/i);
+  assert.match(sehr.tip, /zu/i, 'sehr не предупреждает о путанице с zu');
+  assert.match(so.tip, /насколько|так/i, 'so не объяснено как «так/настолько»');
+  assert.match(zuSehr.tip, /сильно/i, 'zu sehr не объяснено как «слишком сильно»');
+  assert.match(soSehr.tip, /сильно/i, 'so sehr не объяснено как «так сильно»');
+  // Значения не должны склеиваться: «слишком» и «очень» — разные слова.
+  assert.notEqual(zu.ru, sehr.ru);
+});
+
 test('в окне strong verb показывается перевод wehtun', () => {
   assert.match(getVerbTranslation('wehtun'), /болеть/);
   assert.match(getVerbTranslation('geschehen'), /происходить/);

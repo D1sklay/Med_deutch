@@ -476,6 +476,33 @@ export const LESSONS = [
     takeaway: 'Безличные фразы о погоде (Es regnet, Es ist windig) освобождают от согласования и звучат естественно.',
   },
 
+  {
+    id: 'l27',
+    level: 'A1',
+    track: 'basis',
+    title: 'Усилители: sehr, zu, so — в чём разница',
+    intro: 'Пять коротких слов, на которых чаще всего слышно акцент: sehr — «очень», zu — «слишком», so — «так/настолько». Разбираем их и сочетания zu sehr и so sehr.',
+    explain: [
+      'sehr — «очень» и только с прилагательным или наречием: sehr müde, sehr gut, sehr schnell. С глаголом одного sehr мало: «очень много» — sehr viel, «очень охотно» — sehr gern.',
+      'zu — не «очень», а «слишком», то есть сверх меры: zu spät, zu kalt, zu teuer. Отсюда частая ошибка: «Das ist sehr spät» звучит как «это очень поздно», а «Das ist zu spät» — «это уже слишком поздно».',
+      'so — «так, настолько, такой»: оно сравнивает и восклицает, но не усиливает степень само по себе: so groß wie ich, So ein Pech! Сказать «я так устал» с so нельзя — здесь нужно so müde sein или sehr müde.',
+      'Если усиливается действие или чувство, к sehr и so добавляется слово sehr: sich zu sehr beeilen (слишком сильно спешить), sich so sehr freuen (так сильно радоваться). У прилагательного остаётся короткая форма: zu schnell, so müde.',
+    ],
+    items: [
+      r('basis', 'sehr'),
+      r('basis', 'zu'),
+      r('basis', 'so'),
+      r('basis', 'zu sehr'),
+      r('basis', 'so sehr'),
+      r('basis', 'ziemlich'),
+      r('basis', 'ganz'),
+      r('basis', 'wirklich'),
+      r('basis', 'sehr viel'),
+      r('basis', 'sehr gern'),
+    ],
+    takeaway: 'Порядок по силе: ziemlich < sehr, а zu — это «чересчур». so сравнивает, zu sehr и so sehr усиливают действие.',
+  },
+
 ];
 
 export const LESSON_BY_ID = Object.fromEntries(LESSONS.map((l) => [l.id, l]));
