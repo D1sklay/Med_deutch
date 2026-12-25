@@ -474,15 +474,20 @@ test('buildQuestions генерирует валидные вопросы по �
   assert.ok(Array.isArray(b.tokens) && b.tokens.length >= 3);
   assert.notEqual(b.tokens.join(' '), b.answer);
   // Контекстная грамматическая подсказка для сборки фразы.
+  // Для сборки предпочитается длинный пример (>= 4 слов), поэтому подсказку про
+  // саму карточку проверяем на её собственном тексте без примера.
   const negationEntry = VOCAB.find((e) => e.id === 'basis__ich_verstehe_nicht');
-  const negationBuild = makeBuild(negationEntry);
+  const negationBuild = makeBuild({ ...negationEntry, ex: null });
   assert.equal(negationBuild.answer, 'Ich verstehe nicht');
   assert.equal(negationBuild.grammarHint.formula, 'Ich → verstehe → nicht');
   assert.match(negationBuild.grammarHint.rule, /Ich — подлежащее/);
   assert.match(negationBuild.grammarHint.rule, /2-е место/);
   assert.match(negationBuild.grammarHint.rule, /nicht/);
   const questionEntry = VOCAB.find((e) => e.id === 'basis__koennen_sie_das_wiederholen');
-  assert.match(makeBuild(questionEntry).grammarHint.title, /вопросе/);
+  assert.match(makeBuild({ ...questionEntry, ex: null }).grammarHint.title, /вопросе/);
+  // Пример длиной от четырёх слов становится текстом задания «Сборка фразы»
+  const longExample = VOCAB.find((e) => e.ex && e.ex.de.split(' ').length >= 4);
+  assert.equal(makeBuild(longExample).answer, longExample.ex.de, 'сборка не использует длинный пример');
   // «als», «da» и «während» бывают предлогами/обстоятельствами, а не союзами.
   for (const text of [
     'Ich arbeite als Arzt.',

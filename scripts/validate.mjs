@@ -16,6 +16,9 @@ import { DIALOGUES } from '../js/data/dialogues.js';
 import { TEXTS } from '../js/data/texts.js';
 import { GRAMMAR_RULES } from '../js/data/grammar.js';
 import { norm } from '../js/answer.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const errors = [];
 const fail = (msg) => errors.push(msg);
@@ -180,6 +183,21 @@ for (const r of GRAMMAR_RULES) {
       if (!q.options.includes(q.answer)) fail(`Грамматика: ответ «${q.answer}» отсутствует в вариантах ${JSON.stringify(q.options)} (${r.id})`);
     }
   }
+}
+
+// 6. Источники корпуса: у w()/p() шестой аргумент — либо строка-тип/подсказка,
+// либо объект настроек, и тогда седьмого аргумента быть не должно: helpers.js
+// молча игнорирует хвостовую подсказку, и она теряется (так пропали подсказки
+// у восьми карточек темы basis).
+const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../js/data');
+for (const file of fs.readdirSync(DATA_DIR).filter((f) => /^vocab_.*\.js$/.test(f))) {
+  const src = fs.readFileSync(path.join(DATA_DIR, file), 'utf8');
+  src.split('\n').forEach((line, i) => {
+    if (!/^\s*(?:w|p)\(/.test(line)) return;
+    if (/\}\s*,\s*'/.test(line)) {
+      fail(`Источники: ${file}:${i + 1} — подсказка после объекта настроек игнорируется`);
+    }
+  });
 }
 
 if (errors.length) {
