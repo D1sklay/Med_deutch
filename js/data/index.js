@@ -1,9 +1,10 @@
 import { VOCAB_ALLTAG } from './vocab_alltag.js';
 import { VOCAB_KLINIK } from './vocab_klinik.js';
 import { VOCAB_HEALTH_SYSTEM } from './vocab_health_system.js';
-import { TOPICS, TRACKS, LEVELS } from './helpers.js';
+import { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, canonicalEntryId } from './helpers.js';
+import { norm } from '../answer.js';
 
-export { TOPICS, TRACKS, LEVELS };
+export { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, canonicalEntryId };
 
 const BASE = [...VOCAB_ALLTAG, ...VOCAB_KLINIK, ...VOCAB_HEALTH_SYSTEM];
 
@@ -20,19 +21,40 @@ export const VOCAB = BASE.filter((e) => {
 
 export const BY_ID = Object.fromEntries(VOCAB.map((e) => [e.id, e]));
 
-export const getEntry = (id, custom = []) => BY_ID[id] || custom.find((e) => e.id === id) || null;
+export const getEntry = (id, custom = []) =>
+  BY_ID[id] || BY_ID[canonicalEntryId(id)] || custom.find((e) => e.id === id) || null;
 
 export const allEntries = (custom = []) => [...custom, ...VOCAB];
 
-export function filterEntries(entries, { track = 'all', level = 'all', topic = 'all', query = '' } = {}) {
-  const q = query.trim().toLowerCase();
+const deaccent = (s) => norm(s).replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+const searchCache = new WeakMap();
+function searchableText(e) {
+  let cached = searchCache.get(e);
+  if (!cached) {
+    const raw = `${e.de} ${e.stem || ''} ${e.ru} ${e.plural || ''} ${e.tip || ''}`;
+    cached = { norm: norm(raw), plain: deaccent(raw) };
+    searchCache.set(e, cached);
+  }
+  return cached;
+}
+
+export function filterEntries(entries, { track = 'all', level = 'all', topic = 'all', query = '', favorite = false, favorites = null } = {}) {
+  const favoriteOnly = favorite === true || favorite === 'favorites' || Array.isArray(favorite);
+  const favoriteSource = Array.isArray(favorite) ? favorite : Array.isArray(favorites) ? favorites : [];
+  const favoriteIds = new Set(favoriteSource.map(canonicalEntryId));
+  const q = norm(query);
+  const qPlain = deaccent(query);
   // topic может быть одной темой или списком через запятую (мультивыбор)
   const topics = topic && topic !== 'all' ? new Set(String(topic).split(',').filter(Boolean)) : null;
   return entries.filter((e) => {
     if (track !== 'all' && e.track !== track) return false;
     if (level !== 'all' && e.level !== level) return false;
+    if (favoriteOnly && !favoriteIds.has(canonicalEntryId(e.id))) return false;
     if (topics && !topics.has(e.topic)) return false;
-    if (q && !(`${e.de} ${e.ru} ${e.plural || ''} ${e.tip || ''}`.toLowerCase().includes(q))) return false;
+    if (q) {
+      const st = searchableText(e);
+      if (!st.norm.includes(q) && !st.plain.includes(qPlain)) return false;
+    }
     return true;
   });
 }

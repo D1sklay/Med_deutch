@@ -1,11 +1,12 @@
 // Service Worker: офлайн-кэш с проверкой свежести при каждой выкладке.
 // VERSION подставляется скриптом сборки (scripts/build.mjs) из хеша содержимого.
-const VERSION = 'v8';
+const VERSION = 'v11';
 const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/exercises.js',
-  './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
+  './js/app.js', './js/srs.js', './js/store.js', './js/session.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js', './js/verb-forms.js',
+  './js/data/helpers.js', './js/data/index.js', './js/data/verb-forms.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
   './js/ui/common.js', './js/ui/icons.js', './js/ui/themes.js', './js/ui/select.js',
@@ -15,10 +16,10 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
+  const urls = [...new Set(FILES.map((f) => new URL(f, self.registration.scope).href))];
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(FILES.map((f) => new URL(f, self.registration.scope))))
-      .then(() => self.skipWaiting())
+      .then((c) => c.addAll(urls))
   );
 });
 
@@ -34,29 +35,36 @@ self.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+const putInCache = (req, resClone) => caches.open(CACHE).then((c) => c.put(req, resClone));
+
 // Навигация, HTML и сам sw.js: сначала сеть (свежая версия сразу после деплоя),
 // при отсутствии сети — закэшированная копия.
 async function networkFirst(e) {
   try {
     const res = await fetch(e.request);
     if (res.ok) {
-      const cache = await caches.open(CACHE);
-      cache.put(e.request, res.clone());
+      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   } catch (_) {
-    return (await caches.match(e.request))
-      || (e.request.mode === 'navigate' ? await caches.match('./index.html') : Response.error());
+    const exact = await caches.match(e.request);
+    if (exact) return exact;
+    const clean = await caches.match(e.request, { ignoreSearch: true });
+    if (clean) return clean;
+    if (e.request.mode === 'navigate') {
+      const indexUrl = new URL('./index.html', self.registration.scope).href;
+      return (await caches.match(indexUrl)) || Response.error();
+    }
+    return Response.error();
   }
 }
 
 // Остальные ассеты: отдать из кэша мгновенно, но в фоне обновить копию.
 async function staleWhileRevalidate(e) {
-  const cached = await caches.match(e.request);
+  const cached = (await caches.match(e.request)) || (await caches.match(e.request, { ignoreSearch: true }));
   const network = fetch(e.request).then((res) => {
     if (res.ok) {
-      const cache = caches.open(CACHE);
-      cache.then((c) => c.put(e.request, res.clone()));
+      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   }).catch(() => null);
@@ -66,6 +74,9 @@ async function staleWhileRevalidate(e) {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  // Не перехватываем cross-origin TTS MP3: у Google нет CORS, а opaque-cache
+  // может навсегда сохранить 404. Пусть <audio> делает запрос с no-referrer
+  // сам; same-origin ассеты по-прежнему кэшируются ниже.
   if (url.origin !== self.location.origin) return;
   const critical = e.request.mode === 'navigate'
     || url.pathname.endsWith('/sw.js')

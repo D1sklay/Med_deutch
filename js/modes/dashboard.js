@@ -1,6 +1,6 @@
 import { allEntries, TOPICS, TRACKS } from '../data/index.js';
-import { getState } from '../store.js';
-import { summarize, isAnchored } from '../srs.js';
+import { getState, getStreak } from '../store.js';
+import { summarize, isAnchored, isNewCard } from '../srs.js';
 import { LESSONS } from '../data/lessons.js';
 import { DIALOGUES } from '../data/dialogues.js';
 import { esc, progressBar } from '../ui/common.js';
@@ -29,15 +29,40 @@ export function renderDashboard(root, ctx) {
   const mistakeIds = Object.keys(st.mistakes);
   const tip = TIPS[new Date().getDate() % TIPS.length];
 
+  // Определяем текущий уровень для индикатора A0 / A1 / A2 / KLINIK
+  const doneSet = new Set(st.doneLessons);
+  const levelDone = (lv) => {
+    const list = LESSONS.filter((l) => l.level === lv);
+    return list.length > 0 && list.every((l) => doneSet.has(l.id));
+  };
+  const hasKlinik = st.doneDialogues.some((id) => DIALOGUES.find((d) => d.id === id)?.track === 'klinik')
+    || entries.some((e) => e.track === 'klinik' && !isNewCard(st.srs[e.id]));
+  let activeLevel = 'A0';
+  if (levelDone('A0')) activeLevel = 'A1';
+  if (levelDone('A0') && levelDone('A1')) activeLevel = 'A2';
+
   const byTopic = {};
   for (const e of entries) {
-    const t = byTopic[e.topic] || (byTopic[e.topic] = { total: 0, anchored: 0 });
+    const t = byTopic[e.topic] || (byTopic[e.topic] = { total: 0, started: 0, anchored: 0, mistakes: 0 });
     t.total++;
-    if (isAnchored(st.srs[e.id])) t.anchored++;
+    const cs = st.srs[e.id];
+    if (!isNewCard(cs)) t.started++;
+    if (isAnchored(cs)) t.anchored++;
+    if (st.mistakes[e.id]) t.mistakes++;
   }
-  const topicRows = Object.entries(byTopic)
-    .sort((a, b) => a[1].anchored / a[1].total - b[1].anchored / b[1].total)
+  const startedTopics = Object.entries(byTopic)
+    .filter(([, v]) => v.started > 0 || v.mistakes > 0)
+    .sort((a, b) => {
+      const scoreA = (a[1].anchored / a[1].total) - a[1].mistakes * 0.1;
+      const scoreB = (b[1].anchored / b[1].total) - b[1].mistakes * 0.1;
+      return scoreA - scoreB;
+    })
     .slice(0, 4);
+  const starterTopics = ['a0_core', 'klinik_staff', 'klinik_symptoms', 'klinik_anamnese']
+    .filter((k) => byTopic[k])
+    .map((k) => [k, byTopic[k]]);
+  const topicRows = startedTopics.length ? startedTopics : starterTopics;
+  const topicHeading = startedTopics.length ? 'Темы, которые стоит укрепить' : 'С чего начать (ключевые темы)';
 
   const last7 = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() - (6 - i));
@@ -47,13 +72,18 @@ export function renderDashboard(root, ctx) {
   const maxDay = Math.max(1, ...last7.map((d) => d.answers));
 
   const dateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' }).format(new Date());
+  const stripHTML = ['A0', 'A1', 'A2', 'KLINIK'].map((tag) => {
+    const isOn = tag === activeLevel || (tag === 'KLINIK' && hasKlinik);
+    return `<span class="${isOn ? 'on' : ''}">${tag}</span>`;
+  }).join('');
+
   root.innerHTML = `<div class="section">
     <div class="hero">
       <div>
         <div class="hero-kicker"><span class="rule"></span><span class="eyebrow">Лист дня · ${esc(dateLabel)}</span></div>
         <h1>Deutsch Klinik</h1>
         <p class="lead">Бытовой и медицинский немецкий с самого нуля. Занимайтесь в любом порядке — жёсткого плана нет.</p>
-        <div class="level-strip"><span class="on">A0</span><span>A1</span><span>A2</span><span>KLINIK</span></div>
+        <div class="level-strip" aria-label="Уровни и треки">${stripHTML}</div>
         <div class="hero-actions">
           <button class="btn primary" data-go="cards">${icon('cards')} Повторить · ${s.due}</button>
           <button class="btn ghost" id="nextLessonBtn">${icon('arrowRight')} Следующий урок</button>
@@ -68,8 +98,8 @@ export function renderDashboard(root, ctx) {
     <div class="grid cols4" style="margin-bottom:18px">
       <div class="card metric accent"><div class="row between"><div class="stat-num">${s.due}</div><span class="metric-ico">${icon('clock')}</span></div><div class="stat-label">повторить</div></div>
       <div class="card metric ok"><div class="row between"><div class="stat-num">${s.anchored}</div><span class="metric-ico">${icon('checkCircle')}</span></div><div class="stat-label">закреплено</div></div>
-      <div class="card metric"><div class="row between"><div class="stat-num">${st.stats.streak}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
-      <div class="card metric"><div class="row between"><div class="stat-num">${acc}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${esc(getStreak(st.stats))}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
+      <div class="card metric"><div class="row between"><div class="stat-num">${esc(acc)}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
     </div>
 
     <div class="tip-note" style="margin-bottom:26px">
@@ -127,24 +157,30 @@ export function renderDashboard(root, ctx) {
     </div>
 
     ${topicRows.length ? `<div class="card" style="margin-top:18px">
-      <h3 class="card__title">${icon('sparkles')} Темы, которые стоит укрепить</h3>
-      <div class="row" style="margin-top:10px">${topicRows.map(([k, v]) => `<button class="btn sm" data-topic="${k}">${esc(TOPICS[k]?.label || k)} · ${Math.round((v.anchored / v.total) * 100)}%</button>`).join('')}</div>
+      <h3 class="card__title">${icon('sparkles')} ${esc(topicHeading)}</h3>
+      <div class="row" style="margin-top:10px">${topicRows.map(([k, v]) => {
+        const badge = startedTopics.length
+          ? `${Math.round((v.anchored / v.total) * 100)}%${v.mistakes ? ` · ✕${v.mistakes}` : ''}`
+          : `${v.total} слов`;
+        return `<button class="btn sm" data-topic="${esc(k)}">${esc(TOPICS[k]?.label || k)} · ${badge}</button>`;
+      }).join('')}</div>
     </div>` : ''}
   </div>`;
 
   root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => ctx.go(b.dataset.go)));
   const openNextLesson = () => {
+    ctx.pendingTileId = nextLesson.id;
     ctx.go('lessons');
-    setTimeout(() => root.querySelector(`[data-id="${nextLesson.id}"]`)?.click(), 30);
   };
   root.querySelector('#nextLessonBtn').addEventListener('click', openNextLesson);
   root.querySelector('#nextLessonBtn2').addEventListener('click', openNextLesson);
   root.querySelector('#nextDlgBtn').addEventListener('click', () => {
+    ctx.pendingTileId = nextDialogue.id;
     ctx.go('dialogues');
-    setTimeout(() => root.querySelector(`[data-id="${nextDialogue.id}"]`)?.click(), 30);
   });
   root.querySelectorAll('[data-topic]').forEach((b) => b.addEventListener('click', () => {
-    ctx.filter = { track: 'all', level: 'all', topic: b.dataset.topic, query: '' };
+    if (ctx.setFilter) ctx.setFilter({ track: 'all', level: 'all', topic: b.dataset.topic, query: '' }, 'quiz');
+    else ctx.filter = { track: 'all', level: 'all', topic: b.dataset.topic, query: '' };
     ctx.go('quiz');
   }));
 }

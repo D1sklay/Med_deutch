@@ -84,6 +84,140 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
+await check('множественное число: ввод ответа и скрытая подсказка со сценарием', () => {
+  go('plural');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-opt]'), null, 'вопросы мн. числа не должны быть с выбором');
+  assert.ok(view.querySelector('#answerInput'), 'должно быть поле ввода');
+  const hintBox = view.querySelector('#ruleHintBox');
+  const hintBtn = view.querySelector('#ruleHintBtn');
+  assert.ok(hintBtn && hintBox, 'нет кнопки или плашки подсказки правила');
+  assert.equal(hintBox.hidden, true, 'подсказка не должна показываться сразу');
+  click('#ruleHintBtn');
+  assert.equal(hintBox.hidden, false, 'подсказка не открылась по клику');
+  assert.ok(hintBox.textContent.trim().length > 10, 'пустой текст сценария в подсказке');
+  click('#ruleHintBtn');
+  assert.equal(hintBox.hidden, true, 'подсказка не скрылась повторным кликом');
+  click('#ruleHintBtn');
+  const inp = view.querySelector('#answerInput');
+  inp.value = 'falsch';
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи после ввода');
+  click('#nextBtn');
+  assert.equal(view.querySelector('#ruleHintBox')?.hidden, true, 'на следующем вопросе подсказка должна снова быть скрыта');
+});
+
+await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
+  const [{ runDrill }, { grammarHintFor }] = await Promise.all([
+    import('../js/modes/drill.js'),
+    import('../js/exercises.js'),
+  ]);
+  const answer = 'Ich verstehe nicht';
+  const hint = grammarHintFor(answer);
+  const questions = [
+    {
+      kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,
+      tokens: ['verstehe', 'nicht', 'Ich'], grammarHint: hint,
+    },
+    {
+      kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,
+      tokens: ['Ich', 'verstehe', 'nicht'], grammarHint: hint,
+    },
+  ];
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  runDrill(host, {
+    getSettings: () => ({ beep: false }),
+    autoSpeak: () => false, speak: () => true, toast: () => {}, getEntry: () => null,
+  }, { mode: 'build', title: 'Сборка фразы', questions });
+
+  const chooseAll = () => {
+    for (const token of [...host.querySelectorAll('#tokens [data-ti]')]) {
+      token.dispatchEvent(new window.Event('click', { bubbles: true }));
+    }
+  };
+  chooseAll();
+  host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const feedback = host.querySelector('#feedbackSlot .feedback.bad');
+  assert.ok(feedback, 'ошибка сборки не показала блок обратной связи');
+  const wrongHint = feedback.querySelector('#buildGrammarHint');
+  assert.ok(wrongHint, 'после ошибки нет грамматической подсказки');
+  assert.equal(wrongHint.querySelector('.rule-hint__formula').textContent, 'Ich → verstehe → nicht');
+  assert.match(wrongHint.textContent, /Ich — подлежащее/);
+  assert.match(wrongHint.textContent, /2-е место/);
+  assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка появилась до ответа');
+  chooseAll();
+  host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильная сборка не засчитана');
+  assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка показалась после правильного ответа');
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.remove();
+});
+
+await check('формы неправильного глагола открываются из карточки и ответа', async () => {
+  const [{ runDrill }, { entryCardHTML }, { VOCAB }] = await Promise.all([
+    import('../js/modes/drill.js'),
+    import('../js/ui/common.js'),
+    import('../js/data/index.js'),
+  ]);
+  const entry = VOCAB.find((item) => item.de === 'gehen');
+  assert.ok(entry, 'в корпусе должен быть глагол gehen');
+  const ctx = {
+    getSettings: () => ({ beep: false }),
+    autoSpeak: () => false, speak: () => true, toast: () => {}, getEntry: () => null,
+  };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  host.innerHTML = entryCardHTML(entry, ctx);
+  let parentClicks = 0;
+  // linkedom вызывает bubble-обработчики раньше document capture;
+  // в карточке такой же guard стоит непосредственно перед flip().
+  host.addEventListener('click', (event) => {
+    if (!event.target.closest('[data-verb-forms]')) parentClicks++;
+  });
+  const cardTrigger = host.querySelector('[data-verb-forms="gehen"]');
+  assert.ok(cardTrigger, 'у неправильного глагола в карточке нет значка форм');
+  cardTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(parentClicks, 0, 'клик по значку также перевернул карточку');
+  const modal = document.getElementById('verbFormsModal');
+  assert.ok(modal, 'клик по значку не открыл окно форм');
+  assert.match(modal.textContent, /Präsens/);
+  assert.match(modal.textContent, /Präteritum/);
+  assert.match(modal.textContent, /ging/);
+  assert.match(modal.textContent, /gegangen/);
+  modal.querySelector('button[data-verb-forms-close]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(document.getElementById('verbFormsModal'), null, 'окно форм не закрылось');
+  cardTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  key('Escape');
+  assert.equal(document.getElementById('verbFormsModal'), null, 'Escape не закрыл окно форм');
+  cardTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  document.querySelector('.verb-forms-backdrop').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(document.getElementById('verbFormsModal'), null, 'фон не закрыл окно форм');
+  host.remove();
+
+  const answerHost = document.createElement('div');
+  document.body.appendChild(answerHost);
+  runDrill(answerHost, ctx, {
+    mode: 'quiz', title: 'Проверка форм',
+    questions: [{
+      kind: 'choice', prompt: 'Выберите перевод', options: ['gehen', 'arbeiten'], answer: 'gehen',
+      explain: '', entry, entryId: entry.id,
+    }],
+  });
+  answerHost.querySelector('[data-opt="gehen"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const answerTrigger = answerHost.querySelector('#feedbackSlot [data-verb-forms="gehen"]');
+  assert.ok(answerTrigger, 'в блоке ответа нет значка форм');
+  answerTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(document.getElementById('verbFormsModal'), 'значок в ответе не открыл формы');
+  key('Escape');
+  assert.ok(answerHost.querySelector('#nextBtn'), 'открытие форм отправило ответ или пропустило следующий шаг');
+  answerHost.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  answerHost.remove();
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {
@@ -212,12 +346,10 @@ await check('иконки единого набора и без эмодзи в 
 });
 await check('цвета тем и артиклей согласованы', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  const blocks = [css.slice(0, css.indexOf('html[data-theme="ward"]'))];
-  for (const name of ['ward', 'archive', 'paper']) {
-    const i = css.indexOf(`html[data-theme="${name}"]`);
-    assert.ok(i >= 0, `нет темы ${name}`);
-    blocks.push(css.slice(i, css.indexOf('\n}', i)));
-  }
+  const paperIdx = css.indexOf('html[data-theme="paper"]');
+  assert.ok(paperIdx >= 0, 'нет светлой темы paper');
+  assert.ok(!css.includes('html[data-theme="ward"]') && !css.includes('html[data-theme="archive"]'), 'лишние темы должны быть удалены из CSS');
+  const blocks = [css.slice(0, paperIdx), css.slice(paperIdx, css.indexOf('\n}', paperIdx))];
   for (const blk of blocks) {
     for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
       assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
@@ -229,19 +361,36 @@ await check('цвета тем и артиклей согласованы', () =
 });
 
 console.log('6. Интерфейс: темы, фильтры и мобильная озвучка');
-await check('четыре темы и переключение без перезагрузки', async () => {
-  const { THEMES, resolveTheme } = await import(path.join(ROOT, 'js/ui/themes.js'));
-  assert.equal(THEMES.length, 4);
-  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна магниться на Бумагу');
+await check('две темы (светлая и тёмная): нет блока в настройках, мгновенное переключение кнопкой в шапке', async () => {
+  const { THEMES, resolveTheme, nextThemeId } = await import(path.join(ROOT, 'js/ui/themes.js'));
+  assert.equal(THEMES.length, 2);
+  assert.deepEqual(THEMES.map((t) => t.id), ['night', 'paper']);
+  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна мапиться на Бумагу');
+  assert.equal(resolveTheme('ward').id, 'paper', 'старая тема ward должна мапиться на светлую Бумагу');
+  assert.equal(resolveTheme('archive').id, 'night', 'старая тема archive должна мапиться на тёмную Ночную смену');
   assert.equal(resolveTheme('неизвестная').id, 'night');
+  assert.equal(nextThemeId('night'), 'paper');
+  assert.equal(nextThemeId('paper'), 'night');
+  // В настройках блока выбора темы быть не должно
   go('settings');
-  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 4, 'в настройках не 4 темы');
-  click('[data-pick-theme="ward"]');
-  assert.equal(document.documentElement.dataset.theme, 'ward');
-  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f0f5fa');
-  click('[data-pick-theme="archive"]');
-  assert.equal(document.documentElement.dataset.theme, 'archive');
-  click('[data-pick-theme="night"]');
+  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 0, 'в настройках не должно быть плиток выбора темы');
+  assert.ok(!view.textContent.includes('Тема оформления'), 'блок «Тема оформления» должен быть удалён из настроек');
+  assert.equal(document.getElementById('themePopover'), null, 'поповер темы должен быть удалён');
+  // Мгновенное переключение по одному клику на #themeBtn без перезагрузки и без поповера
+  const themeBtn = document.getElementById('themeBtn');
+  assert.ok(themeBtn, 'кнопка переключения темы не найдена');
+  assert.equal(document.documentElement.dataset.theme, 'night');
+  assert.ok(themeBtn.innerHTML.includes('M20.5 14.3'), 'в тёмной теме должна отображаться иконка луны');
+  click('#themeBtn', document);
+  assert.equal(document.documentElement.dataset.theme, 'paper', 'первый клик должен сразу включить светлую тему paper');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f4f2ec');
+  assert.ok(themeBtn.innerHTML.includes('M12 2.5v2'), 'в светлой теме должна отображаться иконка солнца');
+  assert.match(themeBtn.title, /Бумага/);
+  click('#themeBtn', document);
+  assert.equal(document.documentElement.dataset.theme, 'night', 'повторный клик должен сразу вернуть тёмную тему night');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#0b1220');
+  assert.ok(themeBtn.innerHTML.includes('M20.5 14.3'), 'после возврата должна снова отображаться иконка луны');
+  assert.match(themeBtn.title, /Ночная смена/);
 });
 await check('смена select в фильтрах не перерисовывает панель фильтров', () => {
   go('dictionary');
@@ -262,21 +411,222 @@ await check('смена select в фильтрах не перерисовыва
   assert.equal(view.querySelector('#filters'), qf, 'фильтры квиза были пересозданы');
   assert.equal(view.querySelector('#resultsMount'), qResults, 'блок квиза был пересоздан целиком');
 });
-await check('мобильная озвучка: разблокировка и длинный текст', async () => {
-  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=1');
+await check('мобильная озвучка: без фиктивной речи, длинный текст и de-DE', async () => {
+  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=2');
   const s = window.speechSynthesis;
   const calls = [];
   const origSpeak = s.speak;
-  s.speak = (u) => { calls.push(u); u.onend?.(); };
-  assert.equal(audio.ttsAvailable(), true, 'Web Speech API должен считаться доступным без загруженных голосов');
-  assert.equal(audio.primeSpeech(), true);
-  assert.ok(calls.length >= 1, 'первый жест не разблокировал TTS');
-  const long = 'Der Patient hat starke Schmerzen im Oberbauch. '.repeat(10);
-  assert.equal(audio.speak(long, { rate: 0.85 }), true);
-  assert.ok(calls.filter((u) => u.text && u.text.length > 1).length >= 3, 'длинная фраза не разбита на части');
-  assert.ok(calls.every((u) => !u.text || u.lang === 'de-DE'));
-  s.speak = origSpeak;
+  const origGetVoices = s.getVoices;
+  const origAudio = window.Audio;
   audio.stopSpeaking();
+  window.Audio = undefined;
+  s.getVoices = () => [];
+  s.speak = (u) => { calls.push(u); u.onend?.(); };
+  try {
+    assert.equal(audio.ttsAvailable(), true, 'Web Speech API должен считаться доступным без загруженных голосов');
+    assert.equal(audio.primeSpeech(), true);
+    assert.equal(calls.length, 0, 'первый жест не должен отправлять тихую utterance');
+    const long = 'Der Patient hat starke Schmerzen im Oberbauch. '.repeat(10);
+    assert.equal(await audio.speakAsync(long, { rate: 0.85, engine: 'system' }), true);
+    assert.ok(calls.filter((u) => u.text && u.text.length > 1).length >= 3, 'длинная фраза не разбита на части');
+    assert.ok(calls.every((u) => u.lang === 'de-DE'), 'нельзя назначать чужой голос');
+  } finally {
+    audio.stopSpeaking();
+    s.speak = origSpeak;
+    s.getVoices = origGetVoices;
+    window.Audio = origAudio;
+  }
+});
+
+await check('Android fallback: интернет-MP3 и смена endpoint без системного голоса', async () => {
+  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=3');
+  const s = window.speechSynthesis;
+  const origSpeak = s.speak;
+  const origGetVoices = s.getVoices;
+  const origAudio = window.Audio;
+  const played = [];
+  class MockAudio {
+    constructor() { this.listeners = new Map(); this.referrerPolicy = ''; }
+    setAttribute(name, value) { this[name] = value; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+    dispatch(type) { for (const fn of this.listeners.get(type) || []) fn(); }
+    pause() {}
+    play() {
+      played.push(this.src);
+      // Тихий WAV используется только для разблокировки, не завершаем его
+      // событием ended, чтобы имитировать реальный переход src → MP3.
+      if (!this.src.startsWith('data:')) {
+        queueMicrotask(() => this.dispatch(this.src.includes('translate.google.com') ? 'error' : 'ended'));
+      }
+      return Promise.resolve();
+    }
+  }
+  audio.stopSpeaking();
+  window.Audio = MockAudio;
+  s.getVoices = () => [{ name: 'English', lang: 'en-US', localService: true }];
+  s.speak = () => { throw new Error('чужой системный голос не должен использоваться'); };
+  try {
+    assert.equal(await audio.speakAsync('Guten Tag', { engine: 'online', rate: 0.85 }), true);
+    const urls = played.filter((src) => src.startsWith('https://'));
+    assert.ok(urls.some((src) => src.includes('translate.google.com')), 'первый endpoint не пробовали');
+    assert.ok(urls.some((src) => src.includes('translate.googleapis.com')), 'второй endpoint не использовался после ошибки');
+    assert.ok(urls.every((src) => src.includes('tl=de') && src.includes('q=Guten%20Tag')));
+  } finally {
+    audio.stopSpeaking();
+    s.speak = origSpeak;
+    s.getVoices = origGetVoices;
+    window.Audio = origAudio;
+  }
+});
+
+await check('Android auto: пустой список голосов сразу использует интернет-MP3', async () => {
+  const originalWindow = globalThis.window;
+  const played = [];
+  let nativeCalls = 0;
+  class MockAudio {
+    constructor() { this.listeners = new Map(); }
+    setAttribute(name, value) { this[name] = value; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+    dispatch(type) { for (const fn of this.listeners.get(type) || []) fn(); }
+    pause() {}
+    play() {
+      played.push(this.src);
+      if (this.src.startsWith('https://')) queueMicrotask(() => this.dispatch('ended'));
+      return Promise.resolve();
+    }
+  }
+  globalThis.window = {
+    navigator: { userAgent: 'Android Chrome', onLine: true },
+    Audio: MockAudio,
+    speechSynthesis: {
+      getVoices: () => [],
+      speak: () => { nativeCalls++; },
+      cancel() {}, addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?android-auto=1');
+    assert.equal(await tts.speakAsync('Guten Tag', { engine: 'auto', rate: 0.85 }), true);
+    assert.equal(nativeCalls, 0, 'на Android с пустыми голосами системный TTS не должен зависать');
+    assert.ok(played.some((src) => src.startsWith('https://translate.google.com/')), 'MP3 fallback не запущен');
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
+});
+
+await check('TTS гонка: поздняя ошибка старой utterance не отменяет новую фразу', async () => {
+  const originalWindow = globalThis.window;
+  const utterances = [];
+  let cancels = 0;
+  globalThis.window = {
+    navigator: { userAgent: 'Desktop Chrome', onLine: true },
+    speechSynthesis: {
+      getVoices: () => [{ name: 'DE', lang: 'de-DE', voiceURI: 'de', localService: true }],
+      speak: (u) => utterances.push(u),
+      cancel: () => { cancels++; },
+      addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?native-race=1');
+    const first = tts.speakAsync('Hallo', { engine: 'system' });
+    const lateError = utterances[0].onerror;
+    const second = tts.speakAsync('Hallo zwei', { engine: 'system' });
+    assert.equal(utterances.length, 2);
+    lateError();
+    assert.equal(cancels, 1, 'late error вызвал лишний cancel нового запроса');
+    assert.equal(await first, false);
+    utterances[1].onend();
+    assert.equal(await second, true);
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
+});
+
+await check('TTS отложенная автоозвучка завершается false при отмене', async () => {
+  const originalWindow = globalThis.window;
+  let nativeCalls = 0;
+  globalThis.window = {
+    navigator: { userAgent: 'Android Chrome', onLine: true },
+    speechSynthesis: {
+      getVoices: () => [{ name: 'DE', lang: 'de-DE', voiceURI: 'de', localService: true }],
+      speak: () => { nativeCalls++; },
+      cancel() {}, addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?pending-cancel=1');
+    const pending = tts.speakAsync('Hallo', { auto: true, engine: 'system' });
+    assert.equal(tts.getTTSStatus().state, 'waiting');
+    tts.stopSpeaking();
+    let timeout;
+    const result = await Promise.race([
+      pending,
+      new Promise((resolve) => { timeout = setTimeout(() => resolve('timeout'), 200); }),
+    ]);
+    clearTimeout(timeout);
+    assert.equal(result, false, 'await speakAsync завис после stopSpeaking');
+    assert.equal(nativeCalls, 0, 'автоозвучка запустилась без жеста');
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
+});
+
+await check('iOS prime: после остановки следующий жест повторяет разблокировку', async () => {
+  const originalWindow = globalThis.window;
+  const spoken = [];
+  let cancels = 0;
+  class MockAudio {
+    constructor() { this.listeners = new Map(); }
+    setAttribute(name, value) { this[name] = value; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+    pause() {}
+    play() { return Promise.resolve(); }
+  }
+  globalThis.window = {
+    navigator: { userAgent: 'iPhone Safari', onLine: true },
+    Audio: MockAudio,
+    speechSynthesis: {
+      speaking: true, pending: false,
+      getVoices: () => [{ name: 'DE', lang: 'de-DE', voiceURI: 'de', localService: true }],
+      speak: (u) => spoken.push(u), cancel: () => { cancels++; },
+      addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?ios-prime=1');
+    assert.equal(tts.primeSpeech(), true);
+    assert.equal(spoken.length, 1);
+    assert.equal(spoken[0].text, ' ', 'iOS должен получить тихую utterance для разблокировки');
+    tts.primeSpeech();
+    assert.equal(spoken.length, 1, 'повторный жест не должен дублировать prime');
+    tts.stopSpeaking();
+    assert.equal(cancels, 1);
+    tts.primeSpeech();
+    assert.equal(spoken.length, 2, 'после cancel prime не был повторён');
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
 });
 
 await check('собственные списки с одной стрелкой и мультивыбор тем словаря', () => {
@@ -316,7 +666,278 @@ await check('собственные списки с одной стрелкой 
   assert.equal(tMenu.hidden, true);
 });
 
-console.log('7. Корпус словаря');
+console.log('7. Регрессии и доступность (a11y, hash, pendingTileId, plural reading, 1 mistake)');
+await check('некорректный location.hash не роняет приложение', () => {
+  for (const bad of ['#"', '#<script>', '#nonexistent-mode']) {
+    location.hash = bad;
+    window.dispatchEvent(new window.Event('hashchange'));
+    assert.ok(view.innerHTML.trim().length > 100, `пустой экран на ${bad}`);
+  }
+});
+await check('дашборд → «Следующий урок» и «Следующий диалог» через pendingTileId + клавиатурная доступность', () => {
+  go('home');
+  click('#nextLessonBtn');
+  assert.equal(location.hash, '#lessons');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backLessons'), 'урок не открылся сразу через pendingTileId');
+  go('home');
+  click('#nextLessonBtn2');
+  assert.equal(location.hash, '#lessons');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backLessons'), 'урок не открылся из карточки «Следующий урок пути»');
+  go('home');
+  click('#nextDlgBtn');
+  assert.equal(location.hash, '#dialogues');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backDlg'), 'диалог не открылся сразу через pendingTileId');
+  go('lessons');
+  const tile = view.querySelector('.lesson-tile');
+  assert.equal(tile.getAttribute('tabindex'), '0');
+  assert.equal(tile.getAttribute('role'), 'button');
+  const ev = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'key', { value: 'Enter' });
+  tile.dispatchEvent(ev);
+  assert.ok(view.querySelector('#backLessons'), 'Enter на плитке урока не открыл урок');
+});
+await check('разбор ошибок работает даже при одной ошибке', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  go('mistakes');
+  click('#startBtn');
+  assert.ok(view.querySelector('[data-opt], #answerInput'), 'сессия из 1 ошибки не сгенерировала вопрос');
+  store.resetAll();
+});
+await check('чтение: клик по форме мн. числа открывает глоссу словаря', async () => {
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const byId = new Map(VOCAB.map((e) => [e.id, e]));
+  // Находим текст, в теле которого встречается форма множественного числа (не указанная явно в extra)
+  const tWithPlural = TEXTS.find((t) => t.body.includes('Schmerzen') || t.body.includes('Tabletten') || t.body.includes('Ärzte'));
+  assert.ok(tWithPlural, 'не найден текст с формой мн. числа');
+  go('reading');
+  const tile = view.querySelector(`.read-tile[data-id="${tWithPlural.id}"]`);
+  assert.ok(tile, 'плитка текста не найдена');
+  click(`.read-tile[data-id="${tWithPlural.id}"]`);
+  const hit = view.querySelector('[data-gloss]');
+  assert.ok(hit, 'нет кликабельных слов в тексте');
+  assert.equal(hit.getAttribute('tabindex'), '0');
+  // Проверяем, что в DOM есть подчёркнутая форма мн. числа из словаря
+  const hitWords = [...view.querySelectorAll('[data-gloss]')].map((el) => el.textContent.replace(/[^a-zA-ZäöüßÄÖÜ]/g, '').toLowerCase());
+  const expectedPlurals = [...byId.values()].filter((e) => e.plural && e.plural !== '-').map((e) => e.plural.toLowerCase());
+  assert.ok(hitWords.some((w) => expectedPlurals.includes(w)), 'формы мн. числа не индексируются в чтении');
+});
+await check('настройки: label for, SVG-иконки без стрелок-эмодзи, обновление dropdown при voiceschanged и очистка', () => {
+  const synth = window.speechSynthesis;
+  let registered = null;
+  const origAdd = synth.addEventListener;
+  const origRem = synth.removeEventListener;
+  let removed = false;
+  synth.addEventListener = (ev, fn) => { if (ev === 'voiceschanged') registered = fn; };
+  synth.removeEventListener = (ev, fn) => { if (ev === 'voiceschanged' && fn === registered) removed = true; };
+  try {
+    go('settings');
+    assert.ok(view.querySelector('label[for="voiceSel"]'), 'нет label for="voiceSel"');
+    assert.ok(view.querySelector('label[for="ttsEngine"]'), 'нет label for="ttsEngine"');
+    assert.ok(view.querySelector('#ttsEngine'), 'нет выбора источника озвучки');
+    assert.ok(view.querySelector('label[for="newPerSession"]'), 'нет label for="newPerSession"');
+    assert.ok(view.querySelector('#exportBtn svg.icon'), 'экспорт без SVG-иконки');
+    assert.ok(view.querySelector('#importBtn svg.icon'), 'импорт без SVG-иконки');
+    assert.ok(!view.querySelector('#exportBtn').textContent.includes('⬇'), 'стрелка-эмодзи осталась в экспорте');
+    assert.ok(!view.querySelector('#importBtn').textContent.includes('⬆'), 'стрелка-эмодзи осталась в импорте');
+    assert.equal(typeof registered, 'function', 'обработчик voiceschanged не подписан');
+    const origVoices = synth.getVoices;
+    synth.getVoices = () => [{ name: 'Anna DE', lang: 'de-DE', voiceURI: 'anna-de', localService: true }];
+    registered();
+    const menuOpts = [...view.querySelector('#voiceSel').closest('.dropdown').querySelectorAll('.dropdown-opt')];
+    assert.ok(menuOpts.some((o) => o.textContent.includes('Anna DE')), 'кастомный dropdown голосов не обновился после voiceschanged');
+    synth.getVoices = origVoices;
+    go('home');
+    assert.equal(removed, true, 'обработчик voiceschanged не отписан при уходе из настроек');
+  } finally {
+    synth.addEventListener = origAdd;
+    synth.removeEventListener = origRem;
+  }
+});
+await check('чтение: Enter на кликабельном слове при отвеченном вопросе не перескакивает вопрос', async () => {
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const t = TEXTS.find((x) => x.questions.length >= 2 && x.body.includes('Tabletten'));
+  go('reading');
+  click(`.read-tile[data-id="${t.id}"]`);
+  click('[data-qo]');
+  assert.ok(view.querySelector('#qNext'), 'вопрос должен быть отвечен');
+  const qTitleBefore = view.querySelector('.card h3')?.textContent;
+  const hit = view.querySelector('[data-gloss]');
+  const ev = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'key', { value: 'Enter' });
+  hit.dispatchEvent(ev);
+  assert.ok(view.querySelector('#qNext'), 'Enter на слове не должен перескакивать вопрос');
+  assert.equal(view.querySelector('.card h3')?.textContent, qTitleBefore);
+});
+await check('карточки: Enter на кнопке бокового меню вне #view не переворачивает карточку', () => {
+  go('cards');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-rate]'), null);
+  const navBtn = document.querySelector('[data-nav="home"]');
+  const origActive = Object.getOwnPropertyDescriptor(document, 'activeElement');
+  Object.defineProperty(document, 'activeElement', { value: navBtn, configurable: true });
+  try {
+    key('Enter');
+    assert.equal(view.querySelector('[data-rate]'), null, 'Enter на кнопке навигации не должен переворачивать карточку');
+  } finally {
+    if (origActive) Object.defineProperty(document, 'activeElement', origActive);
+    else delete document.activeElement;
+  }
+});
+await check('drill мн. числа: неверный ответ даёт предупреждение и не засчитывается как верный', () => {
+  go('plural');
+  click('#startBtn');
+  const promptText = view.querySelector('.q-prompt')?.textContent || '';
+  const inp = view.querySelector('#answerInput');
+  inp.value = 'falsch';
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.bad'), `неверный ответ на «${promptText}» должен дать feedback.bad`);
+});
+await check('shadowing: тихий onEnd без onResult/onError показывает ручную оценку', async () => {
+  const w = window;
+  const origSR = w.SpeechRecognition;
+  const origW = w.webkitSpeechRecognition;
+  class SilentSR {
+    start() { setTimeout(() => this.onend?.(), 0); }
+    abort() {}
+  }
+  w.SpeechRecognition = SilentSR;
+  try {
+    go('shadow');
+    click('#startBtn');
+    click('#micBtn');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(view.querySelector('[data-sr="good"]'), 'после тихого onEnd должны появиться кнопки ручной оценки');
+  } finally {
+    if (origSR === undefined) delete w.SpeechRecognition; else w.SpeechRecognition = origSR;
+    if (origW === undefined) delete w.webkitSpeechRecognition; else w.webkitSpeechRecognition = origW;
+  }
+});
+await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cache.put) и least-privilege права', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  const maskable = manifest.icons.find((i) => i.purpose === 'maskable');
+  assert.ok(maskable && maskable.src === './icons/icon-maskable-512.png', 'нет отдельной maskable иконки');
+  assert.ok(fs.existsSync(path.join(ROOT, maskable.src)), 'файл maskable иконки отсутствует');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes('e.waitUntil(putInCache('), 'cache.put не обёрнут в event.waitUntil');
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
+  assert.match(wf, /test:[\s\S]*permissions:\s*\n\s*contents:\s*read/, 'job test должен иметь минимальные права contents: read');
+  assert.match(wf, /deploy:[\s\S]*pages:\s*write[\s\S]*id-token:\s*write/, 'job deploy должен иметь pages: write и id-token: write');
+});
+
+console.log('7b. Избранное и продолжение тренировок');
+await check('словарь: избранное отмечается и фильтруется независимо от статуса', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('dictionary');
+  click('[data-filter-reset]');
+  const favorite = view.querySelector('[data-fav]');
+  assert.ok(favorite, 'нет кнопки избранного');
+  const id = favorite.dataset.fav;
+  favorite.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.isFavorite(id), true);
+  setSelect('[data-filter="favorite"]', 'favorites');
+  assert.equal(view.querySelectorAll('[data-fav]').length, 1, 'фильтр не оставил только избранное');
+  store.resetAll();
+});
+await check('формы wehtun показывают русский перевод', async () => {
+  const { openVerbForms, closeVerbForms } = await import('../js/verb-forms.js');
+  openVerbForms('wehtun');
+  assert.match(document.getElementById('verbFormsModal').textContent, /Перевод:.*болеть/);
+  closeVerbForms();
+});
+await check('упражнение продолжается после перехода в другой раздел', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('quiz');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  if (view.querySelector('[data-opt]')) click('[data-opt]');
+  else {
+    view.querySelector('#answerInput').value = 'falsch';
+    click('#checkBtn');
+  }
+  assert.equal(store.getActiveSession('drill:quiz')?.answered, 1);
+  go('home');
+  go('quiz');
+  assert.ok(view.querySelector('#resumeBtn'), 'нет кнопки продолжения');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#qCard'), 'тренировка не восстановилась');
+  assert.equal(store.getActiveSession('drill:quiz')?.answered, 1, 'ответ посчитан дважды');
+  store.resetAll();
+});
+await check('карточки продолжаются с открытого ответа', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('cards');
+  setSelect('#dirSel', 'ru_de');
+  click('#startBtn');
+  click('#flashcard');
+  assert.ok(view.querySelector('[data-rate]'));
+  assert.equal(store.getActiveSession('cards')?.flipped, true);
+  go('home');
+  go('cards');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('[data-rate]'), 'открытый ответ не восстановился');
+  store.resetAll();
+});
+
+await check('урок, грамматика и shadowing тоже восстанавливаются', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('lessons');
+  click('.lesson-tile');
+  click('#checkLesson');
+  assert.ok(view.querySelector('[data-opt]'));
+  go('home');
+  go('lessons');
+  click('.lesson-tile');
+  click('#resumeLessonBtn');
+  assert.ok(view.querySelector('[data-opt]'), 'урок не восстановился');
+
+  store.resetAll();
+  go('grammar');
+  click('[data-rule]');
+  assert.ok(view.querySelector('[data-opt]'));
+  go('home');
+  go('grammar');
+  click('[data-resume-rule]');
+  assert.ok(view.querySelector('[data-opt]'), 'грамматика не восстановилась');
+
+  store.resetAll();
+  go('shadow');
+  click('#startBtn');
+  assert.ok(store.getActiveSession('shadow'));
+  go('home');
+  go('shadow');
+  click('#resumeShadowBtn');
+  assert.ok(view.querySelector('#micBtn'), 'shadowing не восстановился');
+  store.resetAll();
+});
+
+await check('спринт продолжает с оставшегося времени', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('sprint');
+  click('#startBtn');
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  go('home');
+  const saved = store.getActiveSession('drill:sprint');
+  assert.ok(saved?.timed && saved.timeLeft > 0 && saved.timeLeft < 60, 'оставшееся время не сохранилось');
+  go('sprint');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#timerVal'), 'таймер спринта не восстановился');
+  assert.equal(store.getActiveSession('drill:sprint')?.timeLeft, saved.timeLeft);
+  go('home');
+  store.resetAll();
+});
+
+console.log('8. Корпус словаря');
 await check('новые темы и уникальность id', async () => {
   const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
   assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);
@@ -362,7 +983,7 @@ await check('Service Worker обновляет кэш и уведомляет к
   const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
   assert.ok(app.includes('controllerchange') && app.includes("updateViaCache: 'none'"));
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
-  assert.ok(wf.includes('branches: [main]') && wf.includes('node scripts/build.mjs') && wf.includes('actions/deploy-pages'));
+  assert.ok(wf.includes('branches: [main]') && wf.includes('npm ci') && wf.includes('npm run build') && wf.includes('npm test') && wf.includes('actions/deploy-pages'));
 });
 
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));

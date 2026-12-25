@@ -1,0 +1,176 @@
+/** Сериализация незавершённых тренировок. В сохранении нет функций и HTML. */
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const text = (value, max = 5000) => typeof value === 'string' ? value.slice(0, max) : '';
+const count = (value, fallback = 0) => Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+const stringArray = (value, max = 200) => Array.isArray(value)
+  ? value.slice(0, max).map((item) => text(item, 5000)).filter(Boolean)
+  : [];
+const FORBIDDEN_IDS = new Set(['__proto__', 'prototype', 'constructor']);
+const safeId = (value) => {
+  const id = text(value, 300);
+  return id && !FORBIDDEN_IDS.has(id) ? id : '';
+};
+
+const hint = (value) => {
+  if (!isObject(value)) return null;
+  const clean = {
+    title: text(value.title, 500),
+    formula: text(value.formula, 2000),
+    rule: text(value.rule, 5000),
+  };
+  return clean.title || clean.formula || clean.rule ? clean : null;
+};
+
+const entry = (value) => {
+  if (!isObject(value)) return null;
+  const clean = {
+    id: safeId(value.id),
+    de: text(value.de, 5000),
+    ru: text(value.ru, 5000),
+    type: text(value.type, 30),
+    article: ['der', 'die', 'das'].includes(value.article) ? value.article : null,
+    stem: text(value.stem, 1000),
+    plural: text(value.plural, 1000),
+    track: text(value.track, 50),
+    level: text(value.level, 20),
+    topic: text(value.topic, 100),
+    tip: text(value.tip, 5000),
+    custom: Boolean(value.custom),
+  };
+  if (isObject(value.ex) && text(value.ex.de) && text(value.ex.ru)) {
+    clean.ex = { de: text(value.ex.de), ru: text(value.ex.ru) };
+  }
+  return clean.id && clean.de && clean.ru ? clean : null;
+};
+
+/** Оставляет только поля, которые движок упражнений действительно читает. */
+export function sanitizeQuestion(raw) {
+  if (!isObject(raw)) return null;
+  const kind = text(raw.kind, 30) || (Array.isArray(raw.options) ? 'choice' : 'type');
+  const answer = text(raw.answer, 5000);
+  if (!answer && kind !== 'build') return null;
+  const clean = {
+    kind,
+    prompt: text(raw.prompt, 5000),
+    answer,
+    sub: text(raw.sub, 5000),
+    explain: text(raw.explain, 5000),
+    explanation: text(raw.explanation, 5000),
+    speak: text(raw.speak, 5000),
+    speakAnswer: text(raw.speakAnswer, 5000),
+    entryId: safeId(raw.entryId),
+    mistakeLabel: text(raw.mistakeLabel, 5000),
+    hintWord: text(raw.hintWord, 1000),
+    lang: text(raw.lang, 10),
+    format: text(raw.format, 30),
+    drillKind: text(raw.drillKind, 30),
+    dictation: Boolean(raw.dictation),
+    exDe: text(raw.exDe, 5000),
+    exRu: text(raw.exRu, 5000),
+  };
+  if (Array.isArray(raw.options)) clean.options = stringArray(raw.options, 20);
+  if (Array.isArray(raw.tokens)) clean.tokens = stringArray(raw.tokens, 100);
+  const ruleHint = hint(raw.ruleHint);
+  const grammarHint = hint(raw.grammarHint);
+  if (ruleHint) clean.ruleHint = ruleHint;
+  if (grammarHint) clean.grammarHint = grammarHint;
+  const savedEntry = entry(raw.entry);
+  if (savedEntry) clean.entry = savedEntry;
+  // promptHTML намеренно не сохраняется: при восстановлении показывается esc(q.prompt).
+  return clean;
+}
+
+export function serializeQuestions(questions) {
+  return Array.isArray(questions) ? questions.slice(0, 200).map(sanitizeQuestion).filter(Boolean) : [];
+}
+
+/** Восстанавливает связь вопроса с карточкой из текущего корпуса. */
+export function restoreQuestions(questions, getEntry) {
+  return serializeQuestions(questions).map((question) => {
+    const id = question.entryId || question.entry?.id;
+    const savedEntry = question.entry;
+    const currentEntry = id && typeof getEntry === 'function' ? getEntry(id) : null;
+    const restoredEntry = currentEntry || savedEntry;
+    if (restoredEntry) question.entry = restoredEntry;
+    else delete question.entry;
+    if (question.kind === 'plural' && !question.entry) return null;
+    return question;
+  }).filter(Boolean);
+}
+
+const mistakes = (value) => Array.isArray(value) ? value.slice(0, 200).map((raw) => {
+  if (!isObject(raw)) return null;
+  const clean = {
+    de: text(raw.de, 5000), ru: text(raw.ru, 5000), label: text(raw.label, 5000),
+    answer: text(raw.answer, 5000), speak: text(raw.speak, 5000), entryId: safeId(raw.entryId),
+  };
+  return clean.de || clean.answer || clean.label ? clean : null;
+}).filter(Boolean) : [];
+
+const savedEntryIds = (value) => Array.isArray(value) ? value.slice(0, 200).map((item) => {
+  if (typeof item === 'string') return safeId(item);
+  return entry(item)?.id || '';
+}).filter(Boolean) : [];
+
+/** Общий формат записей activeSessions в хранилище прогресса. */
+export function sanitizeSession(raw) {
+  if (!isObject(raw)) return null;
+  const kind = ['drill', 'cards', 'shadow'].includes(raw.kind) ? raw.kind : null;
+  if (!kind) return null;
+  const clean = {
+    version: 1,
+    kind,
+    mode: text(raw.mode, 50),
+    title: text(raw.title, 500),
+    subtitle: text(raw.subtitle, 5000),
+    updatedAt: count(raw.updatedAt, Date.now()),
+  };
+  if (kind === 'drill') {
+    clean.questions = serializeQuestions(raw.questions);
+    if (!clean.questions.length) return null;
+    clean.idx = Math.min(count(raw.idx), clean.questions.length);
+    clean.correct = count(raw.correct);
+    clean.answered = count(raw.answered);
+    clean.mistakes = mistakes(raw.mistakes);
+    clean.locked = Boolean(raw.locked);
+    clean.scheduleSrs = Boolean(raw.scheduleSrs);
+    clean.timed = Boolean(raw.timed);
+    clean.seconds = Math.max(1, Math.min(3600, count(raw.seconds, 60)));
+    clean.timeLeft = Math.max(0, Math.min(clean.seconds, count(raw.timeLeft, clean.seconds)));
+    clean.backLabel = text(raw.backLabel, 100);
+  } else if (kind === 'cards') {
+    clean.queue = savedEntryIds(raw.queue);
+    if (!clean.queue.length) return null;
+    clean.i = Math.min(count(raw.i), clean.queue.length);
+    clean.done = count(raw.done);
+    clean.sessionCorrect = count(raw.sessionCorrect);
+    clean.sessionMax = Math.max(clean.queue.length, count(raw.sessionMax, clean.queue.length));
+    clean.direction = ['ru_de', 'de_ru', 'mix'].includes(raw.direction) ? raw.direction : 'ru_de';
+    clean.currentDirection = ['ru_de', 'de_ru'].includes(raw.currentDirection) ? raw.currentDirection : '';
+    clean.flipped = Boolean(raw.flipped);
+    clean.flipNow = count(raw.flipNow);
+    clean.flipSeed = typeof raw.flipSeed === 'number' && Number.isFinite(raw.flipSeed) ? raw.flipSeed : 0;
+    clean.requeued = {};
+    if (isObject(raw.requeued)) {
+      for (const [id, value] of Object.entries(raw.requeued).slice(0, 200)) {
+        if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+        clean.requeued[id] = Math.min(2, count(value));
+      }
+    }
+  } else {
+    clean.items = Array.isArray(raw.items) ? raw.items.slice(0, 100).map((item) => {
+      if (!isObject(item)) return null;
+      const saved = entry(item.entry);
+      const cleanItem = {
+        text: text(item.text, 5000), ru: text(item.ru, 5000),
+        entryId: safeId(item.entryId || saved?.id), entry: saved,
+      };
+      return cleanItem.text ? cleanItem : null;
+    }).filter(Boolean) : [];
+    if (!clean.items.length) return null;
+    clean.i = Math.min(count(raw.i), clean.items.length);
+    clean.done = count(raw.done);
+  }
+  return clean;
+}

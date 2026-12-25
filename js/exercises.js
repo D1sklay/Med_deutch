@@ -1,19 +1,29 @@
-import { norm, shuffle } from './answer.js';
+import { norm, shuffle, shuffleDifferent } from './answer.js';
+import { pluralHintFor } from './plural.js';
+import { esc, deHTML } from './ui/common.js';
+import { isFavorite } from './store.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
 const cleanPromptWord = (s) => s.replace(/[.?!,;:„“"]+$/, '');
+const ruParts = (s) => String(s || '').split(/\s+\/\s+/).map((x) => norm(x)).filter(Boolean);
 
-function distractors(entry, pool, getAnswer, n = 3) {
+function distractors(entry, pool, getAnswer, n = 3, { avoidOverlap = false } = {}) {
   const target = norm(getAnswer(entry));
+  const targetParts = avoidOverlap ? new Set(ruParts(getAnswer(entry))) : null;
   const sameTopic = pool.filter((e) => e.id !== entry.id && e.topic === entry.topic && e.type === entry.type);
   const sameType = pool.filter((e) => e.id !== entry.id && e.type === entry.type);
   const source = shuffle(sameTopic.length >= n ? sameTopic : sameType.length >= n ? sameType : pool)
     .filter((e) => e.id !== entry.id);
   const out = [];
+  const outNorms = new Set();
   for (const e of source) {
     const val = getAnswer(e);
-    if (val && norm(val) !== target && !out.includes(val)) out.push(val);
+    const nv = norm(val);
+    if (!val || !nv || nv === target || outNorms.has(nv)) continue;
+    if (targetParts && ruParts(val).some((p) => targetParts.has(p))) continue;
+    out.push(val);
+    outNorms.add(nv);
     if (out.length >= n) break;
   }
   return out;
@@ -23,41 +33,55 @@ export function entryText(entry) {
   return entry.de;
 }
 
+export function canAskArticle(e) {
+  return Boolean(e && e.type === 'noun' && !e.pluralOnly && ['der', 'die', 'das'].includes(e.article));
+}
+
+export function canAskPlural(e) {
+  return Boolean(e && e.type === 'noun' && !e.pluralOnly && e.plural && e.plural !== '-');
+}
+
 export function makeChoice(entry, format, pool) {
-  let answer, prompt, sub = '', explain, speak = entry.de;
+  let answer, prompt, sub = '', explain, speak = entry.de, opts;
   const getters = {
     de_ru: (e) => e.ru,
     ru_de: (e) => e.de,
     article: (e) => e.article,
-    plural: (e) => (e.plural && e.plural !== '-' ? `die ${e.plural}` : null),
+    plural: (e) => canAskPlural(e) ? `die ${e.plural}` : null,
     listen: (e) => e.ru,
   };
   const getAns = getters[format] || getters.ru_de;
-  const distractPool = format === 'article'
-    ? pool.filter((e) => e.type === 'noun')
-    : format === 'plural'
-      ? pool.filter((e) => e.type === 'noun' && e.plural && e.plural !== '-')
-      : pool;
   answer = getAns(entry);
   if (!answer) return null;
 
-  const opts = shuffle([answer, ...distractors(entry, distractPool, getAns, 3)]);
-  if (opts.length < 2) return null;
+  if (format === 'article') {
+    if (!canAskArticle(entry)) return null;
+    opts = shuffle(['der', 'die', 'das']);
+  } else {
+    const distractPool = format === 'plural'
+      ? pool.filter(canAskPlural)
+      : pool;
+    opts = shuffle([
+      answer,
+      ...distractors(entry, distractPool, getAns, 3, { avoidOverlap: format === 'de_ru' || format === 'listen' }),
+    ]);
+    if (opts.length < 2) return null;
+  }
 
+  const pluralNote = canAskPlural(entry) ? `, мн. die ${entry.plural}` : '';
   switch (format) {
     case 'de_ru':
       prompt = `Что значит: ${entry.de}`;
-      sub = entry.tip ? '' : '';
       explain = `${entry.de} — ${entry.ru}${entry.ex ? ` · ${entry.ex.de}` : ''}`;
       break;
     case 'ru_de':
       prompt = `Как по-немецки: ${entry.ru}`;
-      explain = `${entry.ru} → ${entry.de}${entry.plural ? ` (мн. die ${entry.plural})` : ''}`;
+      explain = `${entry.ru} → ${entry.de}${pluralNote}`;
       break;
     case 'article':
       prompt = `Артикль: ${entry.stem || entry.de}`;
       sub = entry.ru;
-      explain = `${entry.article} ${entry.stem} (${entry.ru})${entry.plural ? `, мн. die ${entry.plural}` : ''}`;
+      explain = `${entry.article} ${entry.stem} (${entry.ru})${pluralNote}`;
       break;
     case 'plural':
       prompt = `Множественное число: ${entry.article} ${entry.stem}`;
@@ -81,30 +105,55 @@ export function makeChoice(entry, format, pool) {
 }
 
 export function makeTyping(entry, { direction = 'ru_de', withHint = false } = {}) {
-  const source = direction === 'de_ru' ? entry.de : entry.ru;
-  const answer = direction === 'de_ru' ? entry.ru : entry.de;
+  const dir = direction === 'de_ru' ? 'de_ru' : 'ru_de';
+  const source = dir === 'de_ru' ? entry.de : entry.ru;
+  const answer = dir === 'de_ru' ? entry.ru : entry.de;
   return {
     kind: 'type',
-    prompt: direction === 'de_ru' ? `Переведите на русский: ${source}` : `Напишите по-немецки: ${source}`,
+    lang: dir === 'de_ru' ? 'ru' : 'de',
+    prompt: dir === 'de_ru' ? `Переведите на русский: ${source}` : `Напишите по-немецки: ${source}`,
     sub: entry.tip || '',
     answer,
     explain: `${entry.de} — ${entry.ru}`,
-    speak: direction === 'ru_de' && entry.type === 'phrase' ? null : entry.de,
+    speak: dir === 'ru_de' && entry.type === 'phrase' ? null : entry.de,
     entryId: entry.id,
     hintWord: withHint ? answer.split(' ')[0] : null,
     entry,
   };
 }
 
+export function makePluralTyping(entry) {
+  if (!canAskPlural(entry)) return null;
+  const ruleHint = pluralHintFor(entry);
+  return {
+    kind: 'plural',
+    lang: 'de',
+    prompt: `Множественное число: ${entry.article} ${entry.stem}`,
+    promptHTML: `Множественное число: ${deHTML(entry)}`,
+    sub: `${entry.ru} · можно вводить с «die» или без`,
+    answer: `die ${entry.plural}`,
+    speak: entry.de,
+    speakAnswer: `die ${entry.plural}`,
+    explain: `${entry.article} ${entry.stem} → die ${entry.plural} · ${ruleHint.title}`,
+    exDe: entry.ex?.de || '',
+    exRu: entry.ex?.ru || '',
+    entryId: entry.id,
+    mistakeLabel: `${entry.article} ${entry.stem} → die ${entry.plural}`,
+    ruleHint,
+    entry,
+  };
+}
+
 export function makeDictation(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length <= 10 && Math.random() < 0.45)
-    ? entry.ex.de : entry.de;
+  const useEx = Boolean(entry.ex?.de && entry.ex.de.split(' ').length <= 10 && Math.random() < 0.45);
+  const text = useEx ? entry.ex.de : entry.de;
+  const translation = useEx ? entry.ex.ru : entry.ru;
   return {
     kind: 'type',
     prompt: 'Диктант: слушайте и запишите фразу по-немецки',
-    sub: 'Опечатки и раскладка ae/ä, oe/ö, ue/ü, ss/ß прощаются',
+    sub: translation,
     answer: text,
-    explain: `${text} — ${entry.ru}`,
+    explain: `${text} — ${translation}`,
     speak: text,
     entryId: entry.id,
     dictation: true,
@@ -112,19 +161,133 @@ export function makeDictation(entry) {
   };
 }
 
+export function buildTextFor(entry) {
+  return (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+}
+
+export function canAskBuild(entry) {
+  return Boolean(entry && buildTextFor(entry).split(/\s+/).filter(Boolean).length >= 3);
+}
+
+const SUBJECT_PRONOUNS = new Set(['ich', 'du', 'er', 'sie', 'es', 'wir', 'ihr']);
+const MODAL_FORMS = new Set([
+  'kann', 'kannst', 'können', 'könnt', 'muss', 'musst', 'müssen', 'müsst',
+  'darf', 'darfst', 'dürfen', 'dürft', 'soll', 'sollst', 'sollen', 'sollt',
+  'will', 'willst', 'wollen', 'wollt', 'möchte', 'möchtest', 'möchten',
+]);
+const QUESTION_WORDS = new Set([
+  'wer', 'was', 'wo', 'woher', 'wann', 'warum', 'wie', 'welcher', 'welche',
+  'welches', 'welchen', 'wessen', 'wie viel',
+]);
+// Союз распознаём только в начале реплики или после знака препинания.
+// Иначе «als Arzt», «während des Einstichs» и «noch nicht da» будут
+// ошибочно приняты за придаточные предложения.
+const SUBORDINATE_CONJUNCTION = /(?:^|[,;])\s*(weil|dass|ob|wenn|obwohl|so dass|damit|indem|falls|bevor|nachdem|sobald|da)\b/i;
+const cleanToken = (word) => word.replace(/[.?!,;:„“"…]+$/g, '');
+const hintFormula = (words) => words.map(cleanToken).filter(Boolean).join(' → ');
+
+/**
+ * Контекстная подсказка для "Сборки фразы". Не пытаемся угадать все немецкие
+ * конструкции: для известных паттернов даём конкретный разбор, а для остальных
+ * оставляем осторожное правило главного предложения.
+ */
+export function grammarHintFor(text, entry = null) {
+  const raw = String(text ?? '').trim();
+  const words = raw.split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const tokens = words.map(cleanToken).filter(Boolean);
+  const lower = tokens.map((word) => word.toLowerCase());
+  const formula = hintFormula(words);
+  const isQuestion = /\?\s*$/.test(raw);
+
+  if (isQuestion) {
+    const questionPhrase = lower[0] === 'wie' && lower[1] === 'viel';
+    const startsWithQuestionWord = QUESTION_WORDS.has(lower[0]) || questionPhrase;
+    const modalFirst = MODAL_FORMS.has(lower[0]);
+    let rule;
+    if (startsWithQuestionWord) {
+      rule = 'Вопросительное слово или фраза стоит на 1-м месте, спрягаемый глагол — на 2-м месте, а подлежащее следует после глагола.';
+    } else if (modalFirst) {
+      rule = `Модальный глагол «${tokens[0]}» стоит на 1-м месте в вопросе, подлежащее — на 2-м. Основной глагол в инфинитиве, если он есть, уходит в конец.`;
+    } else {
+      rule = 'В вопросе без вопросительного слова спрягаемый глагол стоит на 1-м месте, а подлежащее — на 2-м. Сверьте также конец фразы: инфинитив основного глагола может стоять там.';
+    }
+    return { title: 'Порядок слов в вопросе', formula, rule };
+  }
+
+  const conjunction = raw.match(SUBORDINATE_CONJUNCTION);
+  if (conjunction) {
+    return {
+      title: 'Порядок слов в придаточном предложении',
+      formula,
+      rule: `После союза «${conjunction[1]}» спрягаемый глагол уходит в конец придаточного предложения. Сверьте, какая группа слов стоит перед ним.`,
+    };
+  }
+
+  // Простое утверждение с местоименным подлежащим: Ich verstehe nicht,
+  // Ich lerne Deutsch, Ich habe keinen Termin и аналогичные фразы.
+  if (SUBJECT_PRONOUNS.has(lower[0]) && tokens.length >= 3) {
+    const subject = tokens[0];
+    const verb = tokens[1];
+    const rest = tokens.slice(2);
+    let rule = `${subject} — подлежащее (1-е место), ${verb} — спрягаемый глагол (2-е место).`;
+    if (MODAL_FORMS.has(lower[1])) {
+      rule += ' Модальный глагол остаётся на 2-м месте; инфинитив основного глагола, если он есть, уходит в конец.';
+    }
+    const nichtIndex = rest.findIndex((word) => word.toLowerCase() === 'nicht');
+    if (nichtIndex === rest.length - 1 && nichtIndex >= 0) {
+      const before = rest.slice(0, nichtIndex);
+      rule += before.length
+        ? ` «nicht» отрицает действие глагола и стоит после ${before.join(' ')}.`
+        : ' «nicht» отрицает глагол и стоит сразу после него.';
+    } else if (rest.some((word) => /^kein(e|en|em|er|es)?$/i.test(word))) {
+      rule += ' Форма «kein/keine/keinen» стоит перед существительным; не путайте её с «nicht».';
+    } else {
+      rule += ' Остальные члены предложения следуют после глагола; сверьте их порядок с правильным ответом.';
+    }
+    return { title: 'Порядок слов в утверждении', formula, rule };
+  }
+
+  // Для существительного из карточки можно безопасно определить подлежащее
+  // и глагол, даже если подлежащее состоит из двух слов (der Arzt, die Apotheke).
+  if (entry?.article && entry?.stem) {
+    const subjectWords = `${entry.article} ${entry.stem}`.split(/\s+/);
+    if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
+      && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4) {
+      const verb = tokens[2];
+      let rule = `${subjectWords.join(' ')} — подлежащее; ${verb} — спрягаемый глагол на 2-м месте (вторая синтаксическая позиция).`;
+      if (MODAL_FORMS.has(lower[2])) {
+        rule += ' Модальный глагол стоит на 2-м месте; инфинитив основного глагола уходит в конец.';
+      } else {
+        rule += ' Далее следуют дополнения и другие члены предложения.';
+      }
+      return { title: 'Порядок слов в утверждении', formula, rule };
+    }
+  }
+
+  // Не выдумываем разбор для сложных конструкций: даём безопасную памятьную
+  // подсказку и явно отмечаем, когда правило главного предложения не подходит.
+  return {
+    title: 'Как разобрать порядок слов',
+    formula,
+    rule: 'Разберите фразу по группам: подлежащее, спрягаемый глагол и остальные члены. В главном утверждении глагол стоит на 2-м месте; в вопросе и придаточном предложении порядок может быть другим.',
+  };
+}
+
 export function makeBuild(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+  const text = buildTextFor(entry);
   const words = text.split(/\s+/).filter(Boolean);
-  if (words.length < 3) return makeTyping(entry);
+  if (words.length < 3) return null;
   return {
     kind: 'build',
     prompt: 'Соберите немецкую фразу из слов',
     sub: entry.ex?.de === text ? entry.ex.ru : entry.ru,
-    tokens: shuffle(words),
+    tokens: shuffleDifferent(words),
     answer: text,
     explain: `${text}${entry.ex?.de === text ? ` — ${entry.ex.ru}` : ` — ${entry.ru}`}`,
     speak: text,
     entryId: entry.id,
+    grammarHint: grammarHintFor(text, entry),
     entry,
   };
 }
@@ -135,6 +298,7 @@ const ONES = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben'
 const TENS = ['', '', 'zwanzig', 'dreißig', 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'];
 const ORD = ['erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste', 'siebte', 'achte', 'neunte', 'zehnte', 'elfte', 'zwölfte', 'dreizehnte', 'vierzehnte', 'fünfzehnte', 'sechzehnte', 'siebzehnte', 'achtzehnte', 'neunzehnte', 'zwanzigste', 'einundzwanzigste', 'zweiundzwanzigste', 'dreiundzwanzigste', 'vierundzwanzigste', 'fünfundzwanzigste', 'sechsundzwanzigste', 'siebenundzwanzigste', 'achtundzwanzigste', 'neunundzwanzigste', 'dreißigste', 'einunddreißigste'];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 export function numberToGerman(n) {
   if (n < 20) return ONES[n];
@@ -158,6 +322,12 @@ function timePhrase(h, m) {
   if (m === 15) return `Es ist Viertel nach ${ONES[hour]}`;
   if (m === 45) return `Es ist Viertel vor ${ONES[next]}`;
   return `Es ist ${ONES[m]} nach ${ONES[hour]}`;
+}
+
+function randomValidDate() {
+  const month = Math.floor(Math.random() * 12);
+  const day = 1 + Math.floor(Math.random() * DAYS_IN_MONTH[month]);
+  return { day, month, text: `Der ${day}. ${MONTHS[month]}` };
 }
 
 export function makeNumberDrill(kind) {
@@ -192,14 +362,11 @@ export function makeNumberDrill(kind) {
     };
   }
   if (kind === 'date') {
-    const day = 1 + Math.floor(Math.random() * 31);
-    const month = Math.floor(Math.random() * 12);
-    const ans = `Der ${day}. ${MONTHS[month]}`;
+    const { day, month, text: ans } = randomValidDate();
     const wrong = new Set();
     while (wrong.size < 3) {
-      const d = 1 + Math.floor(Math.random() * 31), mo = Math.floor(Math.random() * 12);
-      const c = `Der ${d}. ${MONTHS[mo]}`;
-      if (c !== ans) wrong.add(c);
+      const cand = randomValidDate().text;
+      if (cand !== ans) wrong.add(cand);
     }
     return {
       kind: 'choice', prompt: `Как по-немецки дата ${String(day).padStart(2, '0')}.${String(month + 1).padStart(2, '0')}?`,
@@ -233,24 +400,69 @@ export function makeNumberQuestion() {
   return { ...makeNumberDrill(k), drillKind: k };
 }
 
+/**
+ * Избранные получают до половины мест в подборке, остальные места заполняются
+ * обычными словами. Так приоритет заметен, но тренировка не превращается в
+ * повторение только одной маленькой группы.
+ */
+export function selectPrioritizedEntries(entries, count, favoriteIds = null) {
+  const source = [...entries];
+  const favorite = (entry) => favoriteIds
+    ? favoriteIds.has(entry.id)
+    : isFavorite(entry.id);
+  const favorites = shuffle(source.filter(favorite));
+  const others = shuffle(source.filter((entry) => !favorite(entry)));
+  if (!favorites.length || count >= source.length) return shuffle(source).slice(0, count);
+  const favoriteSlots = Math.min(favorites.length, Math.max(1, Math.ceil(count / 2)));
+  const chosen = [
+    ...favorites.slice(0, favoriteSlots),
+    ...others.slice(0, Math.max(0, count - favoriteSlots)),
+  ];
+  // Если обычных слов мало, недостающие места заполняем оставшимися избранными.
+  if (chosen.length < count) {
+    const used = new Set(chosen.map((entry) => entry.id));
+    chosen.push(...favorites.filter((entry) => !used.has(entry.id)).slice(0, count - chosen.length));
+  }
+  return shuffle(chosen).slice(0, count);
+}
+
 /** Собирает список вопросов для тренировочной сессии */
 export function buildQuestions(mode, entries, count = 12, opts = {}) {
   const pool = (opts.pool || entries).filter(Boolean);
   if (!pool.length) return [];
-  const chosen = shuffle(pool).slice(0, count);
+
+  let eligible = pool;
+  if (mode === 'article') {
+    eligible = pool.filter(canAskArticle);
+  } else if (mode === 'plural') {
+    eligible = pool.filter(canAskPlural);
+  } else if (mode === 'build') {
+    eligible = pool.filter(canAskBuild);
+  } else if (mode === 'quiz' && opts.formats?.length) {
+    if (opts.formats.every((f) => f === 'article')) eligible = pool.filter(canAskArticle);
+    else if (opts.formats.every((f) => f === 'plural')) eligible = pool.filter(canAskPlural);
+  }
+  if (!eligible.length) return [];
+
+  const favoriteIds = Array.isArray(opts.favoriteIds) ? new Set(opts.favoriteIds) : null;
+  const chosen = selectPrioritizedEntries(eligible, count, favoriteIds);
   const qs = [];
   for (const e of chosen) {
     let q = null;
     if (mode === 'quiz') {
+      const nounFormats = ['ru_de', 'de_ru'];
+      if (canAskArticle(e)) nounFormats.push('article');
+      if (canAskPlural(e)) nounFormats.push('plural');
       const formats = opts.formats?.length
         ? opts.formats
-        : (e.type === 'noun' ? ['ru_de', 'de_ru', 'article', 'plural'] : ['ru_de', 'de_ru']);
-      q = makeChoice(e, pick(formats), pool);
-    } else if (mode === 'typing') q = makeTyping(e, { withHint: opts.showHints });
+        : (e.type === 'noun' ? nounFormats : ['ru_de', 'de_ru']);
+      const fmt = pick(formats);
+      q = fmt === 'plural' ? makePluralTyping(e) : makeChoice(e, fmt, pool);
+    } else if (mode === 'typing') q = makeTyping(e, { direction: opts.direction || 'ru_de', withHint: opts.showHints });
     else if (mode === 'dictation') q = makeDictation(e);
     else if (mode === 'build') q = makeBuild(e);
-    else if (mode === 'article') q = e.type === 'noun' ? makeChoice(e, 'article', pool) : null;
-    else if (mode === 'plural') q = e.type === 'noun' && e.plural && e.plural !== '-' ? makeChoice(e, 'plural', pool) : null;
+    else if (mode === 'article') q = canAskArticle(e) ? makeChoice(e, 'article', pool) : null;
+    else if (mode === 'plural') q = makePluralTyping(e);
     else if (mode === 'sprint') q = makeChoice(e, pick(['ru_de', 'de_ru']), pool);
     if (q) qs.push(q);
   }

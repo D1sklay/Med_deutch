@@ -1,7 +1,10 @@
 import { TOPICS, TRACKS, LEVELS, filterEntries, allEntries } from '../data/index.js';
 import { getState } from '../store.js';
 import { icon } from './icons.js';
-import { closeAllDropdowns } from './select.js';
+import { closeAllDropdowns, syncSelectEl } from './select.js';
+import { answerTextHTML, verbFormsButtonHTML } from '../verb-forms.js';
+
+export { answerTextHTML, verbFormsButtonHTML };
 
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -20,8 +23,15 @@ export function deHTML(entry, large = false) {
   return esc(entry.de);
 }
 
+/** Немецкое слово или фраза в ответе со значками форм неправильных глаголов. */
+export function entryWordHTML(entry) {
+  if (!entry) return '';
+  if (entry.article && entry.stem) return deHTML(entry);
+  return answerTextHTML(entry.de);
+}
+
 export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '' } = {}) {
-  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${title}" aria-label="${title}">${label || icon('volume')}</button>`;
+  return `<button type="button" class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${esc(title)}" aria-label="${esc(title)}">${label || icon('volume')}</button>`;
 }
 
 export function bindSpeak(root, ctx) {
@@ -33,16 +43,31 @@ export function bindSpeak(root, ctx) {
   });
 }
 
+/** Делает кликабельный элемент доступным с клавиатуры (Enter / Space). */
+export function bindClickable(el, fn) {
+  if (!el) return;
+  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+  if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+  el.addEventListener('click', fn);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      fn(e);
+    }
+  });
+}
+
 export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {}) {
   const plural = entry.plural && entry.plural !== '-'
     ? `<div class="small muted">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : '';
   const ex = entry.ex
-    ? `<div class="example"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : '';
-  const tip = entry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : '';
+    ? `<div class="example"><div class="de">${answerTextHTML(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : '';
+  const tip = entry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(entry.tip)}</div>` : '';
   return `<div class="card">
     <div class="row between">
       <div>
-        <div class="word-de">${deHTML(entry)}</div>
+        <div class="word-de">${entryWordHTML(entry)}</div>
         <div class="word-ru">${esc(entry.ru)}</div>
         ${plural}
       </div>
@@ -70,7 +95,7 @@ function topicChecksHTML(filter) {
   const list = Object.entries(TOPICS).filter(([, t]) => filter.track === 'all' || t.track === filter.track);
   return `<button type="button" class="dropdown-opt${selected.size === 0 ? ' selected' : ''}" data-topic-all>Все темы</button>
     <div class="dropdown-sep"></div>
-    ${list.map(([k, v]) => `<label class="dropdown-check"><input type="checkbox" value="${k}"${selected.has(k) ? ' checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}`;
+    ${list.map(([k, v]) => `<label class="dropdown-check"><input type="checkbox" value="${esc(k)}"${selected.has(k) ? ' checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}`;
 }
 
 export function refreshTopicWidget(root, ctx) {
@@ -88,41 +113,85 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
   return `<div class="filters" id="filters">
     <select data-filter="track" aria-label="Дорожка">
       <option value="all"${f.track === 'all' ? ' selected' : ''}>Все дорожки</option>
-      ${Object.entries(TRACKS).map(([k, v]) => `<option value="${k}"${f.track === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}
+      ${Object.entries(TRACKS).map(([k, v]) => `<option value="${esc(k)}"${f.track === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}
     </select>
     ${showLevel ? `<select data-filter="level" aria-label="Уровень">
       <option value="all"${f.level === 'all' ? ' selected' : ''}>Все уровни</option>
       ${LEVELS.map((l) => `<option value="${l}"${f.level === l ? ' selected' : ''}>${l}</option>`).join('')}
     </select>` : ''}
     ${showTopic ? `<div class="dropdown dropdown--multi" id="topicDropdown">
-      <button type="button" class="dropdown-trigger" id="topicTrigger" aria-haspopup="true" aria-expanded="false">${topicTriggerLabel(f.topic)}</button>
+      <button type="button" class="dropdown-trigger" id="topicTrigger" aria-label="Темы" aria-haspopup="true" aria-expanded="false">${esc(topicTriggerLabel(f.topic))}</button>
       <div class="dropdown-menu" id="topicMenu" hidden>${topicChecksHTML(f)}</div>
       <input type="hidden" data-filter="topic" value="${esc(f.topic || 'all')}">
     </div>` : ''}
-    ${showQuery ? `<input data-filter="query" type="search" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
+    ${showQuery ? `<input data-filter="query" type="search" aria-label="Поиск" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
+    <select data-filter="favorite" aria-label="Избранные слова">
+      <option value="all"${f.favorite !== 'favorites' ? ' selected' : ''}>Все слова</option>
+      <option value="favorites"${f.favorite === 'favorites' ? ' selected' : ''}>★ Избранные</option>
+    </select>
     <button class="btn sm ghost" data-filter-reset>Сбросить</button>
   </div>`;
 }
 
+let activeFiltersCleanup = null;
+
+export function cleanupFilters() {
+  if (activeFiltersCleanup) {
+    activeFiltersCleanup();
+    activeFiltersCleanup = null;
+  }
+}
+
+function setFilterSelectValue(select, value) {
+  if (!select) return;
+  const options = [...select.options];
+  try { select.value = value; } catch (_) { /* linkedom и некоторые старые браузеры */ }
+  if (select.value !== value) {
+    options.forEach((option) => { option.removeAttribute('selected'); option.selected = false; });
+    const chosen = options.find((option) => option.value === value);
+    if (chosen) { chosen.setAttribute('selected', ''); chosen.selected = true; }
+  }
+  syncSelectEl(select);
+}
+
 export function bindFilters(root, ctx, onChange) {
+  cleanupFilters();
   const f = root.querySelector('#filters');
   if (!f) return;
+
   const closeTopicMenu = () => {
     const tm = f.querySelector('#topicMenu');
     if (tm) tm.hidden = true;
     f.querySelector('#topicTrigger')?.setAttribute('aria-expanded', 'false');
   };
   const closeMenus = () => { closeAllDropdowns(); closeTopicMenu(); };
-  document.addEventListener('dk:dropdown-open', closeTopicMenu);
+
+  const onDropdownOpen = () => closeTopicMenu();
+  const onDocClick = (e) => {
+    if (!e.target.closest?.('#topicDropdown')) closeMenus();
+  };
+  document.addEventListener('dk:dropdown-open', onDropdownOpen);
+  document.addEventListener('click', onDocClick);
+  activeFiltersCleanup = () => {
+    document.removeEventListener('dk:dropdown-open', onDropdownOpen);
+    document.removeEventListener('click', onDocClick);
+    closeMenus();
+  };
+
+  const applyFilterPatch = (patch) => {
+    if (ctx.setFilter) ctx.setFilter(patch);
+    else Object.assign(ctx.filter, patch);
+  };
 
   f.querySelectorAll('[data-filter]').forEach((inp) => {
     const ev = inp.tagName === 'INPUT' ? 'input' : 'change';
     inp.addEventListener(ev, () => {
-      ctx.filter[inp.dataset.filter] = inp.value;
-      if (inp.dataset.filter === 'track') {
-        ctx.filter.topic = 'all';
-        refreshTopicWidget(root, ctx);
-      }
+      const key = inp.dataset.filter;
+      const patch = { [key]: inp.value };
+      if (key === 'favorite') patch.favorite = inp.value === 'favorites' ? 'favorites' : 'all';
+      if (key === 'track') patch.topic = 'all';
+      applyFilterPatch(patch);
+      if (key === 'track') refreshTopicWidget(root, ctx);
       onChange?.();
     });
   });
@@ -167,21 +236,39 @@ export function bindFilters(root, ctx, onChange) {
     menu.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); closeMenus(); trigger.focus?.(); }
     });
+    trigger.addEventListener('keydown', (e) => {
+      if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && menu.hidden) {
+        e.preventDefault();
+        trigger.click();
+        menu.querySelector('.dropdown-opt, input[type="checkbox"]')?.focus?.();
+      }
+    });
   }
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest?.('#topicDropdown')) closeMenus();
-  });
 
   const reset = f.querySelector('[data-filter-reset]');
   reset?.addEventListener('click', () => {
-    ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '' };
+    closeMenus();
+    if (ctx.resetFilter) ctx.resetFilter();
+    else ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '', favorite: 'all' };
+    const trackSel = f.querySelector('[data-filter="track"]');
+    const levelSel = f.querySelector('[data-filter="level"]');
+    const queryInp = f.querySelector('[data-filter="query"]');
+    const favoriteSel = f.querySelector('[data-filter="favorite"]');
+    setFilterSelectValue(favoriteSel, 'all');
+    setFilterSelectValue(trackSel, 'all');
+    setFilterSelectValue(levelSel, 'all');
+    if (queryInp) queryInp.value = '';
     refreshTopicWidget(root, ctx);
     onChange?.();
   });
 }
 
 export function currentEntries(ctx) {
-  return filterEntries(allEntries(getState().custom), ctx.filter);
+  const state = getState();
+  return filterEntries(allEntries(state.custom), {
+    ...ctx.filter,
+    favorites: state.favorites,
+  });
 }
 
 export function progressBar(pct, label = '') {
@@ -200,6 +287,7 @@ export function emptyState(title, hint = '') {
 export function formatDate(ts) {
   if (!ts) return '—';
   const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
   return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 

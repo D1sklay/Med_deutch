@@ -1,6 +1,6 @@
 import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
-import { getState, getCardState, addCustomCard, deleteCustomCard, schedule } from '../store.js';
+import { getState, getCardState, addCustomCard, deleteCustomCard, enrollCard, getLastSaveError, toggleFavorite, isFavorite } from '../store.js';
 import { isAnchored } from '../srs.js';
 import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
@@ -25,20 +25,36 @@ export function renderDictionary(root, ctx) {
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px"><span class="pill" id="shownCounter">Показано ${shown.length} из ${all.length}</span></div>
       <div class="grid cols2">${shown.map((e) => `<div>
-        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
+        ${entryCardHTML(e, ctx, { showTopic: true, actions: `<button class="btn sm favorite-btn${isFavorite(e.id) ? ' active' : ''}" data-fav="${esc(e.id)}" aria-pressed="${isFavorite(e.id)}" title="${isFavorite(e.id) ? 'Убрать из избранного' : 'Добавить в избранное'}" aria-label="${isFavorite(e.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">★</button>${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
       </div>`).join('')}</div>
       ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}`;
     bindSpeak(box, ctx);
     root.querySelector('#headerCounter').textContent = `${allEntries(getState().custom).length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.`;
     box.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; renderResults(); });
+    box.querySelectorAll('[data-fav]').forEach((b) => b.addEventListener('click', () => {
+      const favorite = !isFavorite(b.dataset.fav);
+      toggleFavorite(b.dataset.fav);
+      ctx.toast(getLastSaveError() ? 'Избранное изменено, но браузер не сохранил данные' : favorite ? 'Добавлено в избранное' : 'Убрано из избранного');
+      renderResults();
+    }));
     box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-      schedule(b.dataset.add, 'good');
-      ctx.toast('Карточка отправлена в повторение');
+      const res = enrollCard(b.dataset.add);
+      if (getLastSaveError()) {
+        ctx.toast('Добавлено в сессию, но браузер не сохранил данные');
+      } else if (res.status === 'scheduled') {
+        ctx.toast('Уже в расписании повторения — интервал сохранён');
+      } else if (res.status === 'already_due') {
+        ctx.toast('Карточка уже ждёт повторения сейчас');
+      } else {
+        ctx.toast('Карточка отправлена в повторение');
+      }
       renderResults();
     }));
     box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('Удалить эту карточку?')) return;
       deleteCustomCard(b.dataset.del);
-      ctx.toast('Карточка удалена');
+      ctx.refreshKnownWords?.();
+      ctx.toast(getLastSaveError() ? 'Удалено, но браузер не сохранил изменение' : 'Карточка удалена');
       renderResults();
     }));
   }
@@ -83,7 +99,7 @@ export function renderDictionary(root, ctx) {
       const val = (name) => f.querySelector(`[name="${name}"]`)?.value || '';
       const article = val('article');
       const rawDe = val('de').trim();
-      const de = rawDe.replace(new RegExp(`^${article}\\s+`, 'i'), '');
+      const de = article ? rawDe.replace(/^(der|die|das)\s+/i, '').trim() : rawDe;
       addCustomCard({
         de,
         ru: val('ru'),
@@ -95,8 +111,9 @@ export function renderDictionary(root, ctx) {
         level: val('level'),
         tip: val('tip'),
       });
+      ctx.refreshKnownWords?.();
       showForm = false;
-      ctx.toast('Карточка добавлена');
+      ctx.toast(getLastSaveError() ? 'Карточка добавлена, но не сохранилась в браузере' : 'Карточка добавлена');
       drawShell();
       renderResults();
     });

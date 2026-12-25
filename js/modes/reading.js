@@ -2,11 +2,12 @@ import { TEXTS } from '../data/texts.js';
 import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
-import { getState, schedule, markDone, isDone, recordAnswer } from '../store.js';
-import { esc, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake } from '../store.js';
+import { esc, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
 
 function buildLookup(entries, text) {
   const map = {};
+  const byId = new Map(entries.map((e) => [e.id, e]));
   for (const e of entries) {
     const keys = [e.stem || e.de, e.de];
     for (const k of keys) {
@@ -14,34 +15,56 @@ function buildLookup(entries, text) {
       if (nk && !map[nk]) map[nk] = e;
     }
   }
-  return (token) => {
-    const key = norm(token.replace(/^[^a-zA-ZäöüßÄÖÜ0-9]+|[^a-zA-ZäöüßÄÖÜ0-9]+$/g, ''));
-    if (text.extra && Object.prototype.hasOwnProperty.call(text.extra, token.toLowerCase())) {
-      const id = text.extra[token.toLowerCase()];
-      if (!id) return null;
-      return entries.find((e) => e.id === id) || map[key] || null;
+  // Формы множественного числа добавляем после базовых, чтобы не перекрывать омонимы ед. числа
+  for (const e of entries) {
+    if (e.plural && e.plural !== '-') {
+      const nk = norm(e.plural);
+      if (nk && !map[nk]) map[nk] = e;
     }
-    return map[key] || null;
+  }
+  return {
+    byId,
+    find: (token) => {
+      const key = norm(token.replace(/^[^a-zA-ZäöüßÄÖÜ0-9]+|[^a-zA-ZäöüßÄÖÜ0-9]+$/g, ''));
+      if (text.extra && Object.prototype.hasOwnProperty.call(text.extra, token.toLowerCase())) {
+        const id = text.extra[token.toLowerCase()];
+        if (!id) return null;
+        return byId.get(id) || map[key] || null;
+      }
+      return map[key] || null;
+    },
+    matchQuestionEntry: (q) => {
+      const hay = `${q.q} ${q.options.join(' ')}`.toLowerCase();
+      for (const [tok, id] of Object.entries(text.extra || {})) {
+        if (id && hay.includes(tok)) {
+          const e = byId.get(id);
+          if (e) return e;
+        }
+      }
+      return null;
+    },
   };
 }
 
 export function renderReading(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup = null;
-  const done = getState().doneTexts;
 
   function list() {
+    ctx.cleanup?.();
+    ctx.cleanup = null;
+    root.onkeydown = null;
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('reading', 'head-ico')}<span>Чтение с подсказкой</span></h1>
       <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение.</p>
-      <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}">
+      <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}" tabindex="0" role="button">
         <div class="row between"><span class="pill ${t.track === 'klinik' ? 'accent' : ''}">${t.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
           <span class="pill ${isDone('doneTexts', t.id) ? 'ok' : ''}">${isDone('doneTexts', t.id) ? '✓ прочитано' : t.level}</span></div>
         <h3 style="margin-top:10px">${esc(t.title)}</h3>
         <div class="small muted">${esc(t.ruTitle)} · ${t.questions.length} вопроса</div>
       </div>`).join('')}</div>
     </div>`;
-    root.querySelectorAll('.read-tile').forEach((t) => t.addEventListener('click', () => open(t.dataset.id)));
+    root.querySelectorAll('.read-tile').forEach((t) => bindClickable(t, () => open(t.dataset.id)));
   }
 
   function open(id) {
@@ -50,12 +73,54 @@ export function renderReading(root, ctx) {
     const lookup = buildLookup(entries, t);
     const tokens = t.body.split(/\s+/).map((raw) => {
       const clean = raw.replace(/^[^a-zA-ZäöüßÄÖÜ0-9„"]+|[^a-zA-ZäöüßÄÖÜ0-9.,!?;:"“]+$/g, '');
-      return { raw, entry: lookup(clean) };
+      return { raw, entry: lookup.find(clean) };
     });
-    let showTranslation = false, qi = 0, qCorrect = 0;
+    let showTranslation = false, qi = 0, qCorrect = 0, qAnswered = false, qPicked = null, qMistakeId = null;
+
+    function answerQuestion(idx) {
+      if (qAnswered) return;
+      const q = t.questions[qi];
+      if (!q) return;
+      qAnswered = true;
+      qPicked = idx;
+      const ok = idx === q.correct;
+      recordAnswer(ok);
+      const matched = lookup.matchQuestionEntry(q);
+      qMistakeId = matched?.id || null;
+      if (ok) {
+        qCorrect++;
+        if (qMistakeId) clearMistake(qMistakeId);
+      } else if (qMistakeId) {
+        addMistake(qMistakeId, 'reading');
+      }
+      render();
+    }
+
+    function advanceQuestion() {
+      if (!qAnswered) return;
+      qi++;
+      qAnswered = false;
+      qPicked = null;
+      qMistakeId = null;
+      if (qi >= t.questions.length) markDone('doneTexts', t.id);
+      render();
+    }
 
     function render(glossEntry = null) {
       const q = t.questions[qi];
+      const optsHTML = q ? q.options.map((o, i) => {
+        let extra = '';
+        if (qAnswered) {
+          if (i === q.correct) extra = ' correct';
+          else if (i === qPicked) extra = ' wrong';
+        }
+        return `<button class="opt${extra}" data-qo="${i}"${qAnswered ? ' disabled' : ''}><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`;
+      }).join('') : '';
+      const qFbHTML = (q && qAnswered) ? `<div class="feedback ${qPicked === q.correct ? 'ok' : 'bad'}">
+        <strong>${qPicked === q.correct ? `✓ Верно: ${answerTextHTML(q.options[q.correct])}` : `✕ Правильно: ${answerTextHTML(q.options[q.correct])}`}</strong>
+        <div style="margin-top:10px"><button class="btn primary sm" id="qNext">${qi + 1 < t.questions.length ? 'Следующий вопрос ↵' : 'Завершить ↵'}</button></div>
+      </div>` : '';
+
       root.innerHTML = `<div class="section" style="max-width:780px;margin:0 auto">
         <button class="btn sm ghost" id="backRead">← Все тексты</button>
         <div style="margin-top:14px" class="row between">
@@ -64,7 +129,7 @@ export function renderReading(root, ctx) {
         </div>
         <div class="card" style="margin-top:16px">
           <div class="text-body">${tokens.map((tk) => tk.entry
-            ? `<span class="hit" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
+            ? `<span class="hit" tabindex="0" role="button" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
             : esc(tk.raw)).join(' ')}</div>
           <div class="row" style="margin-top:16px"><button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button>
           <span class="small muted">Нажимайте на подчёркнутые слова</span></div>
@@ -72,17 +137,17 @@ export function renderReading(root, ctx) {
         </div>
         ${glossEntry ? `<div class="gloss" style="margin-top:14px">
           <div class="row between"><div>
-            <div class="word-de">${deHTML(glossEntry)}</div>
+            <div class="word-de">${entryWordHTML(glossEntry)}</div>
             <div class="word-ru">${esc(glossEntry.ru)}</div>
             ${glossEntry.plural && glossEntry.plural !== '-' ? `<div class="small muted">мн.: die ${esc(glossEntry.plural)}</div>` : ''}
           </div><div class="row">${speakBtn(glossEntry.de, ctx)}<button class="btn sm primary" id="addCardBtn">+ В повторение</button></div></div>
-          ${glossEntry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${esc(glossEntry.tip)}</div>` : ''}
+          ${glossEntry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(glossEntry.tip)}</div>` : ''}
         </div>` : ''}
         ${q ? `<div class="card" style="margin-top:16px">
           <div class="row between"><strong>Вопрос ${qi + 1} из ${t.questions.length}</strong><span class="pill">${qCorrect} ✓</span></div>
           <h3 style="margin-top:10px">${esc(q.q)}</h3>
-          <div class="options">${q.options.map((o, i) => `<button class="opt" data-qo="${i}"><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`).join('')}</div>
-          <div id="qFeedback"></div>
+          <div class="options">${optsHTML}</div>
+          <div id="qFeedback">${qFbHTML}</div>
         </div>` : `<div class="card" style="margin-top:16px" id="readDone">
           <h3>Текст разобран ✓</h3>
           <p class="small muted">Правильных ответов: ${qCorrect} из ${t.questions.length}</p>
@@ -92,36 +157,39 @@ export function renderReading(root, ctx) {
       bindSpeak(root, ctx);
       root.querySelector('#backRead').addEventListener('click', list);
       root.querySelector('#transBtn').addEventListener('click', () => { showTranslation = !showTranslation; render(glossEntry); });
-      root.querySelectorAll('[data-gloss]').forEach((h) => h.addEventListener('click', () => {
-        const e = entries.find((x) => x.id === h.dataset.gloss);
+      root.querySelectorAll('[data-gloss]').forEach((h) => bindClickable(h, () => {
+        const e = lookup.byId.get(h.dataset.gloss);
         render(e);
       }));
       root.querySelector('#addCardBtn')?.addEventListener('click', () => {
-        schedule(glossEntry.id, 'good');
-        ctx.toast(`«${glossEntry.de}» добавлено в повторение`);
+        const res = enrollCard(glossEntry.id);
+        if (res.status === 'scheduled') ctx.toast(`«${glossEntry.de}» уже в расписании повторения`);
+        else if (res.status === 'already_due') ctx.toast(`«${glossEntry.de}» уже готово к повторению`);
+        else ctx.toast(`«${glossEntry.de}» добавлено в повторение`);
       });
-      root.querySelectorAll('[data-qo]').forEach((b) => b.addEventListener('click', () => {
-        const ok = +b.dataset.qo === q.correct;
-        recordAnswer(ok);
-        if (ok) qCorrect++;
-        root.querySelectorAll('[data-qo]').forEach((x) => { x.disabled = true; });
-        b.classList.add(ok ? 'correct' : 'wrong');
-        root.querySelector('#qFeedback').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
-          <strong>${ok ? '✓ Верно' : `✕ Правильно: ${esc(q.options[q.correct])}`}</strong>
-          <div style="margin-top:10px"><button class="btn primary sm" id="qNext">${qi + 1 < t.questions.length ? 'Следующий вопрос ↵' : 'Завершить'}</button></div>
-        </div>`;
-        root.querySelector('#qNext').addEventListener('click', () => {
-          qi++;
-          if (qi >= t.questions.length) markDone('doneTexts', t.id);
-          render(glossEntry);
-        });
-      }));
+      root.querySelectorAll('[data-qo]').forEach((b) => b.addEventListener('click', () => answerQuestion(+b.dataset.qo)));
+      root.querySelector('#qNext')?.addEventListener('click', advanceQuestion);
       root.querySelector('#addAllBtn')?.addEventListener('click', () => {
         const uniq = [...new Map(tokens.filter((x) => x.entry).map((x) => [x.entry.id, x.entry])).values()];
-        uniq.forEach((e) => schedule(e.id, 'good'));
-        ctx.toast(`Добавлено карточек: ${uniq.length}`);
+        let added = 0;
+        for (const e of uniq) {
+          if (enrollCard(e.id).status === 'enrolled') added++;
+        }
+        ctx.toast(added ? `Добавлено новых карточек: ${added} (всего: ${uniq.length})` : `Все слова (${uniq.length}) уже в повторении`);
       });
       root.querySelector('#toListBtn')?.addEventListener('click', list);
+
+      root.onkeydown = (e) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (!q) return;
+        if (!qAnswered && /^[1-9]$/.test(e.key)) {
+          const idx = +e.key - 1;
+          if (idx < q.options.length) { e.preventDefault(); answerQuestion(idx); }
+        } else if (qAnswered && e.key === 'Enter' && tag !== 'BUTTON') {
+          e.preventDefault(); advanceQuestion();
+        }
+      };
     }
     render();
   }

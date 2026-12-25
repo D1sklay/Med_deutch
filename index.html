@@ -1,14 +1,33 @@
 <!doctype html>
-<html lang="ru" data-theme="dark">
+<html lang="ru" data-theme="night">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- HTMLAudio TTS fallback не должен отправлять Referer: Google TTS иначе отвечает 404. -->
+  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#0b1220">
   <meta name="description" content="Личный офлайн-тренажёр немецкого для врача: бытовой и медицинский язык с нуля (A0–A2).">
   <title>Deutsch Klinik — тренажёр немецкого для врача</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230e1420'/%3E%3Cpath d='M28 14h8v14h14v8H36v14h-8V36H14v-8h14z' fill='%2335d0ba'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    try {
+      var s = JSON.parse(localStorage.getItem('deutsch_klinik_state_v1') || 'null');
+      var t = s && s.settings && s.settings.theme;
+      if (t === 'light' || t === 'ward') t = 'paper';
+      else if (t === 'archive') t = 'night';
+      if (t === 'night' || t === 'paper') {
+        document.documentElement.dataset.theme = t;
+        if (t === 'paper') {
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', '#f4f2ec');
+        }
+      }
+    } catch (_) {}
+  </script>
 </head>
 <body>
   <div class="layout">
@@ -24,10 +43,9 @@
         </div>
         <div class="topbar-actions">
           <button id="speechStatus" class="pill small" title="Состояние озвучки"></button>
-          <button id="themeBtn" class="icon-btn" title="Сменить тему"></button>
+          <button id="themeBtn" class="icon-btn" type="button" aria-label="Переключить тему" title="Переключить тему"></button>
         </div>
       </header>
-      <div id="themePopover" class="theme-popover" hidden role="menu" aria-label="Тема оформления"></div>
       <main id="view" class="view" tabindex="-1"></main>
       <nav id="bottomNav" class="bottom-nav" aria-label="Быстрый доступ"></nav>
     </div>
