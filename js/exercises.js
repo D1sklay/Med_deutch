@@ -164,6 +164,11 @@ export function makeDictation(entry) {
 }
 
 export function buildTextFor(entry) {
+  if (!entry) return '';
+  // У фразы собственный текст — уже готовое предложение, поэтому пример нужен
+  // только как иллюстрация на карточке. Иначе в упражнение попадал пример с
+  // репликами через тире («…? – Etwa zwei Wochen.»), и его нельзя собрать.
+  if (entry.type === 'phrase') return entry.de;
   return (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
 }
 

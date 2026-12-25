@@ -486,8 +486,13 @@ test('buildQuestions генерирует валидные вопросы по �
   const questionEntry = VOCAB.find((e) => e.id === 'basis__koennen_sie_das_wiederholen');
   assert.match(makeBuild({ ...questionEntry, ex: null }).grammarHint.title, /вопросе/);
   // Пример длиной от четырёх слов становится текстом задания «Сборка фразы»
-  const longExample = VOCAB.find((e) => e.ex && e.ex.de.split(' ').length >= 4);
+  const longExample = VOCAB.find((e) => e.type !== 'phrase' && e.ex && e.ex.de.split(' ').length >= 4);
   assert.equal(makeBuild(longExample).answer, longExample.ex.de, 'сборка не использует длинный пример');
+  // У фразы собственный текст уже предложение: пример её не подменяет.
+  const phraseWithExample = VOCAB.find((e) => e.type === 'phrase' && e.de.split(/\s+/).length >= 3 && e.ex && e.ex.de.split(' ').length >= 4);
+  const phraseBuild = makeBuild(phraseWithExample);
+  assert.ok(phraseBuild, 'фраза с примером перестала попадать в сборку');
+  assert.equal(phraseBuild.answer, phraseWithExample.de, 'сборка фразы подменилась примером');
   // «als», «da» и «während» бывают предлогами/обстоятельствами, а не союзами.
   for (const text of [
     'Ich arbeite als Arzt.',
