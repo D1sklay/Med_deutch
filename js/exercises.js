@@ -585,16 +585,19 @@ export function buildQuestions(mode, entries, count = 12, opts = {}) {
   const pool = (Array.isArray(opts.pool) && opts.pool.length ? opts.pool : targets).filter(Boolean);
   if (!pool.length) return [];
 
+  // Фильтры формата тоже применяются только к targets: pool — источник
+  // дистракторов, а не целей. Раньше артикль/мн.число/сборка выбирали цели из
+  // пула, и «Мои ошибки» с полным корпусом спрашивал случайные слова.
   let eligible = targets;
   if (mode === 'article') {
-    eligible = pool.filter(canAskArticle);
+    eligible = targets.filter(canAskArticle);
   } else if (mode === 'plural') {
-    eligible = pool.filter(canAskPlural);
+    eligible = targets.filter(canAskPlural);
   } else if (mode === 'build') {
-    eligible = pool.filter(canAskBuild);
+    eligible = targets.filter(canAskBuild);
   } else if (mode === 'quiz' && opts.formats?.length) {
-    if (opts.formats.every((f) => f === 'article')) eligible = pool.filter(canAskArticle);
-    else if (opts.formats.every((f) => f === 'plural')) eligible = pool.filter(canAskPlural);
+    if (opts.formats.every((f) => f === 'article')) eligible = targets.filter(canAskArticle);
+    else if (opts.formats.every((f) => f === 'plural')) eligible = targets.filter(canAskPlural);
   }
   if (!eligible.length) return [];
 

@@ -518,6 +518,15 @@ test('buildQuestions генерирует валидные вопросы по �
   const singleMistakeArticle = buildQuestions('quiz', [nouns[0]], 1, { pool: VOCAB, formats: ['article'] });
   assert.equal(singleMistakeArticle.length, 1);
   assert.equal(singleMistakeArticle[0].options.length, 3);
+  // Цели — только entries: pool служит источником дистракторов, поэтому
+  // специализированные форматы не подменяют вопрос чужой карточкой.
+  for (const [mode, target, formats] of [['quiz', nouns[0], ['article']], ['quiz', nouns[1], ['plural']], ['article', nouns[2], null], ['plural', nouns[3], null], ['build', sample[0], null]]) {
+    for (let i = 0; i < 20; i++) {
+      const qs = buildQuestions(mode, [target], 1, formats ? { pool: VOCAB, formats } : { pool: VOCAB });
+      if (!qs.length) continue;
+      assert.equal(qs[0].entryId, target.id, `${mode}: цель взята не из entries (${qs[0].entryId} вместо ${target.id})`);
+    }
+  }
   // Диктант согласует перевод с выбранной фразой (ex.de → ex.ru)
   const withEx = VOCAB.find((e) => e.ex && e.ex.de.split(/\s+/).length <= 10 && e.ex.ru !== e.ru);
   for (let i = 0; i < 30; i++) {
