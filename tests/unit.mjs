@@ -364,6 +364,28 @@ test('TTS helper: нормализация locale, разбиение длинн
   assert.equal(audio.onlineTtsUrl('Test', audio.ONLINE_ENDPOINTS[1]).includes('client=gtx'), true);
 });
 
+console.log('4c. ui/error-screen.js — страховка от белого экрана');
+const { withRenderGuard, modeTitle, MODE_TITLES } = await import('../js/ui/error-screen.js');
+test('withRenderGuard возвращает true/false и не выпускает исключение наружу', () => {
+  let calls = 0;
+  assert.equal(withRenderGuard(() => { calls++; }), true);
+  assert.equal(calls, 1);
+  const err = new Error('boom');
+  let seen = null;
+  assert.equal(withRenderGuard(() => { throw err; }, (e) => { seen = e; }), false);
+  assert.equal(seen, err);
+  // обработчик ошибки сам может упасть — приложение всё равно не должно рушиться
+  assert.equal(withRenderGuard(() => { throw err; }, () => { throw new Error('внутри обработчика'); }), false);
+  assert.equal(withRenderGuard(() => { throw err; }), false);
+});
+test('modeTitle знает все режимы приложения и не падает на неизвестном', () => {
+  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'build', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
+    assert.ok(MODE_TITLES[mode], `нет подписи режима ${mode}`);
+  }
+  assert.equal(modeTitle('nope'), 'Раздел');
+  assert.equal(modeTitle(undefined), 'Раздел');
+});
+
 console.log('5. exercises.js и grammar.js — генерация без сбоев');
 test('buildQuestions генерирует валидные вопросы по всем режимам', () => {
   const sample = VOCAB.filter((e) => e.level === 'A0' || e.level === 'A1').slice(0, 60);

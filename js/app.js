@@ -2,6 +2,7 @@ import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
 import { nextThemeId, resolveTheme, themeIcon } from './ui/themes.js';
 import { enhanceSelects, cleanupSelects } from './ui/select.js';
+import { withRenderGuard, renderModeError, modeTitle } from './ui/error-screen.js';
 import { cleanupFilters } from './ui/common.js';
 import { primeSpeech, cancelRecognition, getTTSStatus } from './audio.js';
 import { LESSONS } from './data/lessons.js';
@@ -303,23 +304,32 @@ function render() {
   ctx.applyTheme();
   updateShellIcons();
 
-  switch (mode) {
-    case 'home': renderDashboard(view, ctx); break;
-    case 'lessons': renderLessons(view, ctx); break;
-    case 'cards': renderCards(view, ctx); break;
-    case 'shadow': renderShadow(view, ctx); break;
-    case 'dialogues': renderDialogues(view, ctx); break;
-    case 'grammar': renderGrammar(view, ctx); break;
-    case 'reading': renderReading(view, ctx); break;
-    case 'dictionary': renderDictionary(view, ctx); break;
-    case 'settings': renderSettings(view, ctx); break;
-    default:
-      if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
-      else renderDashboard(view, ctx);
-  }
-  enhanceSelects(view);
-  updateBadges();
-  window.scrollTo(0, 0);
+  // Любое исключение внутри режима раньше оставляло пустой экран: режимы
+  // пишут в view.innerHTML напрямую, и до половины разметки дело не доходило.
+  // Теперь сбой локализован — пользователь видит экран ошибки с повторным
+  // рендером и уходом на главную, а прогресс в localStorage уже сохранён.
+  const ok = withRenderGuard(() => {
+    switch (mode) {
+      case 'home': renderDashboard(view, ctx); break;
+      case 'lessons': renderLessons(view, ctx); break;
+      case 'cards': renderCards(view, ctx); break;
+      case 'shadow': renderShadow(view, ctx); break;
+      case 'dialogues': renderDialogues(view, ctx); break;
+      case 'grammar': renderGrammar(view, ctx); break;
+      case 'reading': renderReading(view, ctx); break;
+      case 'dictionary': renderDictionary(view, ctx); break;
+      case 'settings': renderSettings(view, ctx); break;
+      default:
+        if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
+        else renderDashboard(view, ctx);
+    }
+    enhanceSelects(view);
+    updateBadges();
+  }, (err) => {
+    console.error(`Режим «${mode}» (${modeTitle(mode)}) упал при отрисовке:`, err);
+    renderModeError(view, ctx, mode, err);
+  });
+  if (ok) window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', render);

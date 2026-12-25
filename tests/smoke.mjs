@@ -701,6 +701,33 @@ await check('словарь: добавление своей карточки', 
   assert.ok(view.innerHTML.includes('Testbefund'));
 });
 
+await check('сбой рендера режима показывает экран ошибки, а не белый экран', async () => {
+  const { renderModeError } = await import(path.join(ROOT, 'js/ui/error-screen.js'));
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const calls = { rerender: 0, go: [] };
+  const fakeCtx = { rerender: () => { calls.rerender++; }, go: (mode) => { calls.go.push(mode); } };
+  renderModeError(host, fakeCtx, 'cards', new Error('Cannot read properties of null <b>x</b>'));
+  assert.ok(host.innerHTML.includes('Раздел «Карточки SRS» не открылся'), 'нет заголовка с названием раздела');
+  assert.ok(host.innerHTML.includes('&lt;b&gt;x&lt;/b&gt;'), 'текст ошибки не экранирован');
+  assert.ok(host.innerHTML.includes('экспорт прогресса'), 'нет подсказки про экспорт прогресса');
+  host.querySelector('#retryMode').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(calls.rerender, 1, 'кнопка повтора не перерисовала раздел');
+  host.querySelector('#homeAfterError').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.deepEqual(calls.go, ['home'], 'кнопка «На главную» не увела с ошибки');
+  // без ctx экран остаётся работоспособным (window.location.reload/hash)
+  renderModeError(host, null, 'unknown-mode', null);
+  assert.ok(host.innerHTML.includes('Раздел «Раздел» не открылся'));
+  assert.ok(host.innerHTML.includes('неизвестная ошибка'));
+  host.remove();
+});
+await check('app.js действительно заворачивает рендер режима в страховку', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  assert.ok(src.includes('withRenderGuard('), 'рендер режима не защищён');
+  assert.ok(src.includes('renderModeError(view, ctx, mode, err)'), 'нет экрана ошибки в обработчике');
+  assert.match(src, /console\.error\(/, 'сбой режима не логируется');
+});
+
 console.log('5. Дизайн-система');
 await check('все CSS-переменные определены', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
