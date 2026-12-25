@@ -549,6 +549,7 @@ await check('уроки: знакомство со словом и пример�
   go('lessons');
   click('.lesson-tile');
   assert.ok(view.querySelector('#startLesson'), 'нет кнопки «Начать урок»');
+  assert.ok(view.textContent.includes('Объяснение'), 'в уроке нет письменного объяснения');
   click('#startLesson');
   // Шаг 1: слово с переводом и примером — вопросов здесь быть не должно.
   assert.ok(view.textContent.includes('Знакомство'), 'не показан шаг знакомства');

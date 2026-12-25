@@ -105,6 +105,16 @@ for (const l of LESSONS) {
   if (!LEVELS.includes(l.level)) fail(`Уроки: неверный уровень ${l.level} у ${l.id}`);
   if (!l.title || !l.intro || !l.takeaway) fail(`Уроки: неполные поля у ${l.id}`);
   if (!Array.isArray(l.items)) fail(`Уроки: items не массив у ${l.id}`);
+  // Письменное объяснение выводится в карточке урока и в блоке над вопросами:
+  // пустой или англоязычный текст там выглядел бы поломкой.
+  if (l.explain !== undefined) {
+    if (!Array.isArray(l.explain) || !l.explain.length) fail(`Уроки: explain должен быть непустым массивом у ${l.id}`);
+    else for (const par of l.explain) {
+      if (typeof par !== 'string' || par.trim().length < 40) fail(`Уроки: слишком короткое объяснение у ${l.id}`);
+      if (!hasCyrillic(par)) fail(`Уроки: объяснение без русского текста у ${l.id}`);
+    }
+  }
+  if (l.takeaway.length > 220) fail(`Уроки: слишком длинный takeaway у ${l.id}`);
   const items = new Set();
   for (const eid of l.items) {
     if (!BY_ID[eid]) fail(`Уроки: битая ссылка ${eid} в уроке ${l.id}`);
