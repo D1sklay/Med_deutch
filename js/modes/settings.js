@@ -1,7 +1,6 @@
 import { getSettings, setSetting, exportData, importData, resetAll, getState, getStreak, getLastSaveError, hasProgress } from '../store.js';
 import { icon } from '../ui/icons.js';
 import { allVoicesForUI, ttsAvailable, germanVoices } from '../audio.js';
-import { THEMES, resolveTheme } from '../ui/themes.js';
 import { esc } from '../ui/common.js';
 import { refreshSelectEl } from '../ui/select.js';
 
@@ -13,11 +12,6 @@ export function renderSettings(root, ctx) {
   const st = getState();
   const streak = getStreak(st.stats);
   const saveErr = getLastSaveError();
-  const activeTheme = resolveTheme(s.theme);
-  const themeCards = THEMES.map((t) => `<button class="theme-card${t.id === activeTheme.id ? ' active' : ''}" data-pick-theme="${t.id}" type="button">
-    <span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
-    <strong>${t.name}</strong><span>${t.note}</span>
-  </button>`).join('');
 
   const voiceNoticeHTML = () => (!ttsAvailable()
     ? '<div class="tip">Этот браузер не поддерживает синтез речи. Откройте сайт в Chrome, Edge или Safari.</div>'
@@ -29,12 +23,6 @@ export function renderSettings(root, ctx) {
     <h1 class="page-head__title">${icon('settings', 'head-ico')}<span>Настройки</span></h1>
     <p class="lead">Всё хранится только в этом браузере. Регулярно делайте экспорт JSON — это ваша единственная копия прогресса.</p>
     ${saveErr ? `<div class="tip" style="margin-bottom:16px">Не удалось сохранить данные в браузере (${esc(saveErr)}). Возможно, хранилище заполнено или отключено — сделайте экспорт JSON.</div>` : ''}
-
-    <div class="card" style="margin-bottom:16px">
-      <h2 class="card__title">${icon('palette')} Тема оформления</h2>
-      <p class="small muted" style="margin-bottom:12px">Выберите светлую или тёмную тему: обе сохраняют цветовые печати артиклей и контрастность подсказок.</p>
-      <div class="theme-grid">${themeCards}</div>
-    </div>
 
     <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('volume')} Произношение и речь</h2>
@@ -97,12 +85,6 @@ export function renderSettings(root, ctx) {
     </div>
   </div>`;
 
-  root.querySelectorAll('[data-pick-theme]').forEach((b) => b.addEventListener('click', () => {
-    setSetting('theme', b.dataset.pickTheme);
-    ctx.applyTheme();
-    ctx.rerender();
-    ctx.toast('Тема: ' + resolveTheme(b.dataset.pickTheme).name);
-  }));
   root.querySelector('#voiceSel').addEventListener('change', (e) => setSetting('voiceURI', e.target.value));
 
   // На мобильных браузерах голоса подгружаются асинхронно — обновляем список без перерисовки всей страницы.

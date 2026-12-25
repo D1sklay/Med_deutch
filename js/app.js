@@ -1,6 +1,6 @@
 import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
-import { THEMES, resolveTheme, themeIcon } from './ui/themes.js';
+import { nextThemeId, resolveTheme, themeIcon } from './ui/themes.js';
 import { enhanceSelects, cleanupSelects } from './ui/select.js';
 import { cleanupFilters } from './ui/common.js';
 import { primeSpeech, cancelRecognition } from './audio.js';
@@ -194,48 +194,25 @@ menuBtn.addEventListener('click', () =>
   sidebar.classList.contains('open') ? closeMenu() : openMenu());
 
 const themeBtn = document.getElementById('themeBtn');
-const themePopover = document.getElementById('themePopover');
-const swatchesHTML = (t) => `<span class="theme-swatches">${t.swatches.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
-const closeThemeMenu = () => { themePopover.hidden = true; };
-const renderThemeMenu = () => {
-  const active = resolveTheme(getSettings().theme);
-  themePopover.innerHTML = `<div class="eyebrow theme-popover-title">Тема оформления</div>` +
-    THEMES.map((t) => `<button class="theme-option${t.id === active.id ? ' active' : ''}" data-theme-id="${t.id}" role="menuitemradio" aria-checked="${t.id === active.id}">
-      ${swatchesHTML(t)}
-      <span class="theme-option-text"><strong>${t.name}</strong><span>${t.note}</span></span>
-      ${icon('check')}
-    </button>`).join('');
-  themePopover.querySelectorAll('[data-theme-id]').forEach((b) => b.addEventListener('click', () => {
-    setSetting('theme', b.dataset.themeId);
-    ctx.applyTheme();
-    updateShellIcons();
-    renderThemeMenu();
-    if (currentMode() === 'settings') ctx.rerender();
-    closeThemeMenu();
-    ctx.toast('Тема: ' + resolveTheme(b.dataset.themeId).name);
-  }));
-};
-themeBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!themePopover.hidden) { closeThemeMenu(); return; }
-  renderThemeMenu();
-  themePopover.hidden = false;
-});
-document.addEventListener('click', (e) => {
-  if (!themePopover.hidden && !themePopover.contains(e.target) && e.target !== themeBtn) closeThemeMenu();
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    closeThemeMenu();
-    closeMenu();
-  }
-});
-const speechBtn = document.getElementById('speechStatus');
 const updateShellIcons = () => {
   const t = resolveTheme(getSettings().theme);
+  const next = resolveTheme(nextThemeId(t.id));
   themeBtn.innerHTML = icon(themeIcon(t.id));
-  themeBtn.title = 'Тема: ' + t.name + ' · выбрать другую';
+  const label = `Тема: ${t.name} · переключить на «${next.name}»`;
+  themeBtn.title = label;
+  themeBtn.setAttribute('aria-label', label);
 };
+themeBtn.addEventListener('click', () => {
+  const next = resolveTheme(nextThemeId(getSettings().theme));
+  setSetting('theme', next.id);
+  ctx.applyTheme();
+  updateShellIcons();
+  ctx.toast('Тема: ' + next.name);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMenu();
+});
+const speechBtn = document.getElementById('speechStatus');
 const updateSpeechStatus = () => {
   speechBtn.innerHTML = icon(ttsAvailable() ? 'volume' : 'mute');
   speechBtn.title = ttsAvailable() ? 'Озвучка работает · нажмите для проверки' : 'Немецкий голос не найден · настройки';
