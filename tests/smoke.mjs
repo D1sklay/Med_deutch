@@ -1085,6 +1085,26 @@ await check('спринт продолжает с оставшегося вре�
   store.resetAll();
 });
 
+await check('продолжение спринта не переписывает рекорд', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  store.recordSprint(7);
+  store.saveActiveSession('drill:sprint', {
+    kind: 'drill', mode: 'sprint', title: 'Спринт', timed: true, seconds: 60, timeLeft: 1,
+    idx: 0, correct: 12, answered: 13, mistakes: [], locked: false,
+    questions: [{ kind: 'choice', prompt: 'Вопрос', options: ['a', 'b'], answer: 'a' }],
+  });
+  go('sprint');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#timerVal'), 'спринт не возобновился');
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(store.getState().stats.sprintBest, 7, 'продолжение спринта переписало рекорд');
+  assert.equal(store.getActiveSession('drill:sprint'), null, 'сессия не завершилась');
+  assert.match(view.textContent, /рекорд не обновляется/, 'нет пояснения про рекорд');
+  go('home');
+  store.resetAll();
+});
+
 console.log('8. Корпус словаря');
 await check('новые темы и уникальность id', async () => {
   const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));

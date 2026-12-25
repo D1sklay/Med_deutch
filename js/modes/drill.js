@@ -83,6 +83,9 @@ export function runDrill(root, ctx, cfg) {
     : null;
   // Старые сохранения (без lastAnswer) пропускают уже отвеченный вопрос.
   if (restored?.locked && !restoredAnswer) idx++;
+  // Продолжение спринта идёт с уже набранными очками и остатком времени:
+  // такой результат нельзя сравнивать с честным рекордом за 60 секунд.
+  const resumedTimed = Boolean(restored?.timed);
   let pendingRestore = restoredAnswer;
   let lastAnswer = null;
   let mistakes = restored ? restored.mistakes : [];
@@ -130,7 +133,7 @@ export function runDrill(root, ctx, cfg) {
     clearActiveSession(sessionKey);
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
-    if (timed) recordSprint(correct);
+    if (timed && !resumedTimed) recordSprint(correct);
     if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
     const pct = Math.round((correct / Math.max(1, timed ? answered : total)) * 100);
     root.innerHTML = `<div class="section">
@@ -140,7 +143,7 @@ export function runDrill(root, ctx, cfg) {
           <div>
             <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div>
             <div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div>
-            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}</div>
+            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}${resumedTimed ? ' · продолжение сессии: рекорд не обновляется' : ''}</div>
           </div>
           ${ringSVG(pct, 96, 8)}
         </div>
