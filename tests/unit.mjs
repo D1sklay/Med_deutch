@@ -35,7 +35,7 @@ const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summ
 const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
 const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
-const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
+const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
 const { getVerbForms, getVerbTranslation, findVerbFormsInText } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
 const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
@@ -574,6 +574,60 @@ test('buildQuestions("plural") возвращает вопросы на ввод
   assert.equal(pq.length, 5);
   assert.ok(pq.every((q) => q.kind === 'plural'));
   assert.equal(makePluralTyping(VOCAB.find((e) => e.type !== 'noun')), null);
+});
+
+test('чужая подмена умлаута не прощается, а ae/oe/ue — принимаются', () => {
+  const byDe = (de) => VOCAB.find((e) => e.de === de);
+  const table = [
+    ['die Küche', 'Küchen', 'Kächen'],
+    ['die Küche', 'Küchen', 'Kuchen'],
+    ['der Bauch', 'Bäuche', 'Bäche'],
+    ['der Bauch', 'Bäuche', 'Bauche'],
+    ['der Kopf', 'Köpfe', 'Köpfe '],
+    ['die Hand', 'Hände', 'Hände'],
+    ['die Nacht', 'Nächte', 'Nechte'],
+  ];
+  for (const [de, plural, typed] of table) {
+    const entry = byDe(de);
+    assert.equal(entry.plural, plural, `корпус изменился: ${de}`);
+    const res = checkPluralAnswer(typed, entry);
+    const expectedOk = typed.trim() === plural;
+    assert.equal(res.ok, expectedOk, `${de}: ввод «${typed}» → ${res.ok ? 'принят' : 'отвергнут'} (${res.reason || res.status})`);
+    if (!expectedOk) assert.equal(res.reason, 'umlaut', `${de}: ввод «${typed}» отвергнут по другой причине`);
+  }
+  // ae/oe/ue — равнозначная запись умлаута
+  assert.equal(checkPluralAnswer('Kuechen', byDe('die Küche')).ok, true);
+  assert.equal(checkPluralAnswer('Baeuche', byDe('der Bauch')).ok, true);
+  assert.equal(checkPluralAnswer('Koepfe', byDe('der Kopf')).ok, true);
+});
+
+test('ни один вариант с подменой или пропуском умлаута не засчитывается', () => {
+  let checked = 0;
+  for (const entry of VOCAB.filter(canAskPlural)) {
+    const plural = String(entry.plural);
+    if (!/[äöü]/.test(plural)) continue;
+    const variants = new Set([
+      plural.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u'),
+      plural.replace(/ä/g, 'ö').replace(/ö/g, 'ü').replace(/ü/g, 'ä'),
+    ]);
+    for (const variant of variants) {
+      if (!variant || variant === plural) continue;
+      checked++;
+      const res = checkPluralAnswer(variant, entry);
+      assert.equal(res.ok, false, `${entry.de} → die ${plural}: принят вариант «${variant}»`);
+    }
+  }
+  assert.ok(checked > 100, `слишком мало проверенных вариантов: ${checked}`);
+});
+
+test('подсказка про умлаут не дублирует au→äu как a→ä', () => {
+  assert.deepEqual(detectUmlautShift('bauch', 'bäuche'), ['au→äu']);
+  assert.deepEqual(detectUmlautShift('küche', 'küchen'), []);
+  assert.deepEqual(detectUmlautShift('hand', 'hände'), ['a→ä']);
+  assert.deepEqual(detectUmlautShift('saal', 'säle'), ['aa→ä']);
+  const bauch = VOCAB.find((e) => e.de === 'der Bauch');
+  assert.match(pluralHintFor(bauch).formula, /au→äu/);
+  assert.doesNotMatch(pluralHintFor(bauch).formula, /a→ä/);
 });
 
 console.log('7. data/index.js и dialogues.js — поиск без умлаутов и перемешанные реплики');

@@ -4,6 +4,28 @@
  */
 import { norm, checkAnswer } from './answer.js';
 
+/**
+ * «Профиль умлаутов»: какие умлауты есть в слове, с учётом записи ae/oe/ue.
+ * Нужен, чтобы лояльная проверка опечаток не прощала чужой умлаут
+ * (Kächen вместо Küchen, Bäche вместо Bäuche).
+ */
+function umlautProfile(value) {
+  const text = String(value || '').toLowerCase();
+  const found = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === 'ä' || ch === 'ö' || ch === 'ü') {
+      found.push(ch);
+      continue;
+    }
+    const pair = `${ch}${text[i + 1] || ''}`;
+    if (pair === 'ae') { found.push('ä'); i++; }
+    else if (pair === 'oe') { found.push('ö'); i++; }
+    else if (pair === 'ue') { found.push('ü'); i++; }
+  }
+  return found.join('');
+}
+
 const stripUmlautChars = (s) => String(s || '')
   .toLowerCase()
   .replace(/äu/g, 'au')
@@ -32,13 +54,16 @@ export function detectUmlautShift(stem, plural) {
     }
   }
 
+  const count = (text, part) => (part ? text.split(part).length - 1 : 0);
   for (const [plain, uml] of [['au', 'äu'], ['a', 'ä'], ['o', 'ö'], ['u', 'ü']]) {
-    const sUmlCount = sl.split(uml).length - 1;
-    const pUmlCount = pl.split(uml).length - 1;
-    const sPlainCount = sNoUml.split(plain).length - 1;
-    if (pUmlCount > sUmlCount && sPlainCount > 0) {
-      changes.push(`${plain}→${uml}`);
+    let added = count(pl, uml) - count(sl, uml);
+    let available = count(sNoUml, plain) - count(sl, uml);
+    // au→äu уже учёл первую гласную дифтонга: не выдаём её второй раз как a→ä.
+    if (plain === 'a' && changes.includes('au→äu')) {
+      added -= count(pl, 'äu') - count(sl, 'äu');
+      available -= count(sNoUml, 'au');
     }
+    if (added > 0 && available > 0) changes.push(`${plain}→${uml}`);
   }
   return changes;
 }
@@ -406,8 +431,22 @@ export function checkPluralAnswer(typed, entry) {
     return { ok: false, status: 'wrong', reason: 'umlaut', message: 'Проверьте умлаут в корне.' };
   }
 
-  for (const cand of candidates) {
-    const res = checkAnswer(core, cand);
+  // Подмена умлаута — не опечатка, а другая форма: сравниваем профили строго.
+  // ae/oe/ue при этом остаются равнозначной записью ä/ö/ü.
+  const typedProfile = umlautProfile(core);
+  const candidateProfiles = candidates.map((cand) => umlautProfile(cand));
+  if (!candidateProfiles.includes(typedProfile)) {
+    return {
+      ok: false,
+      status: 'wrong',
+      reason: 'umlaut',
+      message: 'Проверьте умлаут в корне: ä/ö/ü можно писать как ae/oe/ue, но не заменять другим умлаутом.',
+    };
+  }
+
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidateProfiles[i] !== typedProfile) continue;
+    const res = checkAnswer(core, candidates[i]);
     if (res.ok) return { ok: true, status: res.status, reason: null, message: '' };
   }
 
