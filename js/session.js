@@ -68,6 +68,10 @@ export function sanitizeQuestion(raw) {
     dictation: Boolean(raw.dictation),
     exDe: text(raw.exDe, 5000),
     exRu: text(raw.exRu, 5000),
+    // Правило и его заголовок нужны и после восстановления: по ним неверный
+    // ответ пишется в журнал грамматики (addGrammarMistake), а верный — чистит его.
+    ruleId: text(raw.ruleId, 200),
+    ruleTitle: text(raw.ruleTitle, 500),
   };
   if (Array.isArray(raw.options)) clean.options = stringArray(raw.options, 20);
   if (Array.isArray(raw.tokens)) clean.tokens = stringArray(raw.tokens, 100);

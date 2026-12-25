@@ -1462,6 +1462,24 @@ await check('повреждённая своя карточка не роняе�
   store.resetAll();
   go('home');
 });
+await check('после продолжения неверный ответ по правилу снова попадает в журнал', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.saveActiveSession('drill:quiz', {
+    kind: 'drill', mode: 'quiz', title: 'Квиз', subtitle: '',
+    questions: [{ kind: 'choice', prompt: '___ Tag ist schön', answer: 'Der', options: ['Der', 'Die', 'Das'], ruleId: 'artikel', ruleTitle: 'Артикли' }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: false,
+    backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60, buildUsedIdx: [], buildEndings: [],
+  });
+  go('quiz');
+  click('#resumeBtn');
+  click('[data-opt="Die"]');
+  const journal = store.getGrammarMistakes();
+  assert.ok(journal.artikel, 'журнал грамматики пуст после ответа по восстановленному вопросу');
+  assert.equal(journal.artikel.title, 'Артикли', 'заголовок правила потерялся');
+  store.resetAll();
+  go('home');
+});
 await check('продолжение тренировки дважды: разбор не теряется, вопрос не пропускается', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
