@@ -316,6 +316,32 @@ await check('формы неправильного глагола открыва
   answerHost.remove();
 });
 
+await check('формы глагола явно показывают нестандартное 3-е лицо', async () => {
+  const [{ openVerbForms, closeVerbForms, hasNonstandardThirdPerson }, { getVerbForms }] = await Promise.all([
+    import('../js/verb-forms.js'),
+    import('../js/data/verb-forms.js'),
+  ]);
+  assert.equal(hasNonstandardThirdPerson(getVerbForms('fahren')), true);
+  assert.equal(hasNonstandardThirdPerson(getVerbForms('gehen')), false);
+  openVerbForms('fahren');
+  const modal = document.getElementById('verbFormsModal');
+  const third = modal?.querySelector('[data-third-person]');
+  assert.ok(third, 'нет отдельной подсказки о 3-м лице');
+  assert.match(third.textContent, /er\/sie\/es/);
+  assert.match(third.textContent, /fährt/);
+  assert.ok(modal.querySelector('[data-nonstandard-third]'), 'строка 3-го лица не отмечена');
+  closeVerbForms();
+  openVerbForms('gehen');
+  assert.equal(document.querySelector('[data-third-person]'), null, 'регулярная форма не должна получать предупреждение');
+  closeVerbForms();
+  openVerbForms('auftreten');
+  assert.match(document.querySelector('[data-third-person]')?.textContent || '', /tritt auf/, 'отделяемая форма 3-го лица показана неверно');
+  closeVerbForms();
+  openVerbForms('aufstehen');
+  assert.equal(document.querySelector('[data-third-person]'), null, 'регулярная отделяемая форма не должна получать предупреждение');
+  closeVerbForms();
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {

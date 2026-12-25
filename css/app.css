@@ -811,6 +811,14 @@ select:focus, input:focus, textarea:focus {
   color: var(--text-2);
   font-size: 12px;
 }
+.verb-forms-third {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: -4px 0 16px; padding: 9px 12px;
+  border: 1px solid var(--warn-line); border-radius: var(--r-md);
+  background: var(--warn-bg); color: var(--text-2); font-size: 13px;
+}
+.verb-forms-third strong { color: var(--warn); font: 700 16px/1.2 var(--font-mono); }
+.verb-forms-third span:last-child { color: var(--muted); font-size: 12px; }
 .verb-forms-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
 .verb-forms-tables section {
   padding: 12px 14px;
@@ -823,6 +831,8 @@ select:focus, input:focus, textarea:focus {
 .verb-forms-tables th, .verb-forms-tables td { padding: 4px 5px; text-align: left; }
 .verb-forms-tables th { color: var(--muted); font-weight: 500; }
 .verb-forms-tables td { color: var(--text); font-weight: 650; }
+.verb-forms-tables tr.nonstandard-third { background: var(--warn-bg); }
+.verb-forms-tables tr.nonstandard-third th, .verb-forms-tables tr.nonstandard-third td { color: var(--warn); }
 
 /* ── Тост ───────────────────────────────────────────────────────────────── */
 .toast {
