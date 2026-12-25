@@ -4,6 +4,7 @@ import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
 import { splitBuildText } from './build.js';
 import { findVerbFormsInText, getVerbForms } from './data/verb-forms.js';
+import { isFiniteVerbForm } from './verb-endings.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
@@ -284,8 +285,18 @@ export function grammarHintFor(text, entry = null) {
     return index < 0 ? null : { ...match, index };
   }).filter(Boolean);
   const finiteVerbAt = (index) => finiteVerbMatches.find((item) => item.index === index) || null;
-  const verifiedVerbAt = (index) => finiteVerbAt(index)
-    || (VERIFIED_FINITE_FORMS.has(lower[index]) ? { verb: tokens[index], text: tokens[index], index } : null);
+  const verifiedVerbAt = (index) => {
+    const direct = finiteVerbAt(index);
+    if (direct) return direct;
+    const token = tokens[index];
+    if (!token) return null;
+    // Заглавную форму не угадываем по регулярной модели: в середине фразы
+    // это может быть существительное. Известные формы из парадигмы и
+    // строчные регулярные формы распознаются без ручного списка корпуса.
+    const known = VERIFIED_FINITE_FORMS.has(lower[index])
+      || (!/^[A-ZÄÖÜ]/u.test(token) && isFiniteVerbForm(token));
+    return known ? { verb: tokens[index], text: token, index } : null;
+  };
 
   if (isQuestion) {
     const title = 'Порядок слов в вопросе';

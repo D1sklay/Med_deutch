@@ -13,33 +13,34 @@
  *  • причастия и притяжательные основы (mein, dein, kein …) исключаем:
  *    «verloren» — причастие, а «meinen» — форма артикля, а не глагол.
  */
+import { norm } from './answer.js';
 import { VOCAB } from './data/index.js';
 import { IRREGULAR_VERBS } from './data/verb-forms.js';
 
 /** Окончания, которые отделяем: презенс, прошедшее время и Konjunktiv II слабых глаголов. */
-const ENDINGS = Object.freeze(['test', 'est', 'ten', 'tet', 'st', 'et', 'en', 'te', 'e', 't', 'n']);
+const ENDINGS = Object.freeze(['test', 'eten', 'etet', 'ete', 'ten', 'tet', 'est', 'et', 'en', 'te', 'st', 'e', 't', 'n']);
 
-/** Личные окончания по лицам: так у неправильного глагола находится «своя» основа. */
+/**
+ * Личные окончания по лицам. Длинные варианты идут раньше коротких, но выбор
+ * в finiteForms также сверяется с основой инфинитива: «bittest» — bitt + est,
+ * а не bitte + st. У du после ß возможна форма heißt = heiß + t.
+ */
 const PERSON_ENDINGS = Object.freeze({
   present: {
     ich: ['e'],
-    du: ['st', 'est'],
-    // Сначала -et: у основ на -t/-d (bittet, arbeitet) окончание именно -et,
-    // иначе «bittet» распадается на «bitte» + «t» и сборка даёт «bitteet».
+    du: ['est', 'st', 't'],
     'er/sie/es': ['et', 't'],
     wir: ['en', 'n'],
     ihr: ['et', 't'],
     'sie/Sie': ['en', 'n'],
   },
-  // В прошедшем времени основа уже содержит -t- (hatt-, wurd-, konnt-),
-  // поэтому окончание ищем от короткого к длинному: «hatt» + «e», «hatt» + «en».
   preterite: {
-    ich: ['e', 'te', 'ete'],
-    du: ['est', 'st', 'test'],
-    'er/sie/es': ['e', 'te', 'ete'],
-    wir: ['en', 'ten', 'eten'],
-    ihr: ['et', 't', 'tet'],
-    'sie/Sie': ['en', 'ten', 'eten'],
+    ich: ['ete', 'te', 'e'],
+    du: ['test', 'est', 'st', 't'],
+    'er/sie/es': ['ete', 'te', 'e'],
+    wir: ['eten', 'ten', 'en', 'n'],
+    ihr: ['etet', 'et', 'tet', 't'],
+    'sie/Sie': ['eten', 'ten', 'en', 'n'],
   },
 });
 
@@ -51,60 +52,120 @@ const TRAILING_PUNCTUATION = /[.,;:!?…"'„“»)\]]+$/u;
 
 /** слова, которые в корпусе описаны не как глагол: «bitte», «danke», «seit» и т. п. */
 const nonVerbWords = new Set();
-/** основа → набор реальных форм неправильного глагола (или null для регулярной модели). */
+/** нормализованная основа → набор реальных форм (null для регулярной модели). */
 const verbBases = new Map();
-/** реальная форма неправильного глагола → окончание, которое у неё можно отделить. */
+/** нормализованная реальная форма → окончание, которое у неё можно отделить. */
 const knownForms = new Map();
+/** Все проверенные спрягаемые формы, включая формы без отделяемого окончания. */
+const finiteFormKeys = new Set();
 
 const baseOf = (infinitive) => {
   const inf = String(infinitive || '').trim().toLowerCase();
-  if (inf.length <= 3) return '';
+  if (!inf || inf.includes(' ') || inf.length <= 3) return '';
+  // «sein» не следует разбирать как регулярный инфинитив на -n:
+  // иначе bist ошибочно превращается в bis + t.
+  if (inf === 'sein') return 'se';
   if (inf.endsWith('en')) return inf.slice(0, -2);
   if (inf.endsWith('n')) return inf.slice(0, -1);
   return '';
 };
 
-/** Формы парадигмы, у которых можно отделить личное окончание. */
-function finiteForms(paradigm, participle) {
+/** Сравнение основ не зависит от умлаута и написания ß/ss. */
+const fold = (value) => norm(value)
+  .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+
+/** Перечисляет единственные спрягаемые формы парадигмы, без причастий и приставок. */
+function finiteEntries(paradigm, participle) {
   const result = [];
-  const skip = new Set([String(participle || '').trim().toLowerCase()].filter(Boolean));
+  const skip = new Set([norm(participle || '')].filter(Boolean));
   for (const tense of ['present', 'preterite']) {
     const byPerson = paradigm?.[tense] || {};
     for (const [person, rawForm] of Object.entries(byPerson)) {
       const form = String(rawForm || '').trim().toLowerCase();
-      // Отделяемые приставки (ruft an) не трогаем: их место в предложении особенное.
-      if (!form || form.includes(' ') || skip.has(form)) continue;
-      for (const ending of PERSON_ENDINGS[tense][person] || []) {
-        if (form.endsWith(ending) && form.length - ending.length >= 3) {
-          result.push([form, ending]);
-          break;
-        }
-      }
+      if (!form || form.includes(' ') || skip.has(norm(form))) continue;
+      result.push({ form, person, tense });
     }
   }
   return result;
 }
 
-function registerVerb(infinitive, paradigm, participle) {
-  const base = baseOf(infinitive);
-  if (base.length < 3) return;
-  const forms = paradigm ? finiteForms(paradigm, participle) : [];
-  const known = forms.length ? new Set(forms.map(([form]) => form)) : null;
-  // Проверенная парадигма неправильного глагола важнее общей модели.
-  if (!verbBases.has(base) || (verbBases.get(base) === null && known)) {
-    verbBases.set(base, known);
+/** Находит окончание в реальной форме, отдавая приоритет основе инфинитива. */
+function finiteForms(entries, infinitive) {
+  const result = [];
+  const base = fold(baseOf(infinitive));
+  const shortBase = baseOf(infinitive).length < 3;
+  for (const { form, person, tense } of entries) {
+    const candidates = (PERSON_ENDINGS[tense][person] || []).map((ending) => {
+      if (!form.endsWith(ending)) return null;
+      const stem = form.slice(0, -ending.length);
+      if (stem.length < 3) return null;
+      // У коротких основ sein/tun не выдумываем разбор bist → bis + t
+      // или seid → sei + t. Пары вроде waren → war + en остаются доступны.
+      if (shortBase && ending.length < 2) return null;
+      return { ending, stem };
+    }).filter(Boolean);
+    if (!candidates.length) continue;
+
+    const baseMatch = candidates.find((candidate) => fold(candidate.stem) === base);
+    const missingShortST = form.endsWith('st') && !/(?:sst|ßt)$/i.test(form)
+      && !candidates.some((candidate) => candidate.ending === 'st');
+    // «hast» не превращаем в has + t только потому, что ha + st слишком
+    // короткое. А у misst/isst/weißt после s/ß нужно именно t.
+    if (missingShortST && !baseMatch) continue;
+    const sStemMatch = /(?:sst|ßt)$/i.test(form)
+      ? candidates.find((candidate) => candidate.ending === 't' && /(?:s|ß)$/i.test(candidate.stem))
+      : null;
+
+    let chosen = sStemMatch || baseMatch;
+    if (!chosen && tense === 'preterite' && person === 'du') {
+      // hattest = hatt + est; test выбираем только если он даёт
+      // регулярную основу (machtest = mach + test).
+      chosen = candidates.find((candidate) => candidate.ending === 'est')
+        || candidates.find((candidate) => candidate.ending === 'st')
+        || candidates.find((candidate) => candidate.ending === 't');
+    }
+    if (!chosen && tense === 'preterite' && ['wir', 'sie/Sie'].includes(person)) {
+      // hatt + en предпочтительнее hat + ten; регулярная основа mach +
+      // ten уже выбрана выше по совпадению с инфинитивом.
+      chosen = candidates.find((candidate) => candidate.ending === 'en');
+    }
+    if (!chosen && tense === 'preterite' && ['ich', 'er/sie/es'].includes(person)) {
+      // hatte = hatt + e; если регулярная основа не совпала, короткое
+      // личное окончание не должно съедать -t из основы прошедшего времени.
+      chosen = [...candidates].sort((a, b) => a.ending.length - b.ending.length)[0];
+    }
+    if (!chosen) chosen = candidates[0];
+    result.push([form, chosen.ending]);
   }
+  return result;
+}
+
+function registerVerb(infinitive, paradigm, participle) {
+  const rawBase = baseOf(infinitive);
+  const base = norm(rawBase);
+  const entries = paradigm ? finiteEntries(paradigm, participle) : [];
+  const forms = paradigm ? finiteForms(entries, infinitive) : [];
+  const known = paradigm ? new Set(entries.map(({ form }) => norm(form))) : null;
+
+  if (rawBase.length >= 3) {
+    // Проверенная парадигма важнее общей регулярной модели.
+    if (!verbBases.has(base) || (verbBases.get(base) === null && known)) {
+      verbBases.set(base, known);
+    }
+  }
+  for (const { form } of entries) finiteFormKeys.add(norm(form));
   // У неправильных глаголов основа меняется (gibt, fährt, nimmt), поэтому
   // окончание ищем прямо в реальной форме: так «gib…» тоже становится заданием.
   for (const [form, ending] of forms) {
-    if (!knownForms.has(form)) knownForms.set(form, ending);
+    const key = norm(form);
+    if (!knownForms.has(key)) knownForms.set(key, ending);
   }
 }
 
 for (const entry of VOCAB) {
   if (entry.type === 'noun' || entry.type === 'verb') continue;
   const value = String(entry.de || '').trim().toLowerCase();
-  if (value) nonVerbWords.add(value);
+  if (value) nonVerbWords.add(norm(value));
 }
 
 for (const entry of VOCAB) {
@@ -113,18 +174,26 @@ for (const entry of VOCAB) {
 
 /**
  * Частые глаголы, которые встречаются во фразах корпуса, но не заведены
- * отдельными карточками («dauert», «bekommt», «fehlt Ihnen?»). Без них эти
- * глаголы оставались бы в полной форме и задание терялось.
+ * отдельными карточками. Регулярная модель только дополняет реестр; она не
+ * превращает любое слово с окончанием -en в глагол.
  */
 const EXTRA_VERBS = [
   'bekommen', 'dauern', 'passieren', 'setzen', 'befinden', 'verordnen',
   'klagen', 'fehlen', 'klingen', 'aussehen', 'zunehmen', 'schwitzen', 'niesen',
+  'lernen', 'bedeuten', 'kosten', 'lauten',
 ];
 for (const infinitive of EXTRA_VERBS) registerVerb(infinitive, null, null);
 
 for (const verb of IRREGULAR_VERBS) {
   registerVerb(verb.infinitive, verb, verb.participle);
 }
+
+const splitCore = (core, ending, suffix) => {
+  if (!ending || !core.toLowerCase().endsWith(ending)) return null;
+  const stem = core.slice(0, core.length - ending.length);
+  if (!stem) return null;
+  return { stem, ending: core.slice(core.length - ending.length), suffix };
+};
 
 /** Делит слово на основу, окончание и хвостовую пунктуацию; null — если слово не глагол. */
 export function splitVerbEnding(token) {
@@ -137,34 +206,42 @@ export function splitVerbEnding(token) {
   // Заглавная буква в немецком — почти всегда существительное или начало фразы.
   if (/^[A-ZÄÖÜ]/u.test(core)) return null;
   const lower = core.toLowerCase();
-  if (nonVerbWords.has(lower)) return null;
+  const key = norm(core);
+  if (nonVerbWords.has(key)) return null;
 
   // Неправильный глагол: окончание известно из парадигмы («gib…» + «t»).
-  if (knownForms.has(lower)) {
-    const ending = knownForms.get(lower);
-    return {
-      stem: core.slice(0, core.length - ending.length),
-      ending: core.slice(core.length - ending.length),
-      suffix,
-    };
-  }
+  if (knownForms.has(key)) return splitCore(core, knownForms.get(key), suffix);
 
   for (const ending of ENDINGS) {
-    if (!lower.endsWith(ending)) continue;
-    const base = lower.slice(0, lower.length - ending.length);
+    // Нормализация нужна для поиска, но исходный суффикс проверяем отдельно:
+    // иначе «heißt» могло бы ошибочно распасться по нормализованному «st».
+    if (!lower.endsWith(ending) || !key.endsWith(ending)) continue;
+    const base = key.slice(0, -ending.length);
     if (base.length < 3) continue;
     if (POSSESSIVE_BASES.has(base)) continue;
     if (!verbBases.has(base)) continue;
     const known = verbBases.get(base);
     // У неправильного глагола принимаем только реальные формы парадигмы.
-    if (known && !known.has(lower)) continue;
-    return {
-      stem: core.slice(0, base.length),
-      ending: core.slice(base.length),
-      suffix,
-    };
+    if (known && !known.has(key)) continue;
+    const split = splitCore(core, ending, suffix);
+    if (split) return split;
   }
   return null;
+}
+
+/**
+ * Проверяет, является ли слово известной спрягаемой формой. Это не означает,
+ * что окончание обязательно отделяется: ist/bin/weiß остаются целыми плитками,
+ * но грамматическая подсказка может правильно назвать их глаголом.
+ */
+export function isFiniteVerbForm(token) {
+  const raw = String(token ?? '');
+  const punctuationMatch = raw.match(TRAILING_PUNCTUATION);
+  const core = punctuationMatch ? raw.slice(0, -punctuationMatch[0].length) : raw;
+  if (!core || /^[A-ZÄÖÜ]/u.test(core)) return false;
+  const key = norm(core);
+  if (finiteFormKeys.has(key) || knownForms.has(key)) return true;
+  return Boolean(splitVerbEnding(core));
 }
 
 /** Разбор всех токенов фразы: на месте не-глаголов остаётся null. */

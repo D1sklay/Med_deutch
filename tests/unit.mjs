@@ -38,7 +38,7 @@ const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, make
 const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
 const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
-const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
+const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings, isFiniteVerbForm } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
@@ -556,6 +556,22 @@ test('buildQuestions генерирует валидные вопросы по �
   }
   assert.equal(shuffleDifferent(['der', 'die', 'das']).length, 3);
 });
+test('grammarHintFor распознаёт регулярные и короткие спрягаемые формы', () => {
+  for (const [text, verb, verbIndex] of [
+    ['Ich lerne Deutsch', 'lerne', 1],
+    ['Was bedeutet das?', 'bedeutet', 1],
+    ['Wie viel kostet das?', 'kostet', 2],
+    ['Ich bin Arzt', 'bin', 1],
+    ['Du bist ...', 'bist', 1],
+    ['Wie heissen Sie?', 'heissen', 1],
+  ]) {
+    const hint = grammarHintFor(text);
+    assert.equal(hint.verb, verb, text);
+    assert.equal(hint.verbIndex, verbIndex, text);
+    assert.match(hint.rule, /спрягаемый глагол/, text);
+  }
+  assert.equal(grammarHintFor('Essen ist wichtig').verb, undefined, 'существительное Essen не стало глаголом');
+});
 test('build.js — строгая оценка порядка, окончаний и восстановление пары индексов', () => {
   const answer = 'Ich verstehe nicht.';
   const tokens = ['nicht', 'verstehe', 'Ich'];
@@ -712,9 +728,34 @@ test('окончание отделяется у глаголов корпуса
   assert.deepEqual(splitVerbEnding('dauert'), { stem: 'dauer', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('bekommt'), { stem: 'bekomm', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('fehlt'), { stem: 'fehl', ending: 't', suffix: '' });
+  // Регулярные глаголы из фраз корпуса и написание ß/ss.
+  assert.deepEqual(splitVerbEnding('lerne'), { stem: 'lern', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('bedeutet'), { stem: 'bedeut', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('kostet'), { stem: 'kost', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('heissen'), { stem: 'heiss', ending: 'en', suffix: '' });
+  assert.deepEqual(splitVerbEnding('heißt'), { stem: 'heiß', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('weißt'), { stem: 'weiß', ending: 't', suffix: '' });
+  // Длинные окончания не съедают буквы из основы.
+  assert.deepEqual(splitVerbEnding('bittest'), { stem: 'bitt', ending: 'est', suffix: '' });
+  assert.deepEqual(splitVerbEnding('arbeitete'), { stem: 'arbeit', ending: 'ete', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hattest'), { stem: 'hatt', ending: 'est', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hattet'), { stem: 'hatt', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('machte'), { stem: 'mach', ending: 'te', suffix: '' });
+  assert.deepEqual(splitVerbEnding('machtest'), { stem: 'mach', ending: 'test', suffix: '' });
+  assert.deepEqual(splitVerbEnding('misst'), { stem: 'miss', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('isst'), { stem: 'iss', ending: 't', suffix: '' });
+});
+test('спрягаемые формы распознаются даже без отделяемого окончания', () => {
+  for (const word of ['bist', 'seid', 'ist', 'bin', 'weiß']) {
+    assert.equal(splitVerbEnding(word), null, `${word} не должен иметь выдуманную основу`);
+    assert.equal(isFiniteVerbForm(word), true, `${word} должен быть известной спрягаемой формой`);
+  }
+  assert.equal(isFiniteVerbForm('lerne'), true);
+  assert.equal(isFiniteVerbForm('Essen'), false, 'заглавное существительное не угадано как глагол');
+  assert.equal(isFiniteVerbForm('Kopfschmerzen'), false);
 });
 test('служебные слова, существительные и неправильные формы не трогаем', () => {
-  for (const word of ['ist', 'hat', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {
+  for (const word of ['ist', 'hat', 'hast', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {
     assert.equal(splitVerbEnding(word), null, `слово ошибочно принято за глагол: ${word}`);
   }
   assert.equal(splitVerbEnding(''), null);
