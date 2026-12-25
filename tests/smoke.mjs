@@ -1134,6 +1134,28 @@ await check('shadowing: тихий onEnd без onResult/onError показыв�
     if (origW === undefined) delete w.webkitSpeechRecognition; else w.webkitSpeechRecognition = origW;
   }
 });
+await check('shadowing: уход из режима останавливает распознавание', async () => {
+  const w = window;
+  const origSR = w.SpeechRecognition;
+  const origW = w.webkitSpeechRecognition;
+  let aborted = 0;
+  class TrackingSR {
+    start() { /* ждём результата бесконечно */ }
+    abort() { aborted++; }
+  }
+  w.SpeechRecognition = TrackingSR;
+  try {
+    go('shadow');
+    click('#startBtn');
+    click('#micBtn');
+    click('#backShadow');
+    assert.equal(aborted, 1, 'распознавание не остановлено при возврате');
+  } finally {
+    if (origSR === undefined) delete w.SpeechRecognition; else w.SpeechRecognition = origSR;
+    if (origW === undefined) delete w.webkitSpeechRecognition; else w.webkitSpeechRecognition = origW;
+    go('home');
+  }
+});
 await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cache.put) и least-privilege права', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
   const maskable = manifest.icons.find((i) => i.purpose === 'maskable');

@@ -47,8 +47,10 @@ function isAdjacentTransposition(a, b) {
 const COMMON_DE_WORDS = 'kein keine sein seine wann dann kann sind und oder aber mit von bei nach vor für auf aus ein eine einen einem einer nicht noch auch schon nur sehr gut alt neu rot kalt warm arm arzt darm hand haut blut gut mut tat rat tag tür uhr ohr ort rot tot bitten betten bett wort wert welt feld geld krank dank lang land band wand sand glut hut haus maus laus raum baum traum kraut laut leute heute häute kosten hoffen helfen halten stellen stehen liegen legen setzen sitzen sollen wollen müssen dürfen können möchten wissen machen geben nehmen kommen gehen sehen essen trinken schlafen arbeiten brauchen finden fragen sagen kaufen zeit zahl zahn zehn nein neun mehr sehr acht nacht nicht bitte danke bauch auch ob der die das den dem des kragen wasser wander laden leiden maler nabel raden tanken waffen';
 const COMMON_RU_WORDS = 'да нет не ни на в и или но что кто как где когда там тут туда сюда это этот эта эти мой моя мои твой наш ваш их его ее он она оно они я ты вы мы быть бить пить мыть рыть жить шить есть сесть месть весть честь сон сок сук суд сад ряд рад лад час шаг шар жар пар дар дом том ком лом сом рок бок ток мак рак брак враг врач град клад вред крем кровь снос соль боль моль ноль роль семья семя время темя имя племя знамя пламя рама мама рана рано раны цена сена стена цены сны снова слово слава право утро уста ухо уха ухи носа носы ночь ночи дочь дочка точка бочка почка почта потом поток помощь мощь прочь грач ткач сила жила мыла пила била вила шила пела дела тела тело дело бело белка полка палка балка пальма помощник большой больной больно болит боли малыш малый малая папа сахар запад запах запас глаз глас голос голод город колос колод холод холодно золото болото работа радость радио радиус разрез размер раствор зрение мнение умение значение лечение учение вечер вечером ветер завтра вчера сегодня после перед через между около против вместо без для до от из у к с по за под над при про среди вокруг пока пять семь шесть девять десять двадцать тридцать двенадцать тринадцать отец мать брат стул стол окно пока маска масса каша каска';
 
-const knownDE = new Set(COMMON_DE_WORDS.split(/\s+/).map(norm).filter((w) => w.length >= 2));
-const knownRU = new Set(COMMON_RU_WORDS.split(/\s+/).map(norm).filter((w) => w.length >= 2));
+const BASE_DE_WORDS = COMMON_DE_WORDS.split(/\s+/).map(norm).filter((w) => w.length >= 2);
+const BASE_RU_WORDS = COMMON_RU_WORDS.split(/\s+/).map(norm).filter((w) => w.length >= 2);
+const knownDE = new Set(BASE_DE_WORDS);
+const knownRU = new Set(BASE_RU_WORDS);
 
 function addWordsFromText(text, targetSet, stripArticle = false) {
   const clean = stripArticle ? String(text || '').replace(/^(der|die|das)\s+/i, '') : String(text || '');
@@ -58,8 +60,16 @@ function addWordsFromText(text, targetSet, stripArticle = false) {
   }
 }
 
-/** Регистрирует реальные слова корпуса и пользовательских карточек, чтобы не принимать другие слова за опечатки. */
+/**
+ * Перестраивает наборы реальных слов корпуса и пользовательских карточек, чтобы
+ * не принимать другие слова за опечатки. Наборы именно пересобираются: после
+ * импорта, сброса или удаления своей карточки старые слова не должны оставаться.
+ */
 export function setKnownWords(entries = []) {
+  knownDE.clear();
+  knownRU.clear();
+  for (const word of BASE_DE_WORDS) knownDE.add(word);
+  for (const word of BASE_RU_WORDS) knownRU.add(word);
   for (const e of entries) {
     if (!e) continue;
     addWordsFromText(e.de, knownDE, true);

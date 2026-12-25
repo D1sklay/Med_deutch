@@ -80,7 +80,14 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
   let done = restored ? restored.done : 0;
   let comparing = false, lastResult = null, selfRated = false, gen = 0;
   const hasMic = speechRecognitionAvailable() && !speechRecognitionContextError();
-  if (i >= items.length) { clearActiveSession(sessionKey); return backFn(root, ctx); }
+  /** Уход из режима: сначала гасим распознавание, чтобы микрофон не работал после смены экрана. */
+  const leave = () => {
+    ctx.cleanup?.();
+    ctx.cleanup = null;
+    backFn(root, ctx);
+  };
+
+  if (i >= items.length) { clearActiveSession(sessionKey); return leave(); }
 
   function persist() {
     saveActiveSession(sessionKey, {
@@ -130,7 +137,7 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
-    root.querySelector('#backShadow').addEventListener('click', () => backFn(root, ctx));
+    root.querySelector('#backShadow').addEventListener('click', leave);
     root.querySelector('#micBtn').addEventListener('click', () => listen(curGen));
     root.querySelector('#selfCheckBtn')?.addEventListener('click', () => {
       cancelRecognition();
@@ -257,8 +264,11 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
         </div>
       </div>
     </div>`;
-    root.querySelector('#againBtn').addEventListener('click', () => start(root, ctx, shuffle(items), backFn));
-    root.querySelector('#backBtn').addEventListener('click', () => backFn(root, ctx));
+    root.querySelector('#againBtn').addEventListener('click', () => {
+      ctx.cleanup?.();
+      start(root, ctx, shuffle(items), backFn);
+    });
+    root.querySelector('#backBtn').addEventListener('click', leave);
   }
 
   render();

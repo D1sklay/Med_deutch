@@ -54,6 +54,7 @@ export function renderDictionary(root, ctx) {
       if (!confirm('Удалить эту карточку?')) return;
       deleteCustomCard(b.dataset.del);
       ctx.refreshKnownWords?.();
+      ctx.refreshKnownWords?.();
       ctx.toast(getLastSaveError() ? 'Удалено, но браузер не сохранил изменение' : 'Карточка удалена');
       renderResults();
     }));

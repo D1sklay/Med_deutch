@@ -96,6 +96,17 @@ test('реальные разные слова не принимаются за 
   }
 });
 
+test('setKnownWords пересобирает наборы: удалённое слово снова не «своё»', () => {
+  const custom = { id: 'c1', de: 'die Nierenschale', ru: 'почечная тарелка', stem: 'Nierenschale', plural: 'Nierenschalen', type: 'noun' };
+  setKnownWords([custom]);
+  assert.equal(checkAnswer('Nierenschale', 'Nierenschalen').ok, false, 'реальное слово принято за опечатку');
+  // После импорта/сброса/удаления карточки набор должен пересобраться, а не дополняться.
+  setKnownWords([]);
+  assert.equal(checkAnswer('Nierenschale', 'Nierenschalen').ok, true, 'слово осталось в наборе после пересборки');
+  setKnownWords(VOCAB);
+  assert.equal(checkAnswer('die Ärzte', 'die Ärzte').ok, true);
+});
+
 console.log('2. srs.js — SM-2, валидация оценок и детерминированный rng');
 test('new не попадает в isDue, но попадает в isNewCard и summarize.fresh', () => {
   const now = 1_700_000_000_000;
