@@ -724,6 +724,39 @@ test('addCustomCard и importData очищают ведущее «die » в по
   store.resetAll();
 });
 
+test('sw.js при активации удаляет только свои кэши', async () => {
+  const fs = await import('node:fs/promises');
+  const vm = await import('node:vm');
+  const code = await fs.readFile(new URL('../sw.js', import.meta.url), 'utf8');
+  const version = code.match(/const VERSION = '([^']+)'/)[1];
+  const cacheName = `deutsch-klinik-${version}`;
+  const listeners = {};
+  const deleted = [];
+  const foreign = ['workbox-precache-other-app', 'portfolio-v2', 'some-other-app-cache'];
+  const cachesMock = {
+    keys: async () => [...foreign, 'deutsch-klinik-v1', cacheName],
+    delete: async (key) => { deleted.push(key); return true; },
+    open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => null }),
+    match: async () => null,
+  };
+  const self = {
+    addEventListener: (type, handler) => { listeners[type] = handler; },
+    skipWaiting: () => {},
+    clients: { claim: async () => {} },
+    registration: { scope: 'https://example.com/app/' },
+    location: { origin: 'https://example.com' },
+  };
+  vm.runInNewContext(code, {
+    self, caches: cachesMock, fetch: async () => ({ ok: false }), console,
+    URL, Request, Response, Headers, setTimeout, Promise, Set, Map, JSON, Math, Date,
+  });
+  const waits = [];
+  listeners.activate({ waitUntil: (promise) => waits.push(promise) });
+  await Promise.all(waits);
+  assert.deepEqual(deleted, ['deutsch-klinik-v1'], 'удалены чужие или текущий кэш');
+  for (const name of foreign) assert.equal(deleted.includes(name), false, `удалён чужой кэш: ${name}`);
+});
+
 console.log('10. Избранное, приоритет и незавершённые сессии');
 test('избранное независимо от SRS, migrируется и очищается только с своей карточкой', () => {
   store.resetAll();
