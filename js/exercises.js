@@ -3,6 +3,7 @@ import { pluralHintFor } from './plural.js';
 import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
 import { splitBuildText } from './build.js';
+import { findVerbFormsInText, getVerbForms } from './data/verb-forms.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
@@ -176,15 +177,66 @@ const MODAL_FORMS = new Set([
   'darf', 'darfst', 'dürfen', 'dürft', 'soll', 'sollst', 'sollen', 'sollt',
   'will', 'willst', 'wollen', 'wollt', 'möchte', 'möchtest', 'möchten',
 ]);
-const QUESTION_WORDS = new Set([
-  'wer', 'was', 'wo', 'woher', 'wann', 'warum', 'wie', 'welcher', 'welche',
-  'welches', 'welchen', 'wessen', 'wie viel',
+const QUESTION_WORDS = new Set(['wer', 'was', 'wo', 'woher', 'wann', 'warum', 'wie']);
+// Второе слово расширяет начальную вопросительную фразу. Если форма глагола
+// не подтверждена, разбор останется осторожным, а не угаданным по суффиксу.
+const QUESTION_PHRASE_SECOND_WORDS = new Set([
+  'viel', 'viele', 'lange', 'genau', 'spät', 'oft', 'schnell', 'langsam',
+  'gut', 'besser', 'schlecht', 'groß', 'alt', 'warm', 'kalt', 'heiß', 'hoch',
+]);
+// Проверенные формы из вопросов корпуса и типичные формы yes/no-вопросов.
+// Это не генератор окончаний: незнакомую форму мы не объявляем глаголом.
+const VERIFIED_FINITE_FORMS = new Set([
+  ...MODAL_FORMS,
+  'bedeutet', 'sagt', 'heißen', 'ist', 'sind', 'war', 'waren', 'kostet',
+  'tut', 'wiegen', 'führt', 'dauert', 'verschlimmert', 'bessert', 'schlafen',
+  'geht', 'haben', 'hatten', 'wurden', 'gibt', 'kommt', 'macht', 'hat',
+  'hatte', 'wird', 'wirst', 'werdet', 'seid', 'bist', 'wart', 'habt', 'möcht',
+  // Явно проверенные формы из текущего корпуса. Мы не угадываем глагол по
+  // окончанию: для новых слов fallback остаётся осторожным.
+  'arbeite', 'beginnen', 'behandeln', 'bekämpfen', 'bespreche', 'brauche',
+  'brauchen', 'dokumentiere', 'empfehlen', 'erklären', 'fordern', 'führe',
+  'handelt', 'informieren', 'lerne', 'machen', 'miete', 'mieten', 'notieren',
+  'passen', 'prüfen', 'spritzen', 'stellen', 'stillen', 'taste', 'untersucht',
+  'untersuchen', 'vermuten', 'warten', 'wohne', 'wählen', 'wünschen',
+  'übernehme', 'überwachen', 'befindet', 'fragt', 'fühlt', 'kontrolliert',
+  'koordiniert', 'zeigt', 'hätte',
+]);
+const finiteFormsCache = new Map();
+const isFiniteVerbMatch = (match) => {
+  const infinitive = typeof match.verb === 'string' ? match.verb : match.verb?.infinitive;
+  const forms = getVerbForms(infinitive);
+  if (!forms) return false;
+  if (!finiteFormsCache.has(infinitive)) {
+    const keys = new Set();
+    const values = [
+      ...Object.values(forms.present || {}),
+      ...Object.values(forms.preterite || {}),
+      ...(forms.extraForms || []),
+    ];
+    for (const form of values) {
+      for (const word of String(form || '').match(/[A-Za-zÄÖÜäöüß]+/g) || []) {
+        keys.add(norm(word));
+      }
+    }
+    finiteFormsCache.set(infinitive, keys);
+  }
+  return finiteFormsCache.get(infinitive).has(norm(match.text));
+};
+const NON_FINITE_AFTER_SUBJECT = new Set([
+  'nicht', 'kein', 'keine', 'keinen', 'noch', 'schon', 'bitte', 'und', 'oder',
+  'aber', 'dann', 'dort', 'hier', 'heute', 'morgens', 'abends', 'nachts',
 ]);
 // Союз распознаём только в начале реплики или после знака препинания.
 // Иначе «als Arzt», «während des Einstichs» и «noch nicht da» будут
 // ошибочно приняты за придаточные предложения.
 const SUBORDINATE_CONJUNCTION = /(?:^|[,;])\s*(weil|dass|ob|wenn|obwohl|so dass|damit|indem|falls|bevor|nachdem|sobald|da)\b/i;
-const cleanToken = (word) => word.replace(/[.?!,;:„“"…]+$/g, '');
+const cleanToken = (word) => {
+  const value = String(word);
+  // Многоточие — самостоятельный член фразы, а не окончание слова.
+  if (/^[.!?…,;]+$/.test(value) && /(?:\.{3}|…)/.test(value)) return value;
+  return value.replace(/[.?!,;:„“"…]+$/g, '');
+};
 const hintFormula = (words) => words.map(cleanToken).filter(Boolean).join(' → ');
 
 const grammarHint = (title, formula, rule, tokens = null, verbIndex = -1) => {
@@ -196,53 +248,119 @@ const grammarHint = (title, formula, rule, tokens = null, verbIndex = -1) => {
   return hint;
 };
 
+const hasFollowingCoordination = (lower, start) => lower.slice(start)
+  .some((word) => ['und', 'oder', 'aber'].includes(word));
+const hasSeveralSentences = (raw) => /[.!?…]\s+(?:[—–-]\s+)?["'„“]*[A-ZÄÖÜ]/.test(raw);
+
 /**
- * Контекстная подсказка для "Сборки фразы". Не пытаемся угадать все немецкие
- * конструкции: для известных паттернов даём конкретный разбор, а для остальных
- * оставляем осторожное правило главного предложения.
+ * Контекстная подсказка для "Сборки фразы". Номер слова указываем только
+ * там, где простая синтаксическая модель действительно это подтверждает.
+ * `verb` и `verbIndex` нужны интерфейсу для общей подсветки глагола.
  */
 export function grammarHintFor(text, entry = null) {
   const raw = String(text ?? '').trim();
   const words = raw.split(/\s+/).filter(Boolean);
   if (!words.length) return null;
   const tokens = words.map(cleanToken).filter(Boolean);
+  if (!tokens.length) return null;
   const lower = tokens.map((word) => word.toLowerCase());
   const formula = hintFormula(words);
-  const isQuestion = /\?\s*$/.test(raw);
+  const isQuestion = /\?\s*["'„“»”)\]]*$/.test(raw);
+  const rawSpans = [...raw.matchAll(/\S+/g)].map((match) => ({ start: match.index, end: match.index + match[0].length }));
+  const verbMatches = findVerbFormsInText(raw);
+  const finiteVerbMatches = verbMatches.filter(isFiniteVerbMatch).map((match) => {
+    const index = rawSpans.findIndex((span) => match.start >= span.start && match.start < span.end);
+    return index < 0 ? null : { ...match, index };
+  }).filter(Boolean);
+  const finiteVerbAt = (index) => finiteVerbMatches.find((item) => item.index === index) || null;
+  const verifiedVerbAt = (index) => finiteVerbAt(index)
+    || (VERIFIED_FINITE_FORMS.has(lower[index]) ? { verb: tokens[index], text: tokens[index], index } : null);
 
   if (isQuestion) {
-    const questionPhrase = lower[0] === 'wie' && lower[1] === 'viel';
-    const startsWithQuestionWord = QUESTION_WORDS.has(lower[0]) || questionPhrase;
-    const modalFirst = MODAL_FORMS.has(lower[0]);
-    let rule;
-    if (startsWithQuestionWord) {
-      rule = 'Вопросительное слово или фраза стоит на 1-м месте, спрягаемый глагол — на 2-м месте, а подлежащее следует после глагола.';
-    } else if (modalFirst) {
-      rule = `Модальный глагол «${tokens[0]}» стоит на 1-м месте в вопросе, подлежащее — на 2-м. Основной глагол в инфинитиве, если он есть, уходит в конец.`;
-    } else {
-      rule = 'В вопросе без вопросительного слова спрягаемый глагол стоит на 1-м месте, а подлежащее — на 2-м. Сверьте также конец фразы: инфинитив основного глагола может стоять там.';
+    const title = 'Порядок слов в вопросе';
+    const multipleSentences = hasSeveralSentences(raw);
+    const startsWithQuestionWord = QUESTION_WORDS.has(lower[0]);
+    const modalFirst = MODAL_FORMS.has(lower[0]) && Boolean(verifiedVerbAt(0));
+    const firstIsFinite = Boolean(verifiedVerbAt(0));
+
+    if (!multipleSentences && startsWithQuestionWord) {
+      const phraseLength = (lower[0] === 'wie' || lower[0] === 'wo')
+        && QUESTION_PHRASE_SECOND_WORDS.has(lower[1]) ? 2 : 1;
+      const verbIndex = phraseLength;
+      const verb = tokens[verbIndex];
+      if (verb && verifiedVerbAt(verbIndex)
+        && !hasFollowingCoordination(lower, verbIndex + 1)) {
+        const questionPhrase = tokens.slice(0, phraseLength).join(' ');
+        let rule = `Вопросительная фраза «${questionPhrase}» занимает начало. ${verb} — спрягаемый глагол после неё, а подлежащее следует после глагола. Номер глагола среди слов зависит от длины вопросительной фразы; синтаксическую позицию определяют по группе, а не по счёту слов.`;
+        if (MODAL_FORMS.has(lower[verbIndex])) {
+          rule += ' Модальный глагол остаётся спрягаемым; основной глагол в инфинитиве, если он есть, уходит в конец.';
+        }
+        return grammarHint(title, formula, rule, tokens, verbIndex);
+      }
     }
-    return { title: 'Порядок слов в вопросе', formula, rule };
+
+    if (!multipleSentences && modalFirst) {
+      const verb = tokens[0];
+      const rule = `«${verb}» — спрягаемый глагол (модальный) в начале вопроса; подлежащая группа следует после него. Основной глагол в инфинитиве, если он есть, уходит в конец.`;
+      return grammarHint(title, formula, rule, tokens, 0);
+    }
+
+    if (!multipleSentences && firstIsFinite) {
+      const verb = tokens[0];
+      const rule = `${verb} — спрягаемый глагол в начале вопроса; подлежащая группа следует после него. Это первая синтаксическая позиция, но не универсальное правило для фраз с начальной обстоятельственной группой.`;
+      return grammarHint(title, formula, rule, tokens, 0);
+    }
+
+    return {
+      title,
+      formula,
+      rule: 'Разберите вопрос по группам: вопросительная фраза, глагол, подлежащее и остальные члены. Номер глагола среди слов зависит от длины начальной группы; для нераспознанной конструкции не делайте вывод о номере только по вопросительному слову.',
+    };
   }
 
   const conjunction = raw.match(SUBORDINATE_CONJUNCTION);
   if (conjunction) {
+    if (!hasSeveralSentences(raw)) {
+      const clauseStart = conjunction.index + conjunction[0].length;
+      const boundary = raw.slice(clauseStart).search(/[,.!?;]/);
+      const clauseEnd = boundary < 0 ? raw.length : clauseStart + boundary;
+      const clauseVerb = finiteVerbMatches
+        .filter((item) => item.start >= clauseStart && item.start < clauseEnd)
+        .at(-1);
+      if (clauseVerb && tokens[clauseVerb.index]) {
+        const verb = tokens[clauseVerb.index];
+        return grammarHint(
+          'Порядок слов в придаточном предложении',
+          formula,
+          `После союза «${conjunction[1]}» ${verb} — спрягаемый глагол в конце придаточной части (перед запятой, если она открывает фразу). Сверьте, какая группа слов стоит перед ним.`,
+          tokens,
+          clauseVerb.index,
+        );
+      }
+    }
     return {
-      title: 'Порядок слов в придаточном предложении',
+      title: 'Как разобрать порядок слов',
       formula,
-      rule: `После союза «${conjunction[1]}» спрягаемый глагол уходит в конец придаточного предложения. Сверьте, какая группа слов стоит перед ним.`,
+      rule: 'Разберите фразу по группам: подлежащее, глагол и остальные члены. Для сложных и нераспознанных конструкций сверьте разбор по смыслу.',
     };
   }
 
-  // Простое утверждение с местоименным подлежащим: Ich verstehe nicht,
-  // Ich lerne Deutsch, Ich habe keinen Termin и аналогичные фразы.
-  if (SUBJECT_PRONOUNS.has(lower[0]) && tokens.length >= 3) {
+  // Простое утверждение с местоименным подлежащим. Если второе слово —
+  // частица или союз, а не глагол, не делаем поспешный синтаксический вывод.
+  const secondWordIsCapitalized = /^[A-ZÄÖÜ]/.test(words[1] || '');
+  if (SUBJECT_PRONOUNS.has(lower[0]) && tokens.length >= 3
+    && !secondWordIsCapitalized && verifiedVerbAt(1)
+    && !NON_FINITE_AFTER_SUBJECT.has(lower[1])) {
     const subject = tokens[0];
     const verb = tokens[1];
     const rest = tokens.slice(2);
-    let rule = `${subject} — подлежащее (1-е место), ${verb} — спрягаемый глагол (2-е место).`;
+    const simpleClause = !hasFollowingCoordination(lower, 2);
+    let rule = `${subject} — подлежащее, ${verb} — спрягаемый глагол.`;
+    rule += simpleClause
+      ? ' В этой простой главной фразе позиция глагола среди слов — 2-е место; это также вторая синтаксическая позиция.'
+      : ' Глагол следует после подлежащего; номер слова в составной фразе нужно проверять отдельно.';
     if (MODAL_FORMS.has(lower[1])) {
-      rule += ' Модальный глагол остаётся на 2-м месте; инфинитив основного глагола, если он есть, уходит в конец.';
+      rule += ' Модальный глагол остаётся спрягаемым; инфинитив основного глагола, если он есть, уходит в конец.';
     }
     const nichtIndex = rest.findIndex((word) => word.toLowerCase() === 'nicht');
     if (nichtIndex === rest.length - 1 && nichtIndex >= 0) {
@@ -252,35 +370,41 @@ export function grammarHintFor(text, entry = null) {
         : ' «nicht» отрицает глагол и стоит сразу после него.';
     } else if (rest.some((word) => /^kein(e|en|em|er|es)?$/i.test(word))) {
       rule += ' Форма «kein/keine/keinen» стоит перед существительным; не путайте её с «nicht».';
-    } else {
-      rule += ' Остальные члены предложения следуют после глагола; сверьте их порядок с правильным ответом.';
+    } else if (!simpleClause) {
+      rule += ' Остальные группы сверьте с правильным ответом.';
     }
     return grammarHint('Порядок слов в утверждении', formula, rule, tokens, 1);
   }
 
-  // Для существительного из карточки можно безопасно определить подлежащее
-  // и глагол, даже если подлежащее состоит из двух слов (der Arzt, die Apotheke).
+  // Для существительного из карточки подлежащая группа состоит из артикля и
+  // существительного. Это вторая синтаксическая позиция, но не 2-е слово.
   if (entry?.article && entry?.stem) {
     const subjectWords = `${entry.article} ${entry.stem}`.split(/\s+/);
     if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
-      && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4) {
+      && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4
+      && verifiedVerbAt(2) && !/^[A-ZÄÖÜ]/.test(words[2] || '')
+      && !NON_FINITE_AFTER_SUBJECT.has(lower[2])) {
       const verb = tokens[2];
-      let rule = `${subjectWords.join(' ')} — подлежащее; ${verb} — спрягаемый глагол на 2-м месте (вторая синтаксическая позиция).`;
+      const simpleClause = !hasFollowingCoordination(lower, 3);
+      let rule = `${subjectWords.join(' ')} — подлежащая группа; ${verb} — спрягаемый глагол после неё.`;
+      rule += simpleClause
+        ? ' Это вторая синтаксическая позиция главного предложения; артикль и существительное образуют одну группу, поэтому счёт слов здесь другой.'
+        : ' В составной фразе номер слова нужно проверять отдельно для каждой части.';
       if (MODAL_FORMS.has(lower[2])) {
-        rule += ' Модальный глагол стоит на 2-м месте; инфинитив основного глагола уходит в конец.';
-      } else {
+        rule += ' Модальный глагол остаётся спрягаемым; инфинитив основного глагола уходит в конец.';
+      } else if (simpleClause) {
         rule += ' Далее следуют дополнения и другие члены предложения.';
       }
       return grammarHint('Порядок слов в утверждении', formula, rule, tokens, 2);
     }
   }
 
-  // Не выдумываем разбор для сложных конструкций: даём безопасную памятьную
-  // подсказку и явно отмечаем, когда правило главного предложения не подходит.
+  // Не выдумываем разбор для сложных конструкций. В частности, не переносим
+  // правило «глагол на 2-м месте» на неизвестную или расширенную фразу.
   return {
     title: 'Как разобрать порядок слов',
     formula,
-    rule: 'Разберите фразу по группам: подлежащее, спрягаемый глагол и остальные члены. В главном утверждении глагол стоит на 2-м месте; в вопросе и придаточном предложении порядок может быть другим.',
+    rule: 'Разберите фразу по группам: подлежащее, глагол и остальные члены. Номер слова может не совпадать с синтаксической позицией, особенно после расширенной начальной группы. Для сложных и нераспознанных конструкций сверьте разбор по смыслу.',
   };
 }
 

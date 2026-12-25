@@ -175,6 +175,38 @@ await check('сборка фразы: грамматическая подска�
   ]);
   const answer = 'Ich verstehe nicht';
   const hint = grammarHintFor(answer);
+  const longQuestion = grammarHintFor('Wie lange dauert das schon?');
+  assert.equal(longQuestion.verb, 'dauert');
+  assert.equal(longQuestion.verbIndex, 2, 'глагол после расширенной вопросительной фразы определён неверно');
+  assert.doesNotMatch(longQuestion.rule, /глагол — на 2-м месте/);
+  assert.match(longQuestion.rule, /синтаксическую позицию определяют по группе/);
+  const unknownQuestion = grammarHintFor('Auf welcher Station liegt der Patient?');
+  assert.equal(unknownQuestion.verb, undefined, 'нераспознанную конструкцию не следует выдавать за разобранную');
+  assert.match(unknownQuestion.rule, /нераспознанной конструкции/);
+  assert.doesNotMatch(unknownQuestion.rule, /2-е место|2-м месте/);
+  for (const text of ['Ihr Blutdruck liegt heute bei 140 zu 90.', 'Ihr behandelnder Arzt entscheidet über die weiteren Schritte.']) {
+    const hint = grammarHintFor(text);
+    assert.equal(hint.verb, undefined, `Ihr не должно приниматься за подлежащее: ${text}`);
+    assert.doesNotMatch(hint.rule, /2-е место|2-м месте/);
+  }
+  const { VOCAB } = await import('../js/data/index.js');
+  const nounEntry = VOCAB.find((item) => item.de === 'der Arzt');
+  const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.', nounEntry);
+  assert.equal(nounHint.verb, 'untersucht');
+  assert.equal(nounHint.verbIndex, 2);
+  assert.match(nounHint.rule, /счёт слов здесь другой/);
+  for (const text of [
+    'Der Verlauf nach dem Eingriff war unauffällig.',
+    'Das Ziel der Therapie ist die Stabilisierung des Blutdrucks.',
+    'Die Prognose bei frühzeitiger Behandlung ist ausgezeichnet.',
+  ]) {
+    const entry = VOCAB.find((item) => item.ex?.de === text || item.de === text);
+    const hint = grammarHintFor(text, entry);
+    assert.equal(hint.verb, undefined, `не глагол принят за спрягаемый: ${text}`);
+    assert.doesNotMatch(hint.rule, /2-е место|2-м месте/);
+  }
+  const ellipsisHint = grammarHintFor('Wie sagt man ... auf Deutsch?');
+  assert.match(ellipsisHint.formula, /\.\.\./, 'многоточие пропало из формулы подсказки');
   const questions = [
     {
       kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,

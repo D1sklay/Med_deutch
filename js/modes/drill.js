@@ -420,8 +420,8 @@ export function runDrill(root, ctx, cfg) {
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
-    const currentGrammarHint = q.kind === 'build' && q.entry
-      ? grammarHintFor(q.answer, q.entry) || q.grammarHint
+    const currentGrammarHint = q.kind === 'build'
+      ? grammarHintFor(q.answer, q.entry)
       : q.grammarHint;
     const buildGrammarHintHTML = (!ok && q.kind === 'build')
       ? grammarHintHTML(currentGrammarHint)
