@@ -995,6 +995,30 @@ await check('упражнение продолжается после перех
   assert.equal(store.getActiveSession('drill:quiz')?.answered, 1, 'ответ посчитан дважды');
   store.resetAll();
 });
+await check('после возврата показывается разбор последнего ответа, а не пустой вопрос', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('quiz');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  if (view.querySelector('[data-opt]')) click('[data-opt]');
+  else {
+    view.querySelector('#answerInput').value = 'falsch';
+    click('#checkBtn');
+  }
+  const feedbackText = view.querySelector('#feedbackSlot .feedback')?.textContent || '';
+  assert.ok(feedbackText.length > 10, 'после ответа не показан разбор');
+  const savedAnswer = store.getActiveSession('drill:quiz')?.lastAnswer;
+  assert.ok(savedAnswer && typeof savedAnswer.ok === 'boolean', 'ответ не сохранён для восстановления');
+  go('home');
+  go('quiz');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('[data-opt], #answerInput'), 'вопрос не отрисован');
+  assert.ok(view.querySelector('#feedbackSlot .feedback'), 'разбор ответа потерялся при возврате');
+  assert.ok(view.querySelector('#nextBtn'), 'нет кнопки «Дальше» после восстановленного разбора');
+  assert.equal(store.getActiveSession('drill:quiz')?.answered, 1, 'ответ посчитан повторно');
+  store.resetAll();
+});
 await check('карточки продолжаются с открытого ответа', async () => {
   const store = await import('../js/store.js');
   store.resetAll();

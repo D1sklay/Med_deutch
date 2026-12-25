@@ -72,8 +72,19 @@ export function runDrill(root, ctx, cfg) {
   let correct = restored ? restored.correct : 0;
   let answered = restored ? restored.answered : 0;
   let locked = false;
-  // Ответ уже записан в статистику, но пользователь ушёл до кнопки «Дальше».
-  if (restored?.locked) idx++;
+  // Ответ уже записан в статистику, но пользователь ушёл до кнопки «Дальше»:
+  // восстанавливаем тот же разбор, чтобы не терять объяснение и подсказку.
+  const restoredAnswer = restored?.locked && restored.lastAnswer
+    ? {
+      typed: String(restored.lastAnswer.typed || ''),
+      ok: Boolean(restored.lastAnswer.ok),
+      buildUsedIdx: Array.isArray(restored.buildUsedIdx) ? restored.buildUsedIdx : [],
+    }
+    : null;
+  // Старые сохранения (без lastAnswer) пропускают уже отвеченный вопрос.
+  if (restored?.locked && !restoredAnswer) idx++;
+  let pendingRestore = restoredAnswer;
+  let lastAnswer = null;
   let mistakes = restored ? restored.mistakes : [];
   let timeLeft = restored?.timed ? restored.timeLeft : seconds;
   let timer = null, endsAt = 0, finished = false;
@@ -109,7 +120,7 @@ export function runDrill(root, ctx, cfg) {
     saveActiveSession(sessionKey, {
       kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
       idx, correct, answered, mistakes, locked, scheduleSrs, backLabel,
-      timed, seconds, timeLeft,
+      timed, seconds, timeLeft, lastAnswer, buildUsedIdx,
     });
   }
 
@@ -175,7 +186,13 @@ export function runDrill(root, ctx, cfg) {
     buildPunctuationSeparator = buildParts?.separator || '';
     buildUsed = [];
     buildUsedIdx = [];
-    persist();
+    if (pendingRestore && q.kind === 'build') {
+      // Возвращаем уже собранную фразу: разбор должен выглядеть так же, как
+      // до ухода из раздела.
+      buildUsedIdx = pendingRestore.buildUsedIdx
+        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
+      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+    }
 
     let body = '';
     if (isChoice) {
@@ -314,6 +331,14 @@ export function runDrill(root, ctx, cfg) {
         e.preventDefault(); next();
       }
     });
+
+    if (pendingRestore) {
+      const pending = pendingRestore;
+      pendingRestore = null;
+      const restoredPlural = q.kind === 'plural' && q.entry ? checkPluralAnswer(pending.typed, q.entry) : null;
+      renderAnswerState(pending.typed, pending.ok, restoredPlural);
+    }
+    persist();
   }
 
   function renderSlot() {
@@ -393,8 +418,17 @@ export function runDrill(root, ctx, cfg) {
       beep('bad', ctx.getSettings().beep !== false);
     }
 
-    // Сохраняем и ответ, и флаг locked: после возврата не будет двойного счёта.
+    // Сохраняем и ответ, и флаг locked: после возврата не будет двойного счёта,
+    // а экран разбора восстановится по lastAnswer.
+    lastAnswer = { typed: String(typed), ok };
+    renderAnswerState(String(typed), ok, pluralRes);
     persist();
+  }
+
+  /** Единый вид «ответ уже дан»: подсветка, объяснение и кнопка «Дальше». */
+  function renderAnswerState(typed, ok, pluralRes = null) {
+    if (!locked) locked = true;
+    const isPlural = q.kind === 'plural' && Boolean(q.entry);
 
     // Подсветка вариантов
     root.querySelectorAll('[data-opt]').forEach((b) => {

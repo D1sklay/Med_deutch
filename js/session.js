@@ -138,6 +138,14 @@ export function sanitizeSession(raw) {
     clean.answered = count(raw.answered);
     clean.mistakes = mistakes(raw.mistakes);
     clean.locked = Boolean(raw.locked);
+    // Ответ, который уже показан на экране: по нему после возврата
+    // восстанавливается разбор, а не «пустой» вопрос без объяснения.
+    if (isObject(raw.lastAnswer)) {
+      clean.lastAnswer = { typed: text(raw.lastAnswer.typed, 5000), ok: Boolean(raw.lastAnswer.ok) };
+    }
+    clean.buildUsedIdx = Array.isArray(raw.buildUsedIdx)
+      ? raw.buildUsedIdx.slice(0, 200).map((item) => count(item, -1)).filter((item) => item >= 0)
+      : [];
     clean.scheduleSrs = Boolean(raw.scheduleSrs);
     clean.timed = Boolean(raw.timed);
     clean.seconds = Math.max(1, Math.min(3600, count(raw.seconds, 60)));
