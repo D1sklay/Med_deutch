@@ -21,7 +21,7 @@ export function deHTML(entry, large = false) {
 }
 
 export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '' } = {}) {
-  return `<button class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${esc(title)}" aria-label="${esc(title)}">${label || icon('volume')}</button>`;
+  return `<button type="button" class="icon-btn sm speak-trigger" data-speak="${esc(text)}" data-slow="${slow ? '1' : '0'}" title="${esc(title)}" aria-label="${esc(title)}">${label || icon('volume')}</button>`;
 }
 
 export function bindSpeak(root, ctx) {

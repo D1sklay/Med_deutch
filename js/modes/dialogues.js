@@ -40,17 +40,14 @@ export function renderDialogues(root, ctx) {
   function open(id) {
     const d = DIALOGUES.find((x) => x.id === id);
     let step = 0, correct = 0, answered = 0;
-    let speakTimer = null;
     let activeChoices = [];
     let lastShuffledStep = -1;
     const stream = [];
     const userRole = d.lines.some((l) => l.who === 'arzt' || l.who === 'kollege' || l.who === 'pflege') ? 'Вы — пациент' : 'Вы — врач';
 
-    const clearSpeakTimer = () => { if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; } };
-    ctx.cleanup = () => { clearSpeakTimer(); root.onkeydown = null; };
+    ctx.cleanup = () => { root.onkeydown = null; };
 
     function render() {
-      clearSpeakTimer();
       let choicesHTML = '';
       const line = d.lines[step];
       if (line && line.who === 'ich') {
@@ -88,9 +85,9 @@ export function renderDialogues(root, ctx) {
       root.querySelector('#backDlg').addEventListener('click', list);
 
       const currentLine = d.lines[step];
-      if (currentLine && currentLine.who !== 'ich' && ctx.getSettings().autoSpeak) {
-        speakTimer = setTimeout(() => { speakTimer = null; ctx.speak(currentLine.de, false); }, 220);
-      }
+      // Не откладываем озвучку на setTimeout: на mobile это теряет user gesture.
+      // ctx.autoSpeak сам поставит фразу в очередь до первого касания.
+      if (currentLine && currentLine.who !== 'ich') ctx.autoSpeak(currentLine.de, false);
 
       if (currentLine && currentLine.who === 'ich') {
         root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(activeChoices[+b.dataset.ci])));
@@ -153,7 +150,6 @@ export function renderDialogues(root, ctx) {
     }
 
     function finish() {
-      clearSpeakTimer();
       root.onkeydown = null;
       const pct = Math.round((correct / Math.max(1, answered)) * 100);
       markDone('doneDialogues', d.id);

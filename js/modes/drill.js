@@ -20,12 +20,8 @@ export function runDrill(root, ctx, cfg) {
 
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
-  let timeLeft = seconds, timer = null, endsAt = 0, speakTimer = null;
+  let timeLeft = seconds, timer = null, endsAt = 0;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
-
-  function clearSpeakTimer() {
-    if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; }
-  }
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -34,7 +30,6 @@ export function runDrill(root, ctx, cfg) {
   }
   ctx.cleanup = () => {
     stopTimer();
-    clearSpeakTimer();
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
     keyHandler = null;
   };
@@ -50,7 +45,6 @@ export function runDrill(root, ctx, cfg) {
 
   function finish() {
     stopTimer();
-    clearSpeakTimer();
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed) recordSprint(correct);
@@ -99,7 +93,6 @@ export function runDrill(root, ctx, cfg) {
   function show() {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
-    clearSpeakTimer();
     locked = false;
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
@@ -171,8 +164,10 @@ export function runDrill(root, ctx, cfg) {
     </div>`;
     bindSpeak(root, ctx);
 
-    if (q.speak && (q.dictation || ctx.getSettings().autoSpeak)) {
-      speakTimer = setTimeout(() => { speakTimer = null; ctx.speak(q.speak, q.dictation); }, 220);
+    if (q.speak) {
+      // Диктант озвучивается всегда, остальные форматы — по autoSpeak.
+      // Без setTimeout сохраняется мобильный user gesture.
+      ctx.autoSpeak(q.speak, q.dictation, q.dictation);
     }
 
     const toggleRuleHint = () => {
@@ -331,6 +326,12 @@ export function runDrill(root, ctx, cfg) {
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
     const explainText = q.explain || q.explanation || '';
+    const buildGrammarHintHTML = (!ok && q.kind === 'build' && q.grammarHint)
+      ? `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+          <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(q.grammarHint.title)}</strong></div>
+          <div class="rule-hint__formula">${esc(q.grammarHint.formula)}</div>
+          <p class="rule-hint__text">${esc(q.grammarHint.rule)}</p>
+        </div>` : '';
     const exHTML = q.exDe
       ? `<div class="example"><div class="de">${esc(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;
@@ -340,6 +341,7 @@ export function runDrill(root, ctx, cfg) {
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
       ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${warnHTML}${diffHTML}` : ''}
       ${explainText ? `<div class="explain">${esc(explainText)}</div>` : ''}
+      ${buildGrammarHintHTML}
       ${exHTML}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;

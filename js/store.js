@@ -32,6 +32,7 @@ function defaults() {
     settings: {
       rate: 0.85,            // чуть медленнее для <A1
       voiceURI: '',
+      ttsEngine: 'auto',     // auto: системный голос + интернет-MP3 fallback
       theme: DEFAULT_THEME,
       newPerSession: 12,
       reviewPerSession: 30,
@@ -194,6 +195,7 @@ function sanitizeState(parsed) {
     const ps = parsed.settings;
     if (isFiniteNum(ps.rate)) base.settings.rate = Math.max(0.55, Math.min(1.25, ps.rate));
     if (typeof ps.voiceURI === 'string') base.settings.voiceURI = ps.voiceURI;
+    if (['auto', 'system', 'online'].includes(ps.ttsEngine)) base.settings.ttsEngine = ps.ttsEngine;
     if (typeof ps.theme === 'string') base.settings.theme = resolveTheme(ps.theme).id;
     if (isFiniteNum(ps.newPerSession)) base.settings.newPerSession = Math.max(1, Math.min(60, Math.round(ps.newPerSession)));
     if (isFiniteNum(ps.reviewPerSession)) base.settings.reviewPerSession = Math.max(1, Math.min(100, Math.round(ps.reviewPerSession)));

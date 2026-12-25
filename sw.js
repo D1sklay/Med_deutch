@@ -1,11 +1,11 @@
 // Service Worker: офлайн-кэш с проверкой свежести при каждой выкладке.
 // VERSION подставляется скриптом сборки (scripts/build.mjs) из хеша содержимого.
-const VERSION = 'v10';
+const VERSION = 'v11';
 const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
-  './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/exercises.js', './js/plural.js',
+  './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js',
   './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
@@ -74,6 +74,9 @@ async function staleWhileRevalidate(e) {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  // Не перехватываем cross-origin TTS MP3: у Google нет CORS, а opaque-cache
+  // может навсегда сохранить 404. Пусть <audio> делает запрос с no-referrer
+  // сам; same-origin ассеты по-прежнему кэшируются ниже.
   if (url.origin !== self.location.origin) return;
   const critical = e.request.mode === 'navigate'
     || url.pathname.endsWith('/sw.js')

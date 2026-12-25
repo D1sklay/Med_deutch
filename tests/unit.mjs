@@ -34,7 +34,7 @@ const { norm, levenshtein, checkAnswer, expectedVariants, shuffleDifferent, setK
 const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summarize } = await import('../js/srs.js');
 const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural } = await import('../js/exercises.js');
+const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
@@ -170,6 +170,15 @@ test('getStreak сбрасывается при пропуске дня и со�
   assert.equal(store.getStreak({ lastDay: '2026-12-23', streak: 4 }, now), 4);
   assert.equal(store.getStreak({ lastDay: '2026-12-21', streak: 4 }, now), 0);
 });
+test('ttsEngine сохраняется и неверный source при импорте откатывается к auto', () => {
+  store.resetAll();
+  assert.equal(store.getSettings().ttsEngine, 'auto');
+  store.setSetting('ttsEngine', 'online');
+  assert.equal(store.getSettings().ttsEngine, 'online');
+  store.importData(JSON.stringify({ srs: {}, settings: { ttsEngine: 'wrong-engine' } }));
+  assert.equal(store.getSettings().ttsEngine, 'auto');
+  store.resetAll();
+});
 test('addCustomCard срезает лишний ведущий артикль, enrollCard сохраняет review', () => {
   store.resetAll();
   const c1 = store.addCustomCard({ de: 'der Mann', ru: 'мужчина', article: 'die' });
@@ -252,6 +261,29 @@ test('germanVoices и ttsAvailable проверяют наличие немец�
   const list = audio.germanVoices();
   assert.equal(list.length, 3);
   assert.equal(list[0].lang, 'de-DE');
+  // Явный online-режим не должен подменяться системным голосом.
+  const originalAudio = window.Audio;
+  const originalGlobalAudio = globalThis.Audio;
+  window.Audio = undefined;
+  globalThis.Audio = undefined;
+  try {
+    assert.equal(audio.ttsAvailable('online'), false);
+    assert.equal(audio.ttsAvailable('system'), true);
+  } finally {
+    window.Audio = originalAudio;
+    globalThis.Audio = originalGlobalAudio;
+  }
+});
+test('TTS helper: нормализация locale, разбиение длинного текста и no-referrer URL', () => {
+  assert.equal(audio.normalizeLang('de_DE'), 'de-DE');
+  const chunks = audio.chunksOf('Der Patient hat starke Schmerzen. '.repeat(8), 45);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => chunk.length <= 45));
+  const url = audio.onlineTtsUrl('Guten Tag', audio.ONLINE_ENDPOINTS[0]);
+  assert.match(url, /^https:\/\/translate\.google\.com\/translate_tts\?/);
+  assert.match(url, /tl=de/);
+  assert.match(url, /q=Guten%20Tag/);
+  assert.equal(audio.onlineTtsUrl('Test', audio.ONLINE_ENDPOINTS[1]).includes('client=gtx'), true);
 });
 
 console.log('5. exercises.js и grammar.js — генерация без сбоев');
@@ -281,6 +313,26 @@ test('buildQuestions генерирует валидные вопросы по �
   assert.equal(b.kind, 'build');
   assert.ok(Array.isArray(b.tokens) && b.tokens.length >= 3);
   assert.notEqual(b.tokens.join(' '), b.answer);
+  // Контекстная грамматическая подсказка для сборки фразы.
+  const negationEntry = VOCAB.find((e) => e.id === 'basis__ich_verstehe_nicht');
+  const negationBuild = makeBuild(negationEntry);
+  assert.equal(negationBuild.answer, 'Ich verstehe nicht');
+  assert.equal(negationBuild.grammarHint.formula, 'Ich → verstehe → nicht');
+  assert.match(negationBuild.grammarHint.rule, /Ich — подлежащее/);
+  assert.match(negationBuild.grammarHint.rule, /2-е место/);
+  assert.match(negationBuild.grammarHint.rule, /nicht/);
+  const questionEntry = VOCAB.find((e) => e.id === 'basis__koennen_sie_das_wiederholen');
+  assert.match(makeBuild(questionEntry).grammarHint.title, /вопросе/);
+  // «als», «da» и «während» бывают предлогами/обстоятельствами, а не союзами.
+  for (const text of [
+    'Ich arbeite als Arzt.',
+    'Das Ergebnis ist noch nicht da',
+    'Bitte halten Sie während des Einstichs mit der Nadel still.',
+  ]) {
+    assert.notEqual(grammarHintFor(text).title, 'Порядок слов в придаточном предложении', text);
+  }
+  assert.match(grammarHintFor('Da er einen Blutverdünner nimmt, blutet die Wunde länger.').title, /придаточном/);
+  assert.ok(buildQuestions('build', VOCAB, 100, {}).every((q) => q.grammarHint?.title && q.grammarHint?.rule));
   // Сессия из 1 ошибки с общим пулом работает (детерминированно для форматов выбора и артикля)
   const singleMistakeChoice = buildQuestions('quiz', [sample[0]], 1, { pool: VOCAB, formats: ['ru_de'] });
   assert.equal(singleMistakeChoice.length, 1);
