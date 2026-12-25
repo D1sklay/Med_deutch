@@ -4,7 +4,10 @@ import { DEFAULT_THEME, resolveTheme } from './ui/themes.js';
 import { sanitizeSession } from './session.js';
 
 const KEY = 'deutsch_klinik_state_v1';
+// Две резервные копии вместо одной: свежая (перед последним импортом/сбросом)
+// и предыдущая. Если свежая тоже окажется битой, восстановление дойдёт до второй.
 const BACKUP_KEY = KEY + '_backup';
+const BACKUP_KEY_OLD = KEY + '_backup_prev';
 const VERSION = 1;
 const VALID_SRS_STATES = new Set(['new', 'learning', 'review', 'relearning']);
 const VALID_ARTICLES = new Set(['der', 'die', 'das']);
@@ -346,13 +349,11 @@ export function load() {
     return parseStoredKey(KEY) || defaults();
   } catch (e) {
     console.warn('Не удалось прочитать прогресс:', e);
-    try {
-      const bak = parseStoredKey(BACKUP_KEY);
-      if (bak) {
-        console.warn('Прогресс восстановлен из резервной копии');
-        return bak;
-      }
-    } catch (_) { /* резервной копии нет */ }
+    const bak = readBackup();
+    if (bak) {
+      console.warn(`Прогресс восстановлен из резервной копии (${bak.key})`);
+      return bak.state;
+    }
     return defaults();
   }
 }
@@ -374,8 +375,24 @@ export function save() {
   }
 }
 
+/** Ротация резервных копий: текущая свежая копия сдвигается во вторую. */
 function backupState() {
+  try {
+    const prev = localStorage.getItem(BACKUP_KEY);
+    if (prev) localStorage.setItem(BACKUP_KEY_OLD, prev);
+  } catch (_) { /* бэкап — best effort */ }
   try { localStorage.setItem(BACKUP_KEY, JSON.stringify(state)); } catch (_) { /* бэкап — best effort */ }
+}
+
+/** Пробует прочитать резервные копии по очереди: свежая, затем предыдущая. */
+export function readBackup() {
+  for (const key of [BACKUP_KEY, BACKUP_KEY_OLD]) {
+    try {
+      const bak = parseStoredKey(key);
+      if (bak) return { state: bak, key };
+    } catch (_) { /* битая копия — пробуем следующую */ }
+  }
+  return null;
 }
 
 export const getLastSaveError = () => lastSaveError;
@@ -668,7 +685,32 @@ export function exportData() {
   return JSON.stringify(progress, null, 2);
 }
 
+// Импорт защищён от двух реальных неприятностей: гигантского файла (парсинг
+// такого JSON вешает вкладку и съедает память) и файла от более новой версии
+// приложения (sanitizeState молча выбросил бы незнакомые поля и прогресс бы
+// «похудел»). Проверки идут до backupState(), чтобы отклонённый файл не затёр
+// резервную копию текущего прогресса.
+export const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
+const MAX_IMPORT_SRS_KEYS = 20000;
+const MAX_IMPORT_LIST = 4000;
+
+const byteLength = (str) => {
+  try {
+    return new TextEncoder().encode(str).length;
+  } catch (_) {
+    return str.length * 2;
+  }
+};
+
 export function importData(text) {
+  if (typeof text !== 'string' || !text.trim()) {
+    throw new Error('Пустой файл — вставьте или выберите JSON с прогрессом');
+  }
+  const bytes = byteLength(text);
+  if (bytes > MAX_IMPORT_BYTES) {
+    const mb = (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+    throw new Error(`Файл слишком большой (${mb} МБ, предел ${MAX_IMPORT_BYTES / (1024 * 1024)} МБ) — похоже, это не файл прогресса Deutsch Klinik`);
+  }
   let parsed;
   try {
     parsed = JSON.parse(text);
@@ -677,6 +719,17 @@ export function importData(text) {
   }
   if (!isPlainObject(parsed) || !isPlainObject(parsed.srs)) {
     throw new Error('Не похоже на файл прогресса Deutsch Klinik (отсутствует блок srs)');
+  }
+  const fileVersion = Number.isFinite(parsed.version) ? parsed.version : null;
+  if (fileVersion !== null && fileVersion > VERSION) {
+    throw new Error(`Файл сохранён в версии ${fileVersion}, а приложение понимает до ${VERSION}. Обновите приложение и повторите импорт — иначе часть прогресса будет потеряна`);
+  }
+  const srsKeys = Object.keys(parsed.srs).length;
+  if (srsKeys > MAX_IMPORT_SRS_KEYS) {
+    throw new Error(`В файле ${srsKeys} записей повторения — это больше предела ${MAX_IMPORT_SRS_KEYS}`);
+  }
+  if (Array.isArray(parsed.custom) && parsed.custom.length > MAX_IMPORT_LIST) {
+    throw new Error(`В файле ${parsed.custom.length} своих карточек — это больше предела ${MAX_IMPORT_LIST}`);
   }
   if (parsed.settings !== undefined && !isPlainObject(parsed.settings)) {
     throw new Error('Повреждённый блок settings в файле');
@@ -694,6 +747,8 @@ export function importData(text) {
 }
 
 export function resetAll() {
+  // Снимок перед сбросом: случайный сброс можно откатить из резервной копии.
+  if (hasProgress(state)) backupState();
   state = defaults();
   save();
   return state;

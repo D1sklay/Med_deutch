@@ -242,6 +242,27 @@ test('импорт чистит повреждённый журнал грамм
   assert.deepEqual(j.g_sein.items[0].options, ['bin', 'bist']);
   store.resetAll();
 });
+test('importData отклоняет большой файл и файл от новой версии, не трогая прогресс', () => {
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  const before = JSON.stringify(store.getState());
+  assert.throws(() => store.importData(''), /Пустой файл/);
+  assert.throws(() => store.importData(null), /Пустой файл/);
+  const huge = JSON.stringify({ srs: {}, pad: 'x'.repeat(store.MAX_IMPORT_BYTES + 16) });
+  assert.throws(() => store.importData(huge), /слишком большой/);
+  assert.throws(() => store.importData(JSON.stringify({ version: 99, srs: {} })), /версии 99/);
+  const many = { srs: Object.fromEntries(Array.from({ length: 20001 }, (_, i) => [`id${i}`, {}])) };
+  assert.throws(() => store.importData(JSON.stringify(many)), /больше предела/);
+  const tooManyCards = { srs: {}, custom: Array.from({ length: 4001 }, () => ({ de: 'das Wort', ru: 'слово' })) };
+  assert.throws(() => store.importData(JSON.stringify(tooManyCards)), /своих карточек/);
+  // отклонённый файл не изменил ни прогресс, ни бэкап
+  assert.equal(JSON.stringify(store.getState()), before, 'отклонённый импорт изменил состояние');
+  // старые файлы и файлы без версии по-прежнему принимаются
+  assert.ok(store.importData(JSON.stringify({ srs: {} })));
+  assert.ok(store.importData(JSON.stringify({ version: 1, srs: {} })));
+  assert.equal(store.getState().version, 1, 'версия состояния должна остаться текущей');
+  store.resetAll();
+});
 test('getStreak сбрасывается при пропуске дня и сохраняется сегодня/вчера', () => {
   const now = new Date(2026, 11, 24, 12, 0, 0);
   assert.equal(store.getStreak({ lastDay: '2026-12-24', streak: 4 }, now), 4);
@@ -301,6 +322,31 @@ test('бэкап перед importData и восстановление при б
   mem.set('deutsch_klinik_state_v1', '{broken json!!!');
   const recovered = store.load();
   assert.equal(recovered.mistakes['basis__hallo']?.count, 1, 'прогресс не восстановился из резервной копии');
+});
+test('ротация бэкапов: если свежая копия битая, восстановление берёт предыдущую', () => {
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  store.importData(store.exportData());            // снимок A → свежий бэкап
+  store.addMistake('basis__danke', 'quiz');        // состояние B = A + danke
+  store.importData(store.exportData());            // снимок B → свежий, A → предыдущий
+  assert.ok(mem.has('deutsch_klinik_state_v1_backup_prev'), 'нет второй резервной копии');
+  mem.set('deutsch_klinik_state_v1', '{broken json');
+  mem.set('deutsch_klinik_state_v1_backup', 'тоже битый');
+  const rec = store.load();
+  assert.equal(rec.mistakes['basis__hallo']?.count, 1, 'не восстановилось из предыдущей копии');
+  assert.equal(rec.mistakes['basis__danke'], undefined, 'взята не та копия');
+  assert.ok(store.readBackup(), 'readBackup ничего не находит');
+  store.resetAll();
+});
+test('сброс прогресса оставляет снимок в резервной копии', () => {
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  store.resetAll();
+  assert.equal(Object.keys(store.getState().mistakes).length, 0, 'сброс не очистил прогресс');
+  const bak = store.readBackup();
+  assert.ok(bak, 'снимок перед сбросом не создан');
+  assert.equal(bak.state.mistakes['basis__hallo']?.count, 1, 'снимок не содержит прежний прогресс');
+  store.resetAll();
 });
 test('ошибка записи localStorage выставляет lastSaveError и событие dk:save-error', () => {
   winEvents.length = 0;
