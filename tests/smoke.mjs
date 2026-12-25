@@ -1462,6 +1462,55 @@ await check('повреждённая своя карточка не роняе�
   store.resetAll();
   go('home');
 });
+await check('удаление своей карточки убирает её из незавершённых тренировок', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  const customId = 'user_test__wort';
+  const otherId = Object.keys(BY_ID)[0];
+  const st = store.getState();
+  st.custom = [{ id: customId, de: 'das Testwort', ru: 'тестовое слово', type: 'noun', track: 'klinik', level: 'A1', topic: 'klinik_dokumentation', article: 'das', stem: 'Testwort', plural: '-', tip: '', ex: null, custom: true }];
+  st.srs[customId] = { state: 'review', step: 0, interval: 1, ease: 2.5, due: Date.now(), reps: 1, lapses: 0, last: Date.now() };
+  const drillSession = {
+    kind: 'drill', mode: 'quiz', title: 'Квиз', subtitle: '',
+    questions: [{ kind: 'choice', prompt: 'das Testwort', answer: 'тестовое слово', options: ['а', 'б'], entryId: customId },
+      { kind: 'choice', prompt: 'Frage', answer: 'вопрос', options: ['а', 'б'], entryId: otherId }],
+    idx: 1, correct: 1, answered: 1, mistakes: [], locked: false, scheduleSrs: true,
+    backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60, buildUsedIdx: [], buildEndings: [],
+  };
+  store.saveActiveSession('drill:quiz', drillSession);
+  store.saveActiveSession('cards', {
+    kind: 'cards', mode: 'cards', title: 'Повторение', queue: [customId, otherId], i: 1, done: 1,
+    sessionCorrect: 1, sessionMax: 2, direction: 'ru_de', currentDirection: 'ru_de', flipped: false, requeued: {},
+  });
+  store.saveActiveSession('shadow', { kind: 'shadow', mode: 'shadow', title: 'Shadowing', items: [{ text: 'das Testwort', entryId: customId }], i: 0, done: 0 });
+  store.deleteCustomCard(customId);
+  assert.equal(store.getActiveSession('shadow'), null, 'shadow-сессия пережила удаление карточки');
+  const cards = store.getActiveSession('cards');
+  assert.deepEqual(cards?.queue, [otherId], `очередь карточек не почищена: ${JSON.stringify(cards?.queue)}`);
+  assert.equal(cards?.i, 0, 'индекс карточек не пересчитан после удаления');
+  const drill = store.getActiveSession('drill:quiz');
+  assert.equal(drill?.questions.length, 1, 'вопрос по удалённой карточке остался в тренировке');
+  assert.equal(drill?.questions[0].entryId, otherId);
+  store.resetAll();
+  go('home');
+});
+await check('тренировка с несуществующей карточкой не восстанавливается', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.saveActiveSession('drill:quiz', {
+    kind: 'drill', mode: 'quiz', title: 'Квиз', subtitle: '',
+    questions: [{ kind: 'choice', prompt: 'Wort', answer: 'слово', options: ['а', 'б'], entryId: 'нет_такой_карточки' }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: true,
+    backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60, buildUsedIdx: [], buildEndings: [],
+  });
+  go('quiz');
+  click('#resumeBtn');
+  assert.equal(store.getActiveSession('drill:quiz'), null, 'сессия с удалённой карточкой не очищена');
+  assert.equal(view.querySelector('#retryMode'), null, 'показан экран ошибки вместо подсказки');
+  store.resetAll();
+  go('home');
+});
 await check('очистка очередей инвалидирует сохранённые тренировки', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));

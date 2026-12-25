@@ -97,11 +97,13 @@ export function serializeQuestions(questions) {
 export function restoreQuestions(questions, getEntry) {
   return serializeQuestions(questions).map((question) => {
     const id = question.entryId || question.entry?.id;
-    const savedEntry = question.entry;
     const currentEntry = id && typeof getEntry === 'function' ? getEntry(id) : null;
-    const restoredEntry = currentEntry || savedEntry;
-    if (restoredEntry) question.entry = restoredEntry;
-    else delete question.entry;
+    // Вопрос привязан к карточке, которой больше нет (своё слово удалили или
+    // импорт заменил корпус): спрашивать его нельзя — ответ снова записал бы
+    // прогресс по несуществующему id.
+    if (id && !currentEntry) return null;
+    if (currentEntry) question.entry = currentEntry;
+    else if (!question.entry) delete question.entry;
     if (question.kind === 'plural' && !question.entry) return null;
     return question;
   }).filter(Boolean);

@@ -72,8 +72,16 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
   if (restored) {
     items = restored.items.map((item) => ({
       ...item,
-      entry: ctx.getEntry(item.entryId) || item.entry,
+      entry: (item.entryId ? ctx.getEntry(item.entryId) : null) || item.entry,
     })).filter((item) => item.text);
+    // Свою карточку могли удалить: из очереди выпадают и элементы, чьей карточки
+    // больше нет, — иначе ответ снова записывал бы прогресс по удалённому id.
+    items = items.filter((item) => item.entry ? item.text : !item.entryId);
+    if (!items.length) {
+      clearActiveSession(sessionKey);
+      ctx.toast?.('Незавершённая сессия устарела — начните новую');
+      return backFn(root, ctx);
+    }
   }
   if (!items.length) return;
   let i = restored ? Math.min(restored.i, items.length) : 0;

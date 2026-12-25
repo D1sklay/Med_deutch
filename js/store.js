@@ -695,11 +695,71 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
   return entry;
 }
 
+/**
+ * Убирает карточку из незавершённых тренировок. Если удалённой карточкой был
+ * текущий вопрос, сессию не восстановить — она удаляется целиком.
+ */
+function pruneCardFromSessions(id) {
+  if (!state.activeSessions) return;
+  let changed = false;
+  for (const key of Object.keys(state.activeSessions)) {
+    const session = state.activeSessions[key];
+    if (!session || typeof session !== 'object') continue;
+
+    if (session.kind === 'drill' && Array.isArray(session.questions)) {
+      const list = session.questions;
+      const at = Number.isInteger(session.idx) ? session.idx : 0;
+      if (!list.some((q) => q?.entryId === id)) continue;
+      const kept = list.filter((q) => q?.entryId !== id);
+      const current = list[at]?.entryId === id;
+      if (!kept.length || current) {
+        delete state.activeSessions[key];
+        changed = true;
+        continue;
+      }
+      const removedBefore = list.slice(0, at).filter((q) => q?.entryId === id).length;
+      session.questions = kept;
+      session.idx = Math.max(0, Math.min(kept.length - 1, at - removedBefore));
+      changed = true;
+    } else if (session.kind === 'cards' && Array.isArray(session.queue)) {
+      const at = Number.isInteger(session.i) ? session.i : 0;
+      if (!session.queue.includes(id)) continue;
+      const removedBefore = session.queue.slice(0, at).filter((queueId) => queueId === id).length;
+      const kept = session.queue.filter((queueId) => queueId !== id);
+      if (!kept.length) {
+        delete state.activeSessions[key];
+        changed = true;
+        continue;
+      }
+      session.queue = kept;
+      session.i = Math.max(0, Math.min(kept.length - 1, at - removedBefore));
+      session.sessionMax = Math.max(kept.length, (session.sessionMax || 0) - 1);
+      changed = true;
+    } else if (session.kind === 'shadow' && Array.isArray(session.items)) {
+      const kept = session.items.filter((item) => (item?.entryId || item?.entry?.id) !== id);
+      if (kept.length === session.items.length) continue;
+      if (!kept.length) {
+        delete state.activeSessions[key];
+        changed = true;
+        continue;
+      }
+      const at = Number.isInteger(session.i) ? session.i : 0;
+      session.items = kept;
+      session.i = Math.max(0, Math.min(kept.length - 1, at));
+      changed = true;
+    }
+  }
+  if (changed) save();
+}
+
 export function deleteCustomCard(id) {
   state.custom = state.custom.filter((e) => e.id !== id);
   state.favorites = (state.favorites || []).filter((favoriteId) => favoriteId !== id);
   delete state.srs[id];
   delete state.mistakes[id];
+  // Иначе удалённое слово возвращалось через «Продолжить» и снова создавало
+  // прогресс по несуществующей карточке.
+  pruneCardFromSessions(id);
   return save();
 }
 

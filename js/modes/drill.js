@@ -72,6 +72,9 @@ export function runDrill(root, ctx, cfg) {
   // Пустая выборка: показываем понятный экран с возвратом, а не пустой shell
   // без кнопок (иначе после «Начать» нельзя было вернуться к лаунчеру).
   if (!questions.length) {
+    // Восстанавливать нечего: вопросы отвалились (удалили свою карточку) —
+    // сохранённую сессию убираем, иначе «Продолжить» вела в этот же экран.
+    if (restored) clearActiveSession(sessionKey);
     setEmptyState();
     return;
   }
@@ -138,12 +141,6 @@ export function runDrill(root, ctx, cfg) {
   };
 
   const total = questions.length;
-  if (!total) {
-    if (restored) clearActiveSession(sessionKey);
-    root.innerHTML = `<div class="section"><h1>${esc(title)}</h1><p class="lead">${esc(subtitle)}</p></div>
-      <div class="card center"><h3>Нет подходящих карточек</h3><p class="muted small">Измените фильтры выше или добавьте свои слова в словаре.</p></div>`;
-    return;
-  }
   if (idx >= total) return finish();
 
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
