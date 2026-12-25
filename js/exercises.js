@@ -163,8 +163,14 @@ export function makeDictation(entry) {
   };
 }
 
+// Падежная пометка в карточке («kommen aus +Dat») — не слово, из неё нельзя
+// собрать предложение, поэтому такие выражения тренируются на примере.
+const CASE_MARKER = /\s\+\s?(?:Dat|Akk|Gen|Nom)\b/;
+
 export function buildTextFor(entry) {
   if (!entry) return '';
+  const de = String(entry.de || '');
+  if (CASE_MARKER.test(de)) return (entry.ex?.de && String(entry.ex.de).trim()) || de;
   // У фразы собственный текст — уже готовое предложение, поэтому пример нужен
   // только как иллюстрация на карточке. Иначе в упражнение попадал пример с
   // репликами через тире («…? – Etwa zwei Wochen.»), и его нельзя собрать.

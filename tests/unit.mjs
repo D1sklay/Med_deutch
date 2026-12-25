@@ -493,6 +493,13 @@ test('buildQuestions генерирует валидные вопросы по �
   const phraseBuild = makeBuild(phraseWithExample);
   assert.ok(phraseBuild, 'фраза с примером перестала попадать в сборку');
   assert.equal(phraseBuild.answer, phraseWithExample.de, 'сборка фразы подменилась примером');
+  // Падежная пометка в карточке («kommen aus +Dat») не слово: в сборку идёт
+  // пример с правильным падежом.
+  const collocation = VOCAB.find((e) => /\s\+\s?(?:Dat|Akk|Gen|Nom)\b/.test(e.de) && e.ex && e.ex.de.split(' ').length >= 3);
+  const collBuild = makeBuild(collocation);
+  assert.ok(collBuild, `выражение ${collocation.de} выпало из сборки фразы`);
+  assert.equal(collBuild.answer, collocation.ex.de, 'сборка выражения не использует пример');
+  assert.doesNotMatch(collBuild.tokens.join(' '), /\+(?:Dat|Akk|Gen|Nom)/, 'в токенах осталась падежная пометка');
   // «als», «da» и «während» бывают предлогами/обстоятельствами, а не союзами.
   for (const text of [
     'Ich arbeite als Arzt.',
