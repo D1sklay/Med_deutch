@@ -1082,6 +1082,35 @@ await check('все ссылки из index.html и sw.js существуют',
   }
 });
 
+await check('sw.js кэширует все ES-модули приложения', () => {
+  // Прекэш собирается из списка FILES руками, поэтому новый модуль легко
+  // забыть: тогда офлайн-запуск падает на импорте. Сверяем граф импортов.
+  const importRe = /(?:import|export)\s+(?:[^'"`]*?\s+from\s+)?['"](\.[^'"]+)['"]/g;
+  const reachable = new Set();
+  const queue = ['js/app.js'];
+  while (queue.length) {
+    const rel = queue.shift().replace(/\\/g, '/');
+    if (reachable.has(rel)) continue;
+    const full = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(full), `нет файла модуля: ${rel}`);
+    reachable.add(rel);
+    const src = fs.readFileSync(full, 'utf8');
+    for (const m of src.matchAll(importRe)) {
+      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1]));
+      if (!reachable.has(resolved)) queue.push(resolved);
+    }
+  }
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const filesBlock = sw.match(/const FILES = \[([\s\S]*?)\];/)?.[1] || '';
+  const listed = [...filesBlock.matchAll(/'\.\/([^'?]+)'/g)].map((m) => m[1]);
+  assert.ok(listed.length > 30, 'не удалось прочитать список FILES из sw.js');
+  const duplicates = listed.filter((item, index) => listed.indexOf(item) !== index);
+  assert.deepEqual([...new Set(duplicates)], [], `дубликаты в FILES: ${duplicates.join(', ')}`);
+  const cached = new Set(listed);
+  const missing = [...reachable].filter((file) => !cached.has(file));
+  assert.deepEqual(missing, [], `sw.js не кэширует модули: ${missing.join(', ')}`);
+});
+
 console.log('9. Сборка и обновление версии');
 await check('сборка создаёт версионированный dist/', () => {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/build.mjs')], { cwd: ROOT, stdio: 'pipe' });
