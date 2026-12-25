@@ -6,8 +6,11 @@ import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
-import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
-import { analyzeBuildTokens, composeBuildWord, hasVerbEndings } from '../verb-endings.js';
+import {
+  splitBuildText, normalizeBuildTokens, sanitizeBuildSelection,
+  composeBuildSelection, evaluateBuild,
+} from '../build.js';
+import { analyzeBuildTokens, hasVerbEndings } from '../verb-endings.js';
 import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
@@ -16,7 +19,7 @@ const formulaWordKey = (value) => String(value || '')
   .replace(/[^A-Za-zÄÖÜäöüß]/g, '').toLowerCase();
 
 /** Общий класс для обозначения и самой формы спрягаемого глагола. */
-function grammarHintHTML(hint) {
+function grammarHintHTML(hint, id = 'buildGrammarHint') {
   if (!hint) return '';
   const parts = String(hint.formula || '').split(' → ');
   let verbIndex = Number.isInteger(hint.verbIndex) ? hint.verbIndex : -1;
@@ -47,7 +50,8 @@ function grammarHintHTML(hint) {
     ruleHTML = ruleHTML.replace(/спрягаемый глагол/gi, (label) =>
       `<span class="grammar-verb" data-grammar-verb>${label}</span>`);
   }
-  return `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+  const idHTML = id ? ` id="${esc(id)}"` : '';
+  return `<div class="rule-hint"${idHTML} data-grammar-hint>
     <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(hint.title)}</strong></div>
     <div class="rule-hint__formula">${formulaHTML}</div>
     <p class="rule-hint__text">${ruleHTML}</p>
@@ -67,7 +71,8 @@ export function runDrill(root, ctx, cfg) {
   const saved = cfg.resume ? getActiveSession(sessionKey) : null;
   const restored = saved?.kind === 'drill' && saved.mode === mode ? saved : null;
   const sourceQuestions = restored ? restored.questions : cfg.questions;
-  const questions = restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []);
+  const questions = (restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []))
+    .map((question) => ({ ...question }));
 
   // Пустая выборка: показываем понятный экран с возвратом, а не пустой shell
   // без кнопок (иначе после «Начать» нельзя было вернуться к лаунчеру).
@@ -90,6 +95,17 @@ export function runDrill(root, ctx, cfg) {
       else ctx.go(mode || 'home');
     });
   }
+
+  // Стабильный идентификатор отделяет исходный вопрос от его одного повтора.
+  // Индекс в массиве нельзя использовать: при вставке повтора он сдвигается.
+  const usedQuestionIds = new Set();
+  questions.forEach((question, index) => {
+    let id = String(question.questionId || '');
+    if (!id || usedQuestionIds.has(id)) id = `question-${index + 1}`;
+    while (usedQuestionIds.has(id)) id += '-x';
+    question.questionId = id;
+    usedQuestionIds.add(id);
+  });
 
   let idx = restored ? Math.min(restored.idx, questions.length) : 0;
   let correct = restored ? restored.correct : 0;
@@ -127,6 +143,7 @@ export function runDrill(root, ctx, cfg) {
   let buildPunctuation = '', buildPunctuationSeparator = '';
   // Разбор токенов на основу и окончание плюс то, что пользователь вписал сам.
   let buildSplits = [], buildEndings = [];
+  let buildEvaluation = null;
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -141,6 +158,14 @@ export function runDrill(root, ctx, cfg) {
   };
 
   let total = questions.length;
+  // Повтор — практика без переоценки: знаменатель итогового раунда остаётся
+  // равным числу исходных вопросов, даже если очередь выросла.
+  const scoringTotal = Math.max(1, questions.filter((question) => !question.isRetry).length);
+  // Старая сохранённая сессия не должна неожиданно изменить правила оценивания
+  // после обновления. Новая сессия получает флаг вместе с настройкой раунда.
+  const retryBuildOnce = questions.some((question) => question.kind === 'build') && (restored
+    ? restored.retryBuildOnce === true
+    : cfg.retryBuildOnce === true);
   if (idx >= total) return finish();
 
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
@@ -150,7 +175,7 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt) timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     saveActiveSession(sessionKey, {
       kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
-      idx, correct, answered, mistakes, locked, scheduleSrs, backLabel,
+      idx, correct, answered, mistakes, locked, scheduleSrs, backLabel, retryBuildOnce,
       timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings,
     });
   }
@@ -163,13 +188,14 @@ export function runDrill(root, ctx, cfg) {
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed && !resumedTimed) recordSprint(correct);
     if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
-    const pct = Math.round((correct / Math.max(1, timed ? answered : total)) * 100);
+    const finalTotal = retryBuildOnce ? scoringTotal : total;
+    const pct = Math.round((correct / Math.max(1, timed ? answered : finalTotal)) * 100);
     root.innerHTML = `<div class="section">
       <h1>${esc(title)} — итог</h1>
       <div class="card" style="max-width:560px">
         <div class="row between" style="gap:24px">
           <div>
-            <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div>
+            <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${finalTotal}`}</div>
             <div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div>
             <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}${resumedTimed ? ' · продолжение сессии: рекорд не обновляется' : ''}</div>
           </div>
@@ -204,6 +230,20 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
+  /** Возвращает пару «индекс плитки — окончание» без сдвига позиций. */
+  function restoreBuildDraft(source) {
+    if (!source || q?.kind !== 'build') return;
+    const clean = sanitizeBuildSelection(source.usedIdx, source.endings, buildTokens.length);
+    buildUsedIdx = clean.usedIdx;
+    buildEndings = clean.endings;
+    buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+    buildEvaluation = evaluateBuild({
+      answer: q.answer, tokens: buildTokens, usedIdx: buildUsedIdx,
+      endings: buildEndings, splits: buildSplits,
+      punctuation: buildPunctuation, separator: buildPunctuationSeparator,
+    });
+  }
+
   function show() {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
@@ -216,24 +256,24 @@ export function runDrill(root, ctx, cfg) {
     buildTokens = q.kind === 'build' ? normalizeBuildTokens(q.tokens, q.answer) : [];
     buildPunctuation = buildParts?.punctuation || '';
     buildPunctuationSeparator = buildParts?.separator || '';
+    const buildHint = q.kind === 'build'
+      ? grammarHintHTML(q.grammarHintLocked
+        ? q.grammarHint
+        : (grammarHintFor(q.answer, q.entry) || q.grammarHint), 'buildHintContent')
+      : '';
     buildSplits = q.kind === 'build' ? analyzeBuildTokens(buildTokens) : [];
     buildUsed = [];
     buildUsedIdx = [];
     buildEndings = [];
+    buildEvaluation = null;
     if (pendingRestore && q.kind === 'build') {
       // Возвращаем уже собранную фразу: разбор должен выглядеть так же, как
       // до ухода из раздела.
-      buildUsedIdx = pendingRestore.buildUsedIdx
-        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
-      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
-      buildEndings = buildUsedIdx.map((_, pos) => String(pendingRestore.buildEndings[pos] || ''));
+      restoreBuildDraft(pendingRestore);
     } else if (restoredDraft && idx === restoredDraft.questionIndex && q.kind === 'build') {
       // Недовведённая сборка: возвращаем черновик, чтобы «Продолжить» не
       // начинало фразу с пустого слота.
-      buildUsedIdx = restoredDraft.usedIdx
-        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
-      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
-      buildEndings = buildUsedIdx.map((_, pos) => String(restoredDraft.endings[pos] || ''));
+      restoreBuildDraft(restoredDraft);
     }
 
     let body = '';
@@ -250,9 +290,11 @@ export function runDrill(root, ctx, cfg) {
             : `<button class="token" data-ti="${i}">${esc(t)}</button>`;
         }).join('')}</div>
         <div class="row center" style="justify-content:center">
+          <button class="btn sm ghost" id="buildHintBtn" type="button" aria-expanded="false" aria-controls="buildHintBox">${icon('lightbulb')} Подсказка</button>
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
           <button class="btn primary" id="checkBtn">Проверить ↵</button>
-        </div>`;
+        </div>
+        <div id="buildHintBox" hidden>${buildHint}</div>`;
     } else {
       const hintBtn = q.hintWord || q.dictation
         ? `<button class="btn sm ghost" id="hintBtn" type="button">Подсказка: ${esc((q.hintWord || q.answer).slice(0, 2))}…</button>` : '';
@@ -298,6 +340,7 @@ export function runDrill(root, ctx, cfg) {
           <div class="small muted" style="margin-bottom:6px">Слово и пример — подсказка перед вопросом</div>
           ${entryCardHTML(q.entry, ctx, { showTopic: false })}
         </div>` : ''}
+        ${q.isRetry ? '<div class="pill accent" style="margin-bottom:10px">Повтор ошибки · без переоценки</div>' : ''}
         <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
         ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
         ${body}
@@ -307,6 +350,7 @@ export function runDrill(root, ctx, cfg) {
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
         ${isPlural && q.ruleHint ? '<span><span class="kbd">H</span> правило</span>' : ''}
+        ${q.kind === 'build' ? '<span><span class="kbd">H</span> подсказка</span>' : ''}
         ${isChoice ? `<span><span class="kbd">1–${Math.min(9, q.options.length)}</span> выбор</span>` : ''}
       </div>
     </div>`;
@@ -329,6 +373,15 @@ export function runDrill(root, ctx, cfg) {
       btn.innerHTML = `${icon('lightbulb')} ${willShow ? 'Скрыть подсказку' : 'Подсказка: сценарий'}`;
       const inp = root.querySelector('#answerInput');
       if (inp && !inp.disabled && !('ontouchstart' in window)) inp.focus();
+    };
+    const toggleBuildHint = () => {
+      const box = root.querySelector('#buildHintBox');
+      const btn = root.querySelector('#buildHintBtn');
+      if (!box || !btn || locked) return;
+      const willShow = box.hidden;
+      box.hidden = !willShow;
+      btn.setAttribute('aria-expanded', String(willShow));
+      btn.innerHTML = `${icon('lightbulb')} ${willShow ? 'Скрыть подсказку' : 'Подсказка'}`;
     };
 
     document.activeElement?.blur?.();
@@ -359,6 +412,7 @@ export function runDrill(root, ctx, cfg) {
         renderSlot();
       });
       root.querySelector('#checkBtn')?.addEventListener('click', submitBuild);
+      root.querySelector('#buildHintBtn')?.addEventListener('click', toggleBuildHint);
     } else {
       root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
@@ -384,7 +438,12 @@ export function runDrill(root, ctx, cfg) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
-      if (e.key.toLowerCase() === 'h' && isPlural && !locked) { e.preventDefault(); toggleRuleHint(); return; }
+      if (e.key.toLowerCase() === 'h' && !locked && (isPlural || q.kind === 'build')) {
+        e.preventDefault();
+        if (q.kind === 'build') toggleBuildHint();
+        else toggleRuleHint();
+        return;
+      }
       if (isChoice && !locked && /^[1-9]$/.test(e.key)) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
@@ -462,26 +521,43 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
-  /** Список вписанных окончаний, которые не совпадают с формой из ответа. */
-  function endingMismatches() {
-    return buildUsed
-      .map((_, pos) => {
-        const split = buildSplits[buildUsedIdx[pos]];
-        if (!split) return null;
-        const typedEnding = String(buildEndings[pos] || '').trim();
-        if (typedEnding.toLowerCase() === split.ending.toLowerCase()) return null;
-        return { typed: typedEnding, expected: `${split.stem}${split.ending}` };
-      })
-      .filter(Boolean);
+  function currentBuildEvaluation() {
+    return evaluateBuild({
+      answer: q.answer, tokens: buildTokens, usedIdx: buildUsedIdx,
+      endings: buildEndings, splits: buildSplits,
+      punctuation: buildPunctuation, separator: buildPunctuationSeparator,
+    });
   }
 
   /** Слово целиком: основа + вписанное окончание + пунктуация токена. */
   function composeBuildAnswer() {
-    const words = buildUsed.map((token, pos) => {
-      const split = buildSplits[buildUsedIdx[pos]];
-      return split ? composeBuildWord(split, String(buildEndings[pos] || '').trim()) : token;
+    return composeBuildSelection({
+      tokens: buildTokens, usedIdx: buildUsedIdx, endings: buildEndings, splits: buildSplits,
+      punctuation: buildPunctuation, separator: buildPunctuationSeparator,
     });
-    return composeBuildText(words, buildPunctuation, buildPunctuationSeparator);
+  }
+
+  /** Возвращаем ошибочную сборку один раз ближе к концу текущего раунда. */
+  function scheduleBuildRetry() {
+    if (!retryBuildOnce || timed || q.kind !== 'build' || q.isRetry || q.retryScheduled) return;
+    if (questions.length >= 200) return; // serializeQuestions хранит не более 200 вопросов
+    const originalId = q.questionId;
+    let retryId = `${originalId}:retry`;
+    while (usedQuestionIds.has(retryId)) retryId += '-x';
+    usedQuestionIds.add(retryId);
+    const retry = {
+      ...q,
+      questionId: retryId,
+      retryOf: originalId,
+      retryCount: 1,
+      isRetry: true,
+    };
+    // Пометка исходного вопроса сохраняется вместе с сессией и является
+    // дополнительной защитой от повторной вставки при восстановлении.
+    q.retryScheduled = true;
+    const insertAt = Math.min(questions.length, Math.max(idx + 1, questions.length - 2));
+    questions.splice(insertAt, 0, retry);
+    total = questions.length;
   }
 
   /** Проверка сборки: сначала убеждаемся, что все окончания вписаны. */
@@ -500,10 +576,11 @@ export function runDrill(root, ctx, cfg) {
       input?.focus();
       return;
     }
-    submit(composeBuildAnswer());
+    buildEvaluation = currentBuildEvaluation();
+    submit(composeBuildAnswer(), buildEvaluation);
   }
 
-  function submit(typed) {
+  function submit(typed, buildResult = null) {
     if (locked) return;
     if (timed && endsAt && Date.now() >= endsAt) {
       timeLeft = 0;
@@ -518,44 +595,60 @@ export function runDrill(root, ctx, cfg) {
       ctx.toast('Введите ответ или выберите вариант');
       return;
     }
+    if (q.kind === 'build' && !buildResult) {
+      buildResult = currentBuildEvaluation();
+      buildEvaluation = buildResult;
+    }
     locked = true;
-    answered++;
+    const isRetry = retryBuildOnce && q.kind === 'build' && q.isRetry === true;
+    if (!isRetry) answered++;
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
     const pluralRes = isPlural ? checkPluralAnswer(typed, q.entry) : null;
     const ok = isPlural
       ? pluralRes.ok
       : isChoice
         ? norm(typed) === norm(q.answer)
-        : checkAnswer(typed, q.answer).ok && !(q.kind === 'build' && endingMismatches().length);
+        : buildResult
+          ? buildResult.ok
+          : checkAnswer(typed, q.answer).ok;
 
     if (ok) {
-      correct++;
-      if (!timed) {
-        recordAnswer(true);
-        if (q.entryId) clearMistake(q.entryId);
-        // Упражнения ставят полноценные оценки SRS: верный ответ = good,
-        // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
-        if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
-        // Грамматика: у вопроса есть правило, но может не быть карточки — журнал правил.
-        if (q.ruleId) clearGrammarMistake(q.ruleId, q.prompt);
+      if (!isRetry) {
+        correct++;
+        if (!timed) {
+          recordAnswer(true);
+          if (q.entryId) clearMistake(q.entryId);
+          // Упражнения ставят полноценные оценки SRS: верный ответ = good,
+          // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
+          if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
+          // Грамматика: у вопроса есть правило, но может не быть карточки — журнал правил.
+          if (q.ruleId) clearGrammarMistake(q.ruleId, q.prompt);
+        }
       }
       beep('ok', ctx.getSettings().beep !== false);
     } else {
-      if (!timed) {
-        recordAnswer(false);
-        if (q.entryId) addMistake(q.entryId, mode);
-        if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
-        if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
-        // «До правильного ответа»: вопрос возвращается в конец очереди, пока
-        // пользователь не ответит верно. Ограничение — предел сохранения.
-        if (cfg.repeatUntilCorrect && questions.length < 200) {
-          questions.push(q);
-          total = questions.length;
+      if (!isRetry) {
+        if (!timed) {
+          recordAnswer(false);
+          if (q.entryId) addMistake(q.entryId, mode);
+          if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
+          if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
+          // «До правильного ответа»: вопрос возвращается в конец очереди, пока
+          // пользователь не ответит верно. Ограничение — предел сохранения.
+          if (cfg.repeatUntilCorrect && questions.length < 200) {
+            questions.push(q);
+            total = questions.length;
+          }
         }
+        // В timed-режиме локальный список ошибок по-прежнему пополняется,
+        // как и раньше; только повтор ошибки не должен этого делать.
+        mistakes.push(q.entry
+          ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
+          : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
+        // Отдельный режим повтора не заменяет repeatUntilCorrect уроков:
+        // здесь вопрос возвращается ровно один раз и только для сборки.
+        scheduleBuildRetry();
       }
-      mistakes.push(q.entry
-        ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
-        : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
       beep('bad', ctx.getSettings().beep !== false);
     }
 
@@ -585,7 +678,12 @@ export function runDrill(root, ctx, cfg) {
       inp.disabled = true;
       inp.classList.add(ok ? 'correct' : 'wrong');
     }
-    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #ruleHintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+    root.querySelectorAll('#checkBtn, [data-ti], [data-slot-pos], [data-ins], #hintBtn, #ruleHintBtn, #buildHintBtn, #clearSlot').forEach((b) => { b.disabled = true; });
+    if (q.kind === 'build') {
+      const hintBox = root.querySelector('#buildHintBox');
+      if (hintBox) hintBox.hidden = true;
+      root.querySelector('#buildHintBtn')?.setAttribute('aria-expanded', 'false');
+    }
 
     const checked = isPlural
       ? checkAnswer(String(typed || '').trim().replace(/^die\s+/i, ''), q.entry.plural)
@@ -594,17 +692,35 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
-    const endingIssues = !ok && q.kind === 'build' ? endingMismatches() : [];
+    const buildResult = q.kind === 'build' ? (buildEvaluation || currentBuildEvaluation()) : null;
+    const endingIssues = !ok && buildResult ? buildResult.endingIssues : [];
     const endingHTML = endingIssues.length
       ? `<div class="explain" style="color:var(--warn)">Окончание глагола: ${endingIssues
         .map((issue) => `${issue.typed ? `вы вписали «${esc(issue.typed)}», ` : 'поле осталось пустым, '}нужно <strong>${esc(issue.expected)}</strong>`)
         .join('; ')}</div>` : '';
+    const orderIssues = !ok && buildResult ? buildResult.orderIssues : [];
+    const orderHTML = orderIssues.length
+      ? `<div class="explain" style="color:var(--warn)">Порядок слов: ${orderIssues.map((issue) => {
+        if (issue.type === 'missing') return `не хватает «${esc(issue.expected)}»`;
+        if (issue.type === 'extra') return `лишнее слово «${esc(issue.actual)}»`;
+        if (issue.type === 'duplicate') return 'одна плитка использована повторно';
+        if (issue.type === 'invalid') return 'черновик содержит некорректную плитку';
+        return `позиция ${issue.position + 1}: вместо «${esc(issue.actual)}» нужно «${esc(issue.expected)}»`;
+      }).join('; ')}</div>` : '';
+    const buildScoreHTML = buildResult
+      ? `<div class="explain build-score" data-build-score>Позиций верно: ${buildResult.correctPositions} / ${buildResult.totalPositions} (${buildResult.score}%). Полный ответ засчитывается только при 100%.</div>`
+      : '';
     const explainText = q.explain || q.explanation || '';
+    const retryNoteHTML = retryBuildOnce && q.isRetry
+      ? '<div class="explain">Это повтор ошибки: итоговая оценка и статистика первой попытки не меняются.</div>'
+      : '';
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
     const currentGrammarHint = q.kind === 'build'
-      ? grammarHintFor(q.answer, q.entry)
+      ? (q.grammarHintLocked
+        ? q.grammarHint
+        : (grammarHintFor(q.answer, q.entry) || q.grammarHint))
       : q.grammarHint;
     const buildGrammarHintHTML = (!ok && q.kind === 'build')
       ? grammarHintHTML(currentGrammarHint)
@@ -625,7 +741,9 @@ export function runDrill(root, ctx, cfg) {
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${orderHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
+      ${buildScoreHTML}
+      ${retryNoteHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
       ${buildGrammarHintHTML}
       ${exHTML}

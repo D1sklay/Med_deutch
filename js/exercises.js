@@ -4,6 +4,8 @@ import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
 import { splitBuildText } from './build.js';
 import { findVerbFormsInText, getVerbForms } from './data/verb-forms.js';
+import { VOCAB } from './data/index.js';
+import { isFiniteVerbForm } from './verb-endings.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
@@ -213,6 +215,24 @@ const VERIFIED_FINITE_FORMS = new Set([
   'übernehme', 'überwachen', 'befindet', 'fragt', 'fühlt', 'kontrolliert',
   'koordiniert', 'zeigt', 'hätte',
 ]);
+// Точные именные группы из словаря можно использовать и без переданной
+// карточки. Это не общее правило «артикль + любое существительное»: так
+// случайный заглавный токен не превращается в подлежащее.
+const KNOWN_NOUN_SUBJECTS = new Set(VOCAB
+  .filter((entry) => entry.type === 'noun' && ['der', 'die', 'das'].includes(entry.article) && entry.stem)
+  .map((entry) => `${entry.article} ${entry.stem}`.toLowerCase()));
+const KNOWN_NOUN_STEMS = new Set(VOCAB
+  .filter((entry) => entry.type === 'noun' && entry.stem)
+  .map((entry) => entry.stem.toLowerCase()));
+const KNOWN_NOUN_PLURALS = new Set(VOCAB
+  .filter((entry) => entry.type === 'noun' && entry.plural && entry.plural !== '-')
+  .map((entry) => norm(entry.plural)));
+const POSSESSIVE_DETERMINERS = new Set([
+  'mein', 'meine', 'dein', 'deine', 'kein', 'keine',
+  'unser', 'unsere', 'euer', 'eure',
+]);
+const isKnownNounSubject = (article, noun) => KNOWN_NOUN_SUBJECTS.has(`${article} ${noun}`)
+  || (POSSESSIVE_DETERMINERS.has(article) && KNOWN_NOUN_STEMS.has(noun));
 const finiteFormsCache = new Map();
 const isFiniteVerbMatch = (match) => {
   const infinitive = typeof match.verb === 'string' ? match.verb : match.verb?.infinitive;
@@ -284,8 +304,18 @@ export function grammarHintFor(text, entry = null) {
     return index < 0 ? null : { ...match, index };
   }).filter(Boolean);
   const finiteVerbAt = (index) => finiteVerbMatches.find((item) => item.index === index) || null;
-  const verifiedVerbAt = (index) => finiteVerbAt(index)
-    || (VERIFIED_FINITE_FORMS.has(lower[index]) ? { verb: tokens[index], text: tokens[index], index } : null);
+  const verifiedVerbAt = (index) => {
+    const direct = finiteVerbAt(index);
+    if (direct) return direct;
+    const token = tokens[index];
+    if (!token) return null;
+    // Заглавную форму не угадываем по регулярной модели: в середине фразы
+    // это может быть существительное. Известные формы из парадигмы и
+    // строчные регулярные формы распознаются без ручного списка корпуса.
+    const known = VERIFIED_FINITE_FORMS.has(lower[index])
+      || (!/^[A-ZÄÖÜ]/u.test(token) && isFiniteVerbForm(token));
+    return known ? { verb: tokens[index], text: token, index } : null;
+  };
 
   if (isQuestion) {
     const title = 'Порядок слов в вопросе';
@@ -387,10 +417,28 @@ export function grammarHintFor(text, entry = null) {
     return grammarHint('Порядок слов в утверждении', formula, rule, tokens, 1);
   }
 
-  // Для существительного из карточки подлежащая группа состоит из артикля и
-  // существительного. Это вторая синтаксическая позиция, но не 2-е слово.
-  if (entry?.article && entry?.stem) {
-    const subjectWords = `${entry.article} ${entry.stem}`.split(/\s+/);
+  // Подлежащая группа состоит из определителя и существительного. Это вторая
+  // синтаксическая позиция, но не 2-е слово; определитель берём только из
+  // карточки или из точного fallback по словарю.
+  const entrySubjectWords = entry?.article && entry?.stem
+    ? `${entry.article} ${entry.stem}`.split(/\s+/)
+    : null;
+  const entrySubjectMatches = entrySubjectWords
+    && lower[0] === entrySubjectWords[0]?.toLowerCase()
+    && lower[1] === entrySubjectWords[1]?.toLowerCase();
+  const corpusSubject = !entrySubjectMatches && isKnownNounSubject(lower[0], lower[1])
+    ? words.slice(0, 2)
+    : null;
+  const subjectWords = entrySubjectMatches ? entrySubjectWords : corpusSubject;
+  const hasLaterNounSubject = subjectWords && tokens.slice(3).some((_, offset) => {
+    const index = offset + 3;
+    return index + 1 < tokens.length
+      && isKnownNounSubject(lower[index], lower[index + 1]);
+  });
+  // После вынесенного дополнения подлежащее часто стоит сразу после глагола:
+  // «Das Ticket können Sie …», «Die Drainage entfernen wir …».
+  const hasImmediateSubjectPronoun = subjectWords && SUBJECT_PRONOUNS.has(lower[3]);
+  if (subjectWords && !hasLaterNounSubject && !hasImmediateSubjectPronoun) {
     if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
       && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4
       && verifiedVerbAt(2) && !/^[A-ZÄÖÜ]/.test(words[2] || '')
@@ -399,7 +447,7 @@ export function grammarHintFor(text, entry = null) {
       const simpleClause = !hasFollowingCoordination(lower, 3);
       let rule = `${subjectWords.join(' ')} — подлежащая группа; ${verb} — спрягаемый глагол после неё.`;
       rule += simpleClause
-        ? ' Это вторая синтаксическая позиция главного предложения; артикль и существительное образуют одну группу, поэтому счёт слов здесь другой.'
+        ? ' Это вторая синтаксическая позиция главного предложения; определитель и существительное образуют одну группу, поэтому счёт слов здесь другой.'
         : ' В составной фразе номер слова нужно проверять отдельно для каждой части.';
       if (MODAL_FORMS.has(lower[2])) {
         rule += ' Модальный глагол остаётся спрягаемым; инфинитив основного глагола уходит в конец.';
@@ -419,19 +467,164 @@ export function grammarHintFor(text, entry = null) {
   };
 }
 
-export function makeBuild(entry) {
+// Ловушки — это дополнительные плитки, а не замена правильных слов. Мы берём
+// только формы, которые уже известны из корпуса/парадигм: не выдумываем новые
+// глагольные формы и не добавляем случайные слова из другого контекста.
+const BUILD_TRAP_ARTICLE_GROUPS = [
+  ['der', 'die', 'das', 'den', 'dem', 'des'],
+  ['ein', 'eine', 'einen', 'einem', 'einer', 'eines'],
+  ['kein', 'keine', 'keinen', 'keinem', 'keiner', 'keines'],
+  ['mein', 'meine', 'meinen', 'meinem', 'meiner', 'meines'],
+  ['dein', 'deine', 'deinen', 'deinem', 'deiner', 'deines'],
+];
+const BUILD_AUXILIARY_FORMS = new Set([
+  'hat', 'habe', 'hast', 'haben', 'habt', 'hatte', 'hatten',
+  'ist', 'bist', 'sind', 'seid', 'war', 'warst', 'waren', 'wart',
+  'wird', 'wirst', 'werden', 'werdet', 'wurde', 'wurdest', 'wurden', 'wurdet',
+]);
+const BUILD_MODAL_FORMS = new Set([
+  ...MODAL_FORMS, 'können', 'müssen', 'dürfen', 'sollen', 'wollen', 'mögen', 'möchten',
+]);
+
+function buildTrapCandidates(parts) {
+  const expected = parts.words;
+  const cleaned = expected.map(cleanToken);
+  const expectedKeys = new Set(cleaned.map((token) => norm(token)));
+  const used = new Set();
+  const traps = [];
+  const add = (candidate) => {
+    const value = String(candidate || '').trim();
+    if (!value || /\s/.test(value) || /[.,!?…]/.test(value)) return;
+    const key = norm(value);
+    if (!key || expectedKeys.has(key) || used.has(key)) return;
+    used.add(key);
+    traps.push(value);
+  };
+  const addFirst = (candidates) => {
+    for (const candidate of shuffle(candidates)) {
+      const before = traps.length;
+      add(candidate);
+      if (traps.length > before) return true;
+    }
+    return false;
+  };
+  const isNoun = (token) => {
+    const key = norm(token);
+    if (KNOWN_NOUN_STEMS.has(key) || KNOWN_NOUN_PLURALS.has(key)) return true;
+    // Для пользовательских карточек разрешаем capitalized существительное,
+    // но не принимаем за него спрягаемую форму глагола.
+    return /^[A-ZÄÖÜ]/.test(token || '') && !findVerbFormsInText(token).length;
+  };
+  const isDeterminerNoun = (index) => Boolean(cleaned[index + 1] && isNoun(cleaned[index + 1]));
+
+  // Один неверный артикль/определитель — понятная ловушка для падежа и рода.
+  // Проверьте следующий токен: «das» в «das wiederholen» — местоимение, а не
+  // артикль, и не должен порождать искусственную ловушку артикля.
+  for (let i = 0; i < expected.length; i++) {
+    const key = norm(cleaned[i]);
+    const group = BUILD_TRAP_ARTICLE_GROUPS.find((forms) => forms.some((form) => norm(form) === key));
+    if (group && isDeterminerNoun(i) && addFirst(group)) break;
+  }
+
+  // Вторая ловушка — другая форма того же известного глагола. Выбираем только
+  // если подлежащее однозначно определено: иначе форма может быть верной для
+  // другого лица и такая «ловушка» была бы некорректной.
+  if (traps.length < 2) {
+    const pronounKeys = { ich: 'ich', du: 'du', er: 'er/sie/es', es: 'er/sie/es', wir: 'wir', ihr: 'ihr' };
+    const subjectKey = (verbIndex) => {
+      const pronouns = new Set();
+      for (let i = 0; i < cleaned.length; i++) {
+        if (i === verbIndex) continue;
+        const raw = cleaned[i];
+        const key = norm(raw);
+        if (pronounKeys[key]) pronouns.add(pronounKeys[key]);
+        if (raw === 'Sie') pronouns.add('sie/Sie');
+      }
+      if (pronouns.size === 1) return [...pronouns][0];
+      if (pronouns.size > 1) return null;
+      // Именное подлежащее: der/die/das + известное существительное. Мн. число
+      // использует ту же форму, что и формальное Sie.
+      for (let i = 0; i < cleaned.length - 1; i++) {
+        if (!['der', 'die', 'das'].includes(norm(cleaned[i])) || !isDeterminerNoun(i)) continue;
+        const nounKey = norm(cleaned[i + 1]);
+        return KNOWN_NOUN_PLURALS.has(nounKey) ? 'sie/Sie' : 'er/sie/es';
+      }
+      // «Das ist ...» — подлежащее, а не артикль; в остальных позициях das
+      // может быть дополнением, поэтому не угадываем.
+      if (norm(cleaned[0]) === 'das' && !isDeterminerNoun(0)) return 'er/sie/es';
+      return null;
+    };
+
+    const matches = findVerbFormsInText(expected.join(' ')).filter(isFiniteVerbMatch);
+    const verbIndexFor = (match) => {
+      // findVerbFormsInText игнорирует числа и standalone «…», поэтому его
+      // tokenIndex не всегда совпадает с parts.words. Восстанавливаем позицию
+      // по offset в точно той же строке expected.join(' ').
+      let offset = 0;
+      for (let i = 0; i < expected.length; i++) {
+        const start = offset;
+        offset += expected[i].length + 1;
+        if (match.start >= start && match.start < start + expected[i].length) return i;
+      }
+      return -1;
+    };
+    const isNonFiniteContext = (match, verbIndex, forms) => {
+      let clauseStart = 0;
+      for (let i = 0; i < verbIndex; i++) {
+        if (/[,;!?…]$/.test(expected[i]) || ['und', 'oder', 'aber', 'denn', 'weil', 'dass', 'ob', 'wenn'].includes(norm(cleaned[i]))) {
+          clauseStart = i + 1;
+        }
+      }
+      const before = new Set(cleaned.slice(clauseStart, verbIndex).map((token) => norm(token)));
+      const hasForm = (formsSet) => [...before].some((token) => formsSet.has(token));
+      const formKey = norm(match.text);
+      // «hat … überwiesen» и «kann … gehen»: participle/инфинитив здесь не
+      // является отдельным спрягаемым глаголом для выбора ловушки.
+      if (formKey === norm(forms.participle) && hasForm(BUILD_AUXILIARY_FORMS)) return true;
+      if (formKey === norm(forms.infinitive) && hasForm(BUILD_MODAL_FORMS)) return true;
+      return false;
+    };
+    for (const match of matches) {
+      const verbIndex = verbIndexFor(match);
+      if (verbIndex < 0 || norm(cleaned[verbIndex]) !== norm(match.text)) continue;
+      const infinitive = typeof match.verb === 'string' ? match.verb : match.verb?.infinitive;
+      const forms = getVerbForms(infinitive);
+      if (!forms || isNonFiniteContext(match, verbIndex, forms)) continue;
+      const key = subjectKey(verbIndex);
+      if (!key) continue;
+      const correct = norm(cleaned[verbIndex]);
+      const presentCorrect = norm(forms.present?.[key]);
+      const pastCorrect = norm(forms.preterite?.[key]);
+      const pool = correct === presentCorrect
+        ? Object.values(forms.present || {})
+        : correct === pastCorrect
+          ? Object.values(forms.preterite || {})
+          : [];
+      // Не добавляем форму, которая уже является правильной для этого лица;
+      // expectedKeys дополнительно защищает от совпадения с другим словом.
+      if (addFirst(pool) && traps.length >= 2) break;
+    }
+  }
+  return traps.slice(0, 2);
+}
+
+export function makeBuild(entry, { withTraps = false } = {}) {
   const text = buildTextFor(entry);
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length < 3) return null;
   const parts = splitBuildText(text);
   if (!parts.words.length) return null;
+  const traps = withTraps ? buildTrapCandidates(parts) : [];
   return {
     kind: 'build',
     prompt: 'Соберите немецкую фразу из слов',
     sub: entry.ex?.de === text ? entry.ex.ru : entry.ru,
     // Конечный знак не перемешивается вместе со словами: он уже показан
     // отдельно в поле ответа и не подсказывает, какое слово будет последним.
-    tokens: shuffleDifferent(parts.words),
+    // Ловушки добавляются в банк, но правильный ответ по-прежнему состоит
+    // ровно из parts.words; неиспользованные ловушки не влияют на оценку.
+    tokens: shuffleDifferent([...parts.words, ...traps]),
+    ...(traps.length ? { distractorTokens: traps } : {}),
     answer: text,
     explain: `${text}${entry.ex?.de === text ? ` — ${entry.ex.ru}` : ` — ${entry.ru}`}`,
     speak: text,
@@ -617,7 +810,7 @@ export function buildQuestions(mode, entries, count = 12, opts = {}) {
       q = fmt === 'plural' ? makePluralTyping(e) : makeChoice(e, fmt, pool);
     } else if (mode === 'typing') q = makeTyping(e, { direction: opts.direction || 'ru_de', withHint: opts.showHints });
     else if (mode === 'dictation') q = makeDictation(e);
-    else if (mode === 'build') q = makeBuild(e);
+    else if (mode === 'build') q = makeBuild(e, { withTraps: Boolean(opts.withTraps) });
     else if (mode === 'article') q = canAskArticle(e) ? makeChoice(e, 'article', pool) : null;
     else if (mode === 'plural') q = makePluralTyping(e);
     else if (mode === 'sprint') q = makeChoice(e, pick(['ru_de', 'de_ru']), pool);

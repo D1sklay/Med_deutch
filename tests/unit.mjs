@@ -38,13 +38,16 @@ const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, make
 const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
 const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
-const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
+const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings, isFiniteVerbForm } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
-const { restoreQuestions } = await import('../js/session.js');
+const { restoreQuestions, sanitizeQuestion, sanitizeSession } = await import('../js/session.js');
+const { sanitizeBuildSelection, composeBuildSelection, evaluateBuild, splitBuildText } = await import('../js/build.js');
+const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzbau.js');
+const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
 
 setKnownWords(VOCAB);
 
@@ -448,7 +451,7 @@ test('withRenderGuard возвращает true/false и не выпускает
   assert.equal(withRenderGuard(() => { throw err; }), false);
 });
 test('modeTitle знает все режимы приложения и не падает на неизвестном', () => {
-  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'build', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
+  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'build', 'satzbau', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
     assert.ok(MODE_TITLES[mode], `нет подписи режима ${mode}`);
   }
   assert.equal(modeTitle('nope'), 'Раздел');
@@ -554,6 +557,195 @@ test('buildQuestions генерирует валидные вопросы по �
     assert.ok(nq.prompt && nq.answer, 'пустой вопрос в makeNumberQuestion');
   }
   assert.equal(shuffleDifferent(['der', 'die', 'das']).length, 3);
+});
+
+test('ловушки добавляют только лишние плитки и не мешают правильному ответу', () => {
+  const entry = { id: 'trap-fixture', de: 'Der Patient hat Fieber.', ru: 'У пациента температура', type: 'phrase' };
+  const question = makeBuild(entry, { withTraps: true });
+  assert.ok(question, 'тестовая фраза не попала в сборку');
+  assert.ok(question.distractorTokens.length > 0, 'ловушки не добавлены');
+  const expected = splitBuildText(question.answer).words;
+  for (const token of expected) assert.ok(question.tokens.includes(token), `правильная плитка ${token} потерялась`);
+  const expectedKeys = new Set(expected.map((token) => token.toLowerCase()));
+  for (const trap of question.distractorTokens) assert.ok(!expectedKeys.has(trap.toLowerCase()), `ловушка заменила правильное слово: ${trap}`);
+
+  const splits = analyzeBuildTokens(question.tokens);
+  const usedIdx = expected.map((token) => question.tokens.indexOf(token));
+  const endings = usedIdx.map((tokenIndex) => splits[tokenIndex]?.ending || '');
+  const parts = splitBuildText(question.answer);
+  const correct = evaluateBuild({
+    answer: question.answer, tokens: question.tokens, usedIdx, endings, splits,
+    punctuation: parts.punctuation, separator: parts.separator,
+  });
+  assert.equal(correct.ok, true, 'неиспользованная ловушка испортила правильный ответ');
+  const trapIndex = question.tokens.indexOf(question.distractorTokens[0]);
+  assert.ok(trapIndex >= 0);
+  const withExtra = evaluateBuild({
+    answer: question.answer, tokens: question.tokens,
+    usedIdx: [...usedIdx, trapIndex], endings: [...endings, ''], splits,
+    punctuation: parts.punctuation, separator: parts.separator,
+  });
+  assert.equal(withExtra.ok, false, 'лишняя плитка была засчитана как правильный ответ');
+
+  const verbQuestion = makeBuild({ id: 'verb-trap-fixture', de: 'Ich gehe heute.', ru: 'test', type: 'phrase' }, { withTraps: true });
+  assert.ok(verbQuestion.distractorTokens?.length > 0, 'не добавлена форма глагола');
+  assert.ok(!verbQuestion.distractorTokens.includes('gehe'), 'правильная форма глагола стала ловушкой');
+  const numeric = makeBuild({ id: 'numeric-trap-fixture', de: '58 Jahre alt ist der Patient.', ru: 'test', type: 'phrase' }, { withTraps: true });
+  assert.ok(numeric.distractorTokens.some((token) => ['bin', 'bist', 'sind', 'seid'].includes(token)),
+    'число перед глаголом сдвинуло выбор глагольной ловушки');
+  const perfect = makeBuild({ id: 'perfect-trap-fixture', de: 'Der Arzt hat Sie überwiesen.', ru: 'test', type: 'phrase' }, { withTraps: true });
+  assert.ok(!perfect.distractorTokens.some((token) => token.startsWith('überwies')),
+    'participle после hat стал finite-ловушкой');
+  const modal = makeBuild({ id: 'modal-trap-fixture', de: 'Ich kann nicht kommen.', ru: 'test', type: 'phrase' }, { withTraps: true });
+  assert.ok(!modal.distractorTokens.some((token) => ['kommst', 'kommt', 'kamen'].includes(token)),
+    'инфинитив после modal стал finite-ловушкой');
+  assert.equal(makeBuild(entry).distractorTokens, undefined, 'ловушки включены без opt-in');
+});
+
+test('Satzbau преобразует утверждение, вопрос, отрицание и модальный глагол', () => {
+  const make = (form, verbId = 'untersuchen', objectId = 'untersuchen-patient') =>
+    makeSatzbauQuestion({ verbId, objectId, form });
+  assert.equal(make('affirmative').answer, 'Der Arzt untersucht den Patienten.');
+  assert.equal(make('question').answer, 'Untersucht der Arzt den Patienten?');
+  assert.equal(make('negative').answer, 'Der Arzt untersucht keinen Patienten.');
+  assert.equal(make('modal').answer, 'Der Arzt kann den Patienten untersuchen.');
+  assert.equal(make('modal', 'helfen', 'helfen-patient').answer, 'Die Ärztin kann dem Patienten helfen.');
+  assert.equal(makeSatzbauQuestion({ verbId: 'untersuchen', objectId: 'untersuchen-patient', form: 'modal', modalId: 'muessen' }).answer,
+    'Der Arzt muss den Patienten untersuchen.');
+  assert.equal(makeSatzbauQuestion({ verbId: 'untersuchen', objectId: 'untersuchen-patient', form: 'modal', modalId: 'moechten' }).answer,
+    'Der Arzt möchte den Patienten untersuchen.');
+  assert.equal(makeSatzbauQuestion({ verbId: 'lesen', objectId: 'lesen-zeitung', form: 'modal', modalId: 'muessen' }).answer,
+    'Wir müssen die Zeitung lesen.');
+  assert.equal(make('negative', 'helfen', 'helfen-patient').answer, 'Die Ärztin hilft keinem Patienten.');
+  assert.equal(makeSatzbauQuestion({ verbId: 'helfen', objectId: 'messen-blutdruck' }), null,
+    'несовместимый объект не должен попадать в вопрос');
+
+  const compatible = filterCompatibleObjects('helfen');
+  assert.deepEqual(compatible.map((object) => object.id),
+    ['helfen-patient', 'helfen-patientin', 'helfen-kollege']);
+  assert.ok(compatible.every((object) => object.case === 'Dativ'));
+  const withForeign = filterCompatibleObjects('helfen', [...SATZBAU_OBJECTS, { id: 'foreign-object' }]);
+  assert.ok(!withForeign.some((object) => object.id === 'foreign-object'));
+  const round = makeSatzbauQuestions({ verbId: 'untersuchen' });
+  assert.equal(round.length, 12, 'три объекта × четыре формы должны дать 12 вопросов');
+  assert.equal(new Set(round.map((question) => question.answer)).size, 12);
+});
+
+test('все curated Satzbau комбинации проходят strict сборку', () => {
+  let checked = 0;
+  for (const verb of SATZBAU_VERBS) {
+    for (const object of filterCompatibleObjects(verb.id)) {
+      for (const form of ['affirmative', 'question', 'negative', 'modal']) {
+        const question = makeSatzbauQuestion({ verbId: verb.id, objectId: object.id, form });
+        assert.ok(question, `нет вопроса: ${verb.id}/${object.id}/${form}`);
+        const parts = splitBuildText(question.answer);
+        const splits = analyzeBuildTokens(question.tokens);
+        const available = question.tokens.map((token, index) => ({ token, index }));
+        const usedIdx = parts.words.map((word) => {
+          const at = available.findIndex((item) => item.token === word);
+          assert.ok(at >= 0, `плитка ${word} потерялась в ${question.answer}`);
+          return available.splice(at, 1)[0].index;
+        });
+        const endings = usedIdx.map((tokenIndex) => splits[tokenIndex]?.ending || '');
+        const result = evaluateBuild({
+          answer: question.answer, tokens: question.tokens, usedIdx, endings, splits,
+          punctuation: parts.punctuation, separator: parts.separator,
+        });
+        assert.equal(result.ok, true, `strict evaluation не принял ${question.answer}`);
+        assert.equal(composeBuildSelection({
+          tokens: question.tokens, usedIdx, endings, splits,
+          punctuation: parts.punctuation, separator: parts.separator,
+        }), question.answer);
+        checked++;
+      }
+    }
+  }
+  assert.equal(checked, 84);
+});
+
+test('grammarHintFor распознаёт регулярные и короткие спрягаемые формы', () => {
+  for (const [text, verb, verbIndex] of [
+    ['Ich lerne Deutsch', 'lerne', 1],
+    ['Was bedeutet das?', 'bedeutet', 1],
+    ['Wie viel kostet das?', 'kostet', 2],
+    ['Ich bin Arzt', 'bin', 1],
+    ['Du bist ...', 'bist', 1],
+    ['Wie heissen Sie?', 'heissen', 1],
+    ['Ich möchte einen Termin', 'möchte', 1],
+  ]) {
+    const hint = grammarHintFor(text);
+    assert.equal(hint.verb, verb, text);
+    assert.equal(hint.verbIndex, verbIndex, text);
+    assert.match(hint.rule, /спрягаемый глагол/, text);
+  }
+  assert.equal(grammarHintFor('Essen ist wichtig').verb, undefined, 'существительное Essen не стало глаголом');
+  const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.');
+  assert.equal(nounHint.verb, 'untersucht');
+  assert.equal(nounHint.verbIndex, 2);
+  for (const text of ['Mein Name ist ...', 'Meine Schwester ist Krankenschwester.']) {
+    assert.equal(grammarHintFor(text).verb, 'ist', text);
+    assert.equal(grammarHintFor(text).verbIndex, 2, text);
+  }
+  assert.equal(grammarHintFor('Mein Unbekannt ist hier.').verb, undefined);
+  for (const text of [
+    'Den Patienten untersucht der Arzt.',
+    'Die Frau sieht der Arzt.',
+    'Das Ticket können Sie am Automaten kaufen.',
+    'Die Drainage entfernen wir morgen.',
+  ]) {
+    assert.equal(grammarHintFor(text).verb, undefined, `вынесенная группа не объявлена подлежащим: ${text}`);
+  }
+});
+test('build.js — строгая оценка порядка, окончаний и восстановление пары индексов', () => {
+  const answer = 'Ich verstehe nicht.';
+  const tokens = ['nicht', 'verstehe', 'Ich'];
+  const splits = analyzeBuildTokens(tokens);
+  const correct = evaluateBuild({
+    answer, tokens, usedIdx: [2, 1, 0], endings: ['', 'e', ''], splits, punctuation: '.',
+  });
+  assert.equal(correct.ok, true, 'правильная сборка не принята');
+  assert.equal(correct.score, 100);
+  assert.equal(correct.typed, answer);
+  assert.equal(composeBuildSelection({ tokens, usedIdx: [2, 1, 0], endings: ['', 'e', ''], splits, punctuation: '.' }), answer);
+
+  const wrongOrder = evaluateBuild({
+    answer, tokens, usedIdx: [1, 2, 0], endings: ['e', '', ''], splits, punctuation: '.',
+  });
+  assert.equal(wrongOrder.ok, false, 'перестановка слов принята из-за допуска опечатки');
+  assert.ok(wrongOrder.orderIssues.some((issue) => issue.type === 'order'));
+  assert.ok(wrongOrder.score < 100);
+
+  const wrongEnding = evaluateBuild({
+    answer, tokens, usedIdx: [2, 1, 0], endings: ['', 'st', ''], splits, punctuation: '.',
+  });
+  assert.equal(wrongEnding.ok, false, 'неверное окончание принята');
+  assert.equal(wrongEnding.endingIssues[0].expected, 'verstehe');
+
+  const incomplete = evaluateBuild({ answer, tokens, usedIdx: [2, 1], endings: ['', 'e'], splits });
+  assert.equal(incomplete.ok, false);
+  assert.ok(incomplete.orderIssues.some((issue) => issue.type === 'missing'));
+  const duplicate = evaluateBuild({ answer, tokens, usedIdx: [2, 1, 1], endings: ['', 'e', ''], splits });
+  assert.equal(duplicate.ok, false, 'одна плитка использована дважды');
+  assert.ok(duplicate.orderIssues.some((issue) => issue.type === 'duplicate'));
+
+  const extraTile = evaluateBuild({
+    answer, tokens: [...tokens, 'heute'], usedIdx: [2, 1, 0, 3], endings: ['', 'e', '', ''], splits: [...splits, null],
+  });
+  assert.equal(extraTile.ok, false);
+  assert.equal(extraTile.correctPositions, 3);
+  assert.equal(extraTile.totalPositions, 4);
+  assert.equal(extraTile.score, 75, 'лишняя плитка не позволила неправильному ответу показать 100%');
+
+  const restored = sanitizeBuildSelection([99, 2, 2, 1], ['bad', 'e', 'wrong', 'st'], 3);
+  assert.deepEqual(restored.usedIdx, [2, 1], 'повреждённый или повторный индекс не отброшен');
+  assert.deepEqual(restored.endings, ['e', 'st'], 'окончание сдвинулось относительно индекса');
+
+  const punctuation = evaluateBuild({
+    answer: 'Was? Ist das?', tokens: ['das', 'Was?', 'Ist'],
+    usedIdx: [1, 2, 0], endings: [], splits: [null, null, null], punctuation: '?',
+  });
+  assert.equal(punctuation.ok, true, 'внутренняя пунктуация или конечный знак потеряны');
+  assert.equal(punctuation.typed, 'Was? Ist das?');
 });
 test('все правила грамматики выдают валидные вопросы; Akkusativ и слабое склонение грамматически корректны', () => {
   assert.equal(GRAMMAR_RULES.length, 11);
@@ -668,9 +860,40 @@ test('окончание отделяется у глаголов корпуса
   assert.deepEqual(splitVerbEnding('dauert'), { stem: 'dauer', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('bekommt'), { stem: 'bekomm', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('fehlt'), { stem: 'fehl', ending: 't', suffix: '' });
+  // Регулярные глаголы из фраз корпуса и написание ß/ss.
+  assert.deepEqual(splitVerbEnding('lerne'), { stem: 'lern', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('bedeutet'), { stem: 'bedeut', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('kostet'), { stem: 'kost', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('heissen'), { stem: 'heiss', ending: 'en', suffix: '' });
+  assert.deepEqual(splitVerbEnding('heißt'), { stem: 'heiß', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('weißt'), { stem: 'weiß', ending: 't', suffix: '' });
+  // Длинные окончания не съедают буквы из основы.
+  assert.deepEqual(splitVerbEnding('bittest'), { stem: 'bitt', ending: 'est', suffix: '' });
+  assert.deepEqual(splitVerbEnding('arbeitete'), { stem: 'arbeit', ending: 'ete', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hattest'), { stem: 'hatt', ending: 'est', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hattet'), { stem: 'hatt', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('machte'), { stem: 'mach', ending: 'te', suffix: '' });
+  assert.deepEqual(splitVerbEnding('machtest'), { stem: 'mach', ending: 'test', suffix: '' });
+  assert.deepEqual(splitVerbEnding('misst'), { stem: 'miss', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('isst'), { stem: 'iss', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('aßen'), { stem: 'aß', ending: 'en', suffix: '' });
+  assert.deepEqual(splitVerbEnding('möchte'), { stem: 'möcht', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('möchten'), { stem: 'möcht', ending: 'en', suffix: '' });
+});
+test('спрягаемые формы распознаются даже без отделяемого окончания', () => {
+  for (const word of ['bist', 'seid', 'ist', 'bin', 'weiß']) {
+    assert.equal(splitVerbEnding(word), null, `${word} не должен иметь выдуманную основу`);
+    assert.equal(isFiniteVerbForm(word), true, `${word} должен быть известной спрягаемой формой`);
+  }
+  assert.equal(isFiniteVerbForm('lerne'), true);
+  assert.equal(isFiniteVerbForm('Essen'), false, 'заглавное существительное не угадано как глагол');
+  assert.equal(isFiniteVerbForm('Kopfschmerzen'), false);
+  assert.equal(isFiniteVerbForm('bitte'), false, 'служебное «bitte» не стало формой bitten');
+  assert.equal(isFiniteVerbForm('möchte'), true);
+  assert.equal(isFiniteVerbForm('möchten'), true);
 });
 test('служебные слова, существительные и неправильные формы не трогаем', () => {
-  for (const word of ['ist', 'hat', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {
+  for (const word of ['ist', 'hat', 'hast', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {
     assert.equal(splitVerbEnding(word), null, `слово ошибочно принято за глагол: ${word}`);
   }
   assert.equal(splitVerbEnding(''), null);
@@ -1102,6 +1325,17 @@ test('сохранённая сессия не дублирует карточк
   store.resetAll();
 });
 
+test('служебные имена не используются как id карточек при восстановлении', () => {
+  for (const id of ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty', 'valueOf']) {
+    const clean = sanitizeQuestion({ kind: 'build', prompt: 'Вопрос', answer: 'Hallo Welt', tokens: ['Hallo', 'Welt'], entryId: id });
+    assert.equal(clean.entryId, '', `служебный id сохранён: ${id}`);
+    let lookupCalled = false;
+    const restored = restoreQuestions([{ kind: 'build', prompt: 'Вопрос', answer: 'Hallo Welt', tokens: ['Hallo', 'Welt'], entryId: id }], () => { lookupCalled = true; return getEntry(id); });
+    assert.equal(lookupCalled, false, `по служебному id выполнен lookup: ${id}`);
+    assert.equal(restored.length, 0, `вопрос с служебным id не должен восстанавливаться: ${id}`);
+  }
+});
+
 test('вписанные окончания сохраняются по позициям слов', () => {
   store.resetAll();
   store.saveActiveSession('test:endings', {
@@ -1154,6 +1388,33 @@ test('усилители zu / sehr / so объяснены в подсказка
   assert.match(soSehr.tip, /сильно/i, 'so sehr не объяснено как «так сильно»');
   // Значения не должны склеиваться: «слишком» и «очень» — разные слова.
   assert.notEqual(zu.ru, sehr.ru);
+});
+
+test('ловушки и один повтор сохраняются в незавершённой сессии', () => {
+  store.resetAll();
+  const question = {
+    kind: 'build', prompt: 'Соберите фразу', answer: 'Hallo Welt',
+    tokens: ['Welt', 'Hallo', 'die'], distractorTokens: ['die'],
+    questionId: 'question-1', retryOf: 'question-1', isRetry: true,
+    retryCount: 1, retryScheduled: true,
+  };
+  store.saveActiveSession('test:retry', {
+    kind: 'drill', mode: 'build', title: 'Сборка', idx: 1, correct: 0, answered: 1,
+    mistakes: [], retryBuildOnce: true, questions: [question],
+  });
+  const saved = store.getActiveSession('test:retry');
+  assert.equal(saved.retryBuildOnce, true);
+  assert.deepEqual(saved.questions[0].distractorTokens, ['die']);
+  assert.equal(saved.questions[0].questionId, 'question-1');
+  assert.equal(saved.questions[0].retryOf, 'question-1');
+  assert.equal(saved.questions[0].isRetry, true);
+  assert.equal(saved.questions[0].retryCount, 1);
+  assert.equal(saved.questions[0].retryScheduled, true);
+  const restored = restoreQuestions(saved.questions, () => null);
+  assert.equal(restored[0].retryOf, 'question-1', 'повтор потерял связь с исходным вопросом');
+  assert.deepEqual(restored[0].tokens, ['Welt', 'Hallo', 'die']);
+  store.clearActiveSession('test:retry');
+  store.resetAll();
 });
 
 test('в окне strong verb показывается перевод wehtun', () => {

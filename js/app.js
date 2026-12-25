@@ -39,6 +39,7 @@ const NAV = [
     ['quiz', 'quiz', 'Квиз'],
     ['typing', 'keyboard', 'Ввод текста'],
     ['build', 'blocks', 'Сборка фразы'],
+    ['satzbau', 'blocks', 'Satzbau · преобразования'],
     ['dictation', 'headphones', 'Диктант'],
     ['article', 'palette', 'Артикли'],
     ['plural', 'repeat', 'Мн. число'],
@@ -172,10 +173,11 @@ const ctx = {
     const run = () => {
       const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, pool, Math.min(15, pool.length), {
         pool: allEntries(getState().custom),
+        withTraps: mode === 'build',
       });
       if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
       ctx.cleanup?.();
-      runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
+      runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, retryBuildOnce: mode === 'build', backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
     };
     run();
   },
