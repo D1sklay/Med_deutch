@@ -438,9 +438,20 @@ test('окончание отделяется у глаголов корпуса
   assert.deepEqual(splitVerbEnding('verstehe'), { stem: 'versteh', ending: 'e', suffix: '' });
   assert.deepEqual(splitVerbEnding('arbeite,'), { stem: 'arbeit', ending: 'e', suffix: ',' });
   assert.deepEqual(splitVerbEnding('trinken.'), { stem: 'trink', ending: 'en', suffix: '.' });
+  // Неправильные глаголы со сменой основы тоже дают задание на окончание.
+  assert.deepEqual(splitVerbEnding('gibt'), { stem: 'gib', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('fährt'), { stem: 'fähr', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('nimmt'), { stem: 'nimm', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hatte'), { stem: 'hatt', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hatten'), { stem: 'hatt', ending: 'en', suffix: '' });
+  assert.deepEqual(splitVerbEnding('wurde'), { stem: 'wurd', ending: 'e', suffix: '' });
+  // Глаголы, которые есть во фразах корпуса, но не заведены отдельными карточками.
+  assert.deepEqual(splitVerbEnding('dauert'), { stem: 'dauer', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('bekommt'), { stem: 'bekomm', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('fehlt'), { stem: 'fehl', ending: 't', suffix: '' });
 });
 test('служебные слова, существительные и неправильные формы не трогаем', () => {
-  for (const word of ['ist', 'hat', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'nimmt', 'gibt', 'fährt', 'kann']) {
+  for (const word of ['ist', 'hat', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {
     assert.equal(splitVerbEnding(word), null, `слово ошибочно принято за глагол: ${word}`);
   }
   assert.equal(splitVerbEnding(''), null);

@@ -165,9 +165,16 @@ await check('сборка фразы: конечный знак отдельно
   assert.ok([...host.querySelectorAll('#tokens [data-ti]')].every((button) => !button.textContent.includes('?')));
   for (const word of parts.words) {
     const button = [...host.querySelectorAll('#tokens [data-ti]')]
-      .find((item) => item.textContent === word && !item.classList.contains('used'));
+      .find((item) => !item.classList.contains('used') && word.startsWith(item.textContent.replace(/…/g, '')));
     assert.ok(button, `не найден токен ${word}`);
     button.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  // Глагол «dauert» приходит основой: дописываем окончание, чтобы проверить сборку.
+  for (const input of [...host.querySelectorAll('[data-ending-pos]')]) {
+    const pos = Number(input.dataset.endingPos);
+    const stem = host.querySelector(`#slot [data-slot-pos="${pos}"]`).textContent.trim();
+    input.value = parts.words[pos].slice(stem.length).replace(/[.,;:!?…]+$/, '');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
   }
   assert.equal(host.querySelector('#slot [data-build-punctuation]')?.textContent, '?');
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));

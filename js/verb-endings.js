@@ -9,15 +9,37 @@
  *  • заглавные слова не трогаем — в немецком они почти всегда существительные
  *    (или начало фразы, где существительное и глагол не отличить);
  *  • основу берём только у глаголов корпуса, а у известных неправильных
- *    глаголов дополнительно сверяем слово с реальными формами парадигмы;
- *  • притяжательные основы (mein, dein, kein …) исключаем: «meinen» — это
- *    форма артикля, а не глагол.
+ *    глаголов сверяемся с реальными формами парадигмы (gibt, fährt, nimmt);
+ *  • причастия и притяжательные основы (mein, dein, kein …) исключаем:
+ *    «verloren» — причастие, а «meinen» — форма артикля, а не глагол.
  */
 import { VOCAB } from './data/index.js';
 import { IRREGULAR_VERBS } from './data/verb-forms.js';
 
 /** Окончания, которые отделяем: презенс, прошедшее время и Konjunktiv II слабых глаголов. */
 const ENDINGS = Object.freeze(['test', 'est', 'ten', 'tet', 'st', 'et', 'en', 'te', 'e', 't', 'n']);
+
+/** Личные окончания по лицам: так у неправильного глагола находится «своя» основа. */
+const PERSON_ENDINGS = Object.freeze({
+  present: {
+    ich: ['e'],
+    du: ['st', 'est'],
+    'er/sie/es': ['t', 'et'],
+    wir: ['en', 'n'],
+    ihr: ['t', 'et'],
+    'sie/Sie': ['en', 'n'],
+  },
+  // В прошедшем времени основа уже содержит -t- (hatt-, wurd-, konnt-),
+  // поэтому окончание ищем от короткого к длинному: «hatt» + «e», «hatt» + «en».
+  preterite: {
+    ich: ['e', 'te', 'ete'],
+    du: ['est', 'st', 'test'],
+    'er/sie/es': ['e', 'te', 'ete'],
+    wir: ['en', 'ten', 'eten'],
+    ihr: ['et', 't', 'tet'],
+    'sie/Sie': ['en', 'ten', 'eten'],
+  },
+});
 
 /** Основы, которые чаще бывают артиклем/местоимением, чем глаголом. */
 const POSSESSIVE_BASES = new Set(['mein', 'dein', 'kein', 'unser', 'euer', 'ihr']);
@@ -29,6 +51,8 @@ const TRAILING_PUNCTUATION = /[.,;:!?…"'„“»)\]]+$/u;
 const nonVerbWords = new Set();
 /** основа → набор реальных форм неправильного глагола (или null для регулярной модели). */
 const verbBases = new Map();
+/** реальная форма неправильного глагола → окончание, которое у неё можно отделить. */
+const knownForms = new Map();
 
 const baseOf = (infinitive) => {
   const inf = String(infinitive || '').trim().toLowerCase();
@@ -38,34 +62,66 @@ const baseOf = (infinitive) => {
   return '';
 };
 
-function registerVerb(infinitive, forms) {
+/** Формы парадигмы, у которых можно отделить личное окончание. */
+function finiteForms(paradigm, participle) {
+  const result = [];
+  const skip = new Set([String(participle || '').trim().toLowerCase()].filter(Boolean));
+  for (const tense of ['present', 'preterite']) {
+    const byPerson = paradigm?.[tense] || {};
+    for (const [person, rawForm] of Object.entries(byPerson)) {
+      const form = String(rawForm || '').trim().toLowerCase();
+      // Отделяемые приставки (ruft an) не трогаем: их место в предложении особенное.
+      if (!form || form.includes(' ') || skip.has(form)) continue;
+      for (const ending of PERSON_ENDINGS[tense][person] || []) {
+        if (form.endsWith(ending) && form.length - ending.length >= 3) {
+          result.push([form, ending]);
+          break;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+function registerVerb(infinitive, paradigm, participle) {
   const base = baseOf(infinitive);
   if (base.length < 3) return;
-  const knownForms = forms
-    ? new Set(forms.filter(Boolean).map((form) => String(form).toLowerCase()))
-    : null;
+  const forms = paradigm ? finiteForms(paradigm, participle) : [];
+  const known = forms.length ? new Set(forms.map(([form]) => form)) : null;
   // Проверенная парадигма неправильного глагола важнее общей модели.
-  if (!verbBases.has(base) || (verbBases.get(base) === null && knownForms)) {
-    verbBases.set(base, knownForms);
+  if (!verbBases.has(base) || (verbBases.get(base) === null && known)) {
+    verbBases.set(base, known);
+  }
+  // У неправильных глаголов основа меняется (gibt, fährt, nimmt), поэтому
+  // окончание ищем прямо в реальной форме: так «gib…» тоже становится заданием.
+  for (const [form, ending] of forms) {
+    if (!knownForms.has(form)) knownForms.set(form, ending);
   }
 }
 
 for (const entry of VOCAB) {
-  if (entry.type === 'verb') continue;
-  if (entry.type === 'noun') continue;
+  if (entry.type === 'noun' || entry.type === 'verb') continue;
   const value = String(entry.de || '').trim().toLowerCase();
   if (value) nonVerbWords.add(value);
 }
 
 for (const entry of VOCAB) {
-  if (entry.type === 'verb') registerVerb(entry.de, null);
+  if (entry.type === 'verb') registerVerb(entry.de, null, null);
 }
 
+/**
+ * Частые глаголы, которые встречаются во фразах корпуса, но не заведены
+ * отдельными карточками («dauert», «bekommt», «fehlt Ihnen?»). Без них эти
+ * глаголы оставались бы в полной форме и задание терялось.
+ */
+const EXTRA_VERBS = [
+  'bekommen', 'dauern', 'passieren', 'setzen', 'befinden', 'verordnen',
+  'klagen', 'fehlen', 'klingen', 'aussehen', 'zunehmen', 'schwitzen', 'niesen',
+];
+for (const infinitive of EXTRA_VERBS) registerVerb(infinitive, null, null);
+
 for (const verb of IRREGULAR_VERBS) {
-  registerVerb(verb.infinitive, [
-    ...Object.values(verb.present || {}),
-    ...Object.values(verb.preterite || {}),
-  ]);
+  registerVerb(verb.infinitive, verb, verb.participle);
 }
 
 /** Делит слово на основу, окончание и хвостовую пунктуацию; null — если слово не глагол. */
@@ -81,14 +137,25 @@ export function splitVerbEnding(token) {
   const lower = core.toLowerCase();
   if (nonVerbWords.has(lower)) return null;
 
+  // Неправильный глагол: окончание известно из парадигмы («gib…» + «t»).
+  if (knownForms.has(lower)) {
+    const ending = knownForms.get(lower);
+    return {
+      stem: core.slice(0, core.length - ending.length),
+      ending: core.slice(core.length - ending.length),
+      suffix,
+    };
+  }
+
   for (const ending of ENDINGS) {
     if (!lower.endsWith(ending)) continue;
     const base = lower.slice(0, lower.length - ending.length);
     if (base.length < 3) continue;
     if (POSSESSIVE_BASES.has(base)) continue;
     if (!verbBases.has(base)) continue;
-    const knownForms = verbBases.get(base);
-    if (knownForms && !knownForms.has(lower)) continue;
+    const known = verbBases.get(base);
+    // У неправильного глагола принимаем только реальные формы парадигмы.
+    if (known && !known.has(lower)) continue;
     return {
       stem: core.slice(0, base.length),
       ending: core.slice(base.length),
