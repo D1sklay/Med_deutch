@@ -334,11 +334,22 @@ export function getStreak(stats = state.stats, now = new Date()) {
   return (stats.lastDay === today || stats.lastDay === yesterday) ? stats.streak : 0;
 }
 
+// Наши сохранения всегда содержат хотя бы одно из этих полей. Пустой объект
+// `{}` (или чужой JSON) не должен приниматься за прогресс: иначе он выглядел как
+// «валидное состояние по умолчанию», и до резервной копии дело не доходило.
+const STATE_KEYS = [
+  'version', 'srs', 'mistakes', 'grammarMistakes', 'stats', 'doneLessons',
+  'doneDialogues', 'doneTexts', 'custom', 'favorites', 'settings', 'activeSessions',
+];
+
+export const isRecognizableState = (parsed) =>
+  isPlainObject(parsed) && STATE_KEYS.some((key) => Object.prototype.hasOwnProperty.call(parsed, key));
+
 function parseStoredKey(key) {
   const raw = localStorage.getItem(key);
   if (!raw) return null;
   const parsed = JSON.parse(raw);
-  if (!isPlainObject(parsed)) return null;
+  if (!isRecognizableState(parsed)) return null;
   return sanitizeState(parsed);
 }
 
@@ -346,16 +357,19 @@ let state = load();
 
 export function load() {
   try {
-    return parseStoredKey(KEY) || defaults();
+    const main = parseStoredKey(KEY);
+    if (main) return main;
   } catch (e) {
     console.warn('Не удалось прочитать прогресс:', e);
-    const bak = readBackup();
-    if (bak) {
-      console.warn(`Прогресс восстановлен из резервной копии (${bak.key})`);
-      return bak.state;
-    }
-    return defaults();
   }
+  // Основного сохранения нет или оно не наше (пустой/битый JSON) — пробуем
+  // резервные копии, а не молча отдаём пустое состояние по умолчанию.
+  const bak = readBackup();
+  if (bak) {
+    console.warn(`Прогресс восстановлен из резервной копии (${bak.key})`);
+    return bak.state;
+  }
+  return defaults();
 }
 
 export function save() {

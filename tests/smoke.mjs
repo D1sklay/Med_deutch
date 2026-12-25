@@ -1605,6 +1605,31 @@ await check('продолжение сборки фразы возвращает
   store.resetAll();
   go('home');
 });
+await check('пустой JSON не считается прогрессом: берётся резервная копия', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const KEY = 'deutsch_klinik_state_v1';
+  const BACKUP = KEY + '_backup';
+  const BACKUP_PREV = KEY + '_backup_prev';
+  const savedCells = new Map([[KEY, localStorage.getItem(KEY)], [BACKUP, localStorage.getItem(BACKUP)], [BACKUP_PREV, localStorage.getItem(BACKUP_PREV)]]);
+  try {
+    const good = JSON.parse(JSON.stringify(store.getState()));
+    good.stats.totalAnswers = 42;
+    good.stats.totalCorrect = 30;
+    localStorage.setItem(BACKUP_PREV, JSON.stringify(good));
+    localStorage.setItem(BACKUP, '{}');
+    localStorage.setItem(KEY, '{}');
+    const loaded = store.load();
+    assert.equal(loaded.stats.totalAnswers, 42, 'резервная копия не подхвачена при пустом основном ключе');
+    const bak = store.readBackup();
+    assert.equal(bak?.state.stats.totalAnswers, 42, 'readBackup вернул пустую копию вместо предыдущей');
+    assert.equal(store.isRecognizableState({}), false, 'пустой объект считается нашим сохранением');
+    assert.equal(store.isRecognizableState({ stats: {} }), true, 'наше сохранение не распознано');
+  } finally {
+    for (const [key, value] of savedCells) {
+      if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+    }
+  }
+});
 await check('карточки: после выпадения карточки из очереди индекс пересчитывается', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   const { VOCAB, BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
