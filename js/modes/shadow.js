@@ -2,7 +2,7 @@ import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, pro
 import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
 import { selectPrioritizedEntries } from '../exercises.js';
-import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, beep, stopSpeaking } from '../audio.js';
+import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, speechRecognitionContextError, beep, stopSpeaking } from '../audio.js';
 import { recordAnswer, schedule, clearMistake, addMistake, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 
 export function renderShadow(root, ctx) {
@@ -15,6 +15,10 @@ export function renderShadow(root, ctx) {
     const entries = currentEntries(ctx);
     const saved = getActiveSession('shadow');
     const box = root.querySelector('#resultsMount');
+    const micSupported = speechRecognitionAvailable() && !speechRecognitionContextError();
+    const micBadge = micSupported
+      ? `<span class="pill">${icon('mic')} микрофон проверится при нажатии</span>`
+      : '<span class="pill warn">самопроверка без микрофона</span>';
     box.innerHTML = `<div class="card">
       <div class="row">
         <label class="small muted">Материал
@@ -26,7 +30,7 @@ export function renderShadow(root, ctx) {
         </label>
         <button class="btn primary" id="startBtn" ${entries.length ? '' : 'disabled'}>${icon('play')} Начать (12 фраз)</button>
         ${saved ? '<button class="btn sm ghost" id="resumeShadowBtn">Продолжить незавершённый раунд</button>' : ''}
-        ${speechRecognitionAvailable() ? `<span class="pill ok">${icon('mic')} микрофон доступен</span>` : '<span class="pill warn">без микрофона — доступна самопроверка</span>'}
+        ${micBadge}
       </div>
     </div>`;
     box.querySelector('#startBtn').addEventListener('click', () => {
@@ -75,7 +79,7 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
   let i = restored ? Math.min(restored.i, items.length) : 0;
   let done = restored ? restored.done : 0;
   let comparing = false, lastResult = null, selfRated = false, gen = 0;
-  const hasMic = speechRecognitionAvailable();
+  const hasMic = speechRecognitionAvailable() && !speechRecognitionContextError();
   if (i >= items.length) { clearActiveSession(sessionKey); return backFn(root, ctx); }
 
   function persist() {
@@ -115,9 +119,9 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
           ${speakBtn(item.text, ctx, { slow: true, label: `${icon('volume')} Медленно`, title: 'Медленно' })}
           ${speakBtn(item.text, ctx, { label: `${icon('volume')} Обычно`, title: 'Обычная скорость' })}
           <button class="btn primary" id="micBtn"${hasMic ? '' : ' disabled'}>${icon('mic')} ${hasMic ? 'Сказать' : 'Микрофон недоступен'}</button>
-          ${!hasMic ? '<button class="btn" id="selfCheckBtn">Оценить себя</button>' : ''}
+          <button class="btn ghost" id="selfCheckBtn">Оценить себя</button>
         </div>
-        <div id="micResult" style="margin-top:14px"></div>
+        <div id="micResult" style="margin-top:14px">${hasMic ? '<div class="tiny muted">Наличие речевого API не гарантирует работу микрофона — статус появится после запуска.</div>' : ''}</div>
         <div id="rateSlot" style="margin-top:16px"></div>
       </div>
       <div class="row small muted" style="justify-content:center;margin-top:10px">
@@ -128,7 +132,11 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
     bindSpeak(root, ctx);
     root.querySelector('#backShadow').addEventListener('click', () => backFn(root, ctx));
     root.querySelector('#micBtn').addEventListener('click', () => listen(curGen));
-    root.querySelector('#selfCheckBtn')?.addEventListener('click', () => showRate());
+    root.querySelector('#selfCheckBtn')?.addEventListener('click', () => {
+      cancelRecognition();
+      comparing = false;
+      showRate();
+    });
     if (!hasMic) showRate();
     ctx.autoSpeak(item.text, true);
     root.onkeydown = (e) => {
@@ -150,8 +158,19 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
     const item = items[i];
     const box = root.querySelector('#micResult');
     if (!box) { comparing = false; return; }
-    box.innerHTML = '<div class="pill warn">Слушаю… скажите фразу</div>';
+    box.innerHTML = '<div class="pill warn" role="status">Слушаю… скажите фразу</div>';
     recognize({
+      timeout: ctx.recognitionTimeout,
+      onStatus: (status) => {
+        if (curGen !== gen || status.state === 'error') return;
+        const resBox = root.querySelector('#micResult');
+        if (!resBox) return;
+        if (status.state === 'listening') {
+          resBox.innerHTML = '<div class="pill ok" role="status">Микрофон включён — говорите</div>';
+        } else if (status.state === 'speaking') {
+          resBox.innerHTML = '<div class="pill" role="status">Слышу речь…</div>';
+        }
+      },
       onResult: (heard) => {
         if (curGen !== gen) return;
         settled = true;
@@ -174,7 +193,7 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
         settled = true;
         comparing = false;
         const resBox = root.querySelector('#micResult');
-        if (resBox) resBox.innerHTML = `<div class="small muted">${esc(msg)}</div>`;
+        if (resBox) resBox.innerHTML = `<div class="small" role="alert">${esc(msg)}</div><div class="tiny muted" style="margin-top:5px">Можно сразу оценить повторение вручную ниже.</div>`;
         showRate();
       },
       onEnd: () => {
@@ -182,7 +201,7 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
         comparing = false;
         if (!settled) {
           const resBox = root.querySelector('#micResult');
-          if (resBox) resBox.innerHTML = '<div class="small muted">Речь не распознана. Попробуйте сказать чётче или выберите оценку вручную ниже.</div>';
+          if (resBox) resBox.innerHTML = '<div class="small muted" role="status">Речь не распознана. Попробуйте сказать чётче или выберите оценку вручную ниже.</div>';
           showRate();
         }
       },

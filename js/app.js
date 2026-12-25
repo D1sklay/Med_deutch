@@ -111,8 +111,10 @@ const ctx = {
       onError: (message, meta) => {
         updateSpeechStatus();
         // Автоозвучка не должна засыпать пользователя toast'ами после каждого
-        // переключения карточки; явный нажатый тест всегда показывает ошибку.
-        if (!meta?.auto) ctx.toast(message, 5200);
+        // переключения карточки. Блокировка касанием — исключение: без
+        // подсказки Mi Browser останется с тишиной и непонятным состоянием.
+        const playbackBlocked = meta?.playbackError?.name === 'NotAllowedError';
+        if (!meta?.auto || playbackBlocked) ctx.toast(message, playbackBlocked ? 7000 : 5200);
         options.onError?.(message, meta);
       },
     });

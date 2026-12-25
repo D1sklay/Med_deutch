@@ -35,6 +35,9 @@ export const ONLINE_ENDPOINTS = Object.freeze([
 let voicesCache = [];
 let audioElement = null;
 let audioUnlocked = false;
+let unlockInProgress = false;
+let unlockGeneration = 0;
+let unlockCleanup = null;
 let nativePrimed = false;
 let iosPrimeUtterance = null;
 let hasGesture = false;
@@ -162,6 +165,17 @@ function ensureAudioElement() {
   // index.html дополнительно защищает все остальные ресурсы страницы.
   try { audioElement.referrerPolicy = 'no-referrer'; } catch (_) { /* noop */ }
   try { audioElement.setAttribute?.('referrerpolicy', 'no-referrer'); } catch (_) { /* noop */ }
+  // Некоторые Android WebView лучше воспроизводят media element, который
+  // находится в документе, а не только объект, созданный через new Audio().
+  // Элемент без controls не занимает место на экране.
+  const w = win();
+  try {
+    if (w?.document?.body && !audioElement.parentNode
+      && typeof w.document.body.appendChild === 'function') {
+      audioElement.setAttribute?.('aria-hidden', 'true');
+      w.document.body.appendChild(audioElement);
+    }
+  } catch (_) { /* DOM необязателен для HTMLAudio */ }
   return audioElement;
 }
 
@@ -183,37 +197,102 @@ function unlockAudio() {
   if (win()?.__dkAudioCtx) resumeAudioContext();
   const a = ensureAudioElement();
   if (!a || typeof a.play !== 'function') return false;
-  if (audioUnlocked) return true;
+  if (audioUnlocked || unlockInProgress) return true;
+
+  const generation = ++unlockGeneration;
+  let settled = false;
+  let silentSrc = '';
+  let cleanup = () => {};
+  const isCurrentUnlock = () => generation === unlockGeneration && a.src === silentSrc;
+  const finishFailed = () => {
+    if (settled || !isCurrentUnlock()) return;
+    settled = true;
+    unlockInProgress = false;
+    audioUnlocked = false;
+    cleanup();
+    if (unlockCleanup === cleanup) unlockCleanup = null;
+  };
+  const markUnlocked = () => {
+    // Promise play() и событие playing подтверждают запуск только если
+    // навигация/переключение src не отменили этот silent-запрос.
+    if (settled || !isCurrentUnlock() || a.paused === true) return;
+    settled = true;
+    unlockInProgress = false;
+    audioUnlocked = true;
+    cleanup();
+    if (unlockCleanup === cleanup) unlockCleanup = null;
+  };
+  const onPlaying = () => markUnlocked();
+  const onError = () => finishFailed();
+  const onPlayRejected = () => finishFailed();
+
   try {
     a.pause?.();
     a.src = SILENT_WAV;
-    const silentSrc = a.src;
+    silentSrc = a.src;
+    try { a.load?.(); } catch (_) { /* старый WebView */ }
     try { a.playbackRate = 1; } catch (_) { /* старый WebView */ }
+    if (typeof a.addEventListener === 'function') {
+      a.addEventListener('playing', onPlaying);
+      a.addEventListener('error', onError);
+      cleanup = () => {
+        a.removeEventListener?.('playing', onPlaying);
+        a.removeEventListener?.('error', onError);
+      };
+    } else {
+      const previousPlaying = a.onplaying;
+      const previousError = a.onerror;
+      a.onplaying = onPlaying;
+      a.onerror = onError;
+      cleanup = () => {
+        if (a.onplaying === onPlaying) a.onplaying = previousPlaying;
+        if (a.onerror === onError) a.onerror = previousError;
+      };
+    }
+    unlockCleanup = cleanup;
+    unlockInProgress = true;
     const result = a.play();
-    // Не ждём Promise: на iOS именно синхронный play() в жесте сохраняет
-    // право на последующее воспроизведение после сетевого fallback.
-    audioUnlocked = true;
-    result?.catch?.(() => {
-      // Если src уже сменился на MP3, это не ошибка разблокировки.
-      if (a.src === silentSrc) audioUnlocked = false;
-    });
+    // Не помечаем разблокировку успешной до playing/Promise. Иначе canceled
+    // или NotAllowedError на Mi Browser навсегда отключает повторную попытку.
+    if (result && typeof result.then === 'function') {
+      result.then(() => {
+        if (isCurrentUnlock() && a.paused !== true) markUnlocked();
+      }, onPlayRejected);
+    }
     return true;
   } catch (_) {
+    unlockInProgress = false;
     audioUnlocked = false;
+    cleanup();
+    if (unlockCleanup === cleanup) unlockCleanup = null;
     return false;
   }
 }
 
-function flushPendingAuto() {
+function invalidateAudioUnlock() {
+  unlockGeneration++;
+  unlockInProgress = false;
+  const cleanup = unlockCleanup;
+  unlockCleanup = null;
+  try { cleanup?.(); } catch (_) { /* noop */ }
+}
+
+function flushPendingAuto(immediate = false) {
   const req = pendingAuto;
   if (!req || !hasGesture) return;
   pendingAuto = null;
-  // Даём click обработчику возможности сразу запросить другую фразу. Такой
-  // explicit запрос отменит pendingAuto и этот таймер ничего не озвучит.
-  setTimeout(() => {
+  const start = () => {
     if (pendingAuto || activeRequest !== req || req.cancelled) return;
     startRequest(req);
-  }, 80);
+  };
+  if (immediate) {
+    // На строгих Android-браузерах отложенный play() после таймера запрещён.
+    // Обычное касание вне кнопки озвучки запускает отложенную фразу сразу.
+    start();
+    return;
+  }
+  // Кнопка озвучки сама вызовет explicit speak() и отменит pendingAuto.
+  setTimeout(start, 80);
 }
 
 function primeNativeIOS() {
@@ -260,7 +339,11 @@ export function primeSpeech(event) {
     // жест должен повторить разблокировку, а не пропустить её навсегда.
     primeNativeIOS();
     unlockAudio();
-    if (first) flushPendingAuto();
+    if (first) {
+      const target = event?.target;
+      const explicitSpeech = target?.closest?.('[data-speak], #speechStatus');
+      flushPendingAuto(!explicitSpeech);
+    }
   } else if (win()?.__dkAudioCtx) {
     resumeAudioContext();
   }
@@ -355,7 +438,13 @@ function settleRequest(req, ok, message = '') {
   setStatus(ok ? 'ready' : 'error', ok ? req.engine : '', ok ? '' : message);
   try { req.onEnd?.(); } catch (_) { /* callback не должен ломать озвучку */ }
   if (!ok) {
-    try { req.onError?.(message, { auto: req.auto, engine: req.engine }); } catch (_) { /* noop */ }
+    try {
+      req.onError?.(message, {
+        auto: req.auto,
+        engine: req.engine,
+        playbackError: req.playbackError ? { ...req.playbackError } : null,
+      });
+    } catch (_) { /* noop */ }
   }
   return ok;
 }
@@ -532,11 +621,21 @@ function playAudioUrl(req, url, text) {
     let startupTimer = null;
     let totalTimer = null;
     let playing = false;
-    const onEnded = () => done(true);
-    const onError = () => done(false);
+    const sourceIsCurrent = () => String(a.src || '') === String(url);
+    const onEnded = () => {
+      if (sourceIsCurrent()) done(true);
+    };
+    const onError = () => {
+      if (!sourceIsCurrent()) return;
+      req.playbackError = { name: 'MediaError', code: a.error?.code || null };
+      done(false);
+    };
     const onPlaying = () => {
-      if (settled || !isCurrent(req)) return;
+      if (settled || !isCurrent(req) || !sourceIsCurrent()) return;
       playing = true;
+      audioUnlocked = true;
+      unlockInProgress = false;
+      req.playbackError = null;
       if (startupTimer) clearTimeout(startupTimer);
       startupTimer = null;
       setStatus('playing', 'online', 'Интернет-MP3');
@@ -557,8 +656,8 @@ function playAudioUrl(req, url, text) {
       if (settled) return;
       settled = true;
       clear();
-      if (!ok && activeRequest === req) {
-        // Поздняя ошибка старого запроса не должна остановить новую фразу,
+      if (!ok && activeRequest === req && sourceIsCurrent()) {
+        // Поздняя ошибка старого src не должна остановить новую фразу,
         // которая уже использует тот же HTMLAudio-элемент.
         try { a.pause?.(); } catch (_) { /* noop */ }
       }
@@ -566,12 +665,19 @@ function playAudioUrl(req, url, text) {
       resolve(ok);
     };
     const requestCleanup = () => done(false);
-    const onPlayRejected = () => {
+    const onPlayRejected = (error) => {
+      if (settled) return;
+      if (!isCurrent(req) || !sourceIsCurrent()) { done(false); return; }
+      req.playbackError = {
+        name: error?.name || 'PlayError',
+        message: String(error?.message || ''),
+      };
       if (activeRequest === req) audioUnlocked = false;
       done(false);
     };
 
     req.cleanup = requestCleanup;
+    req.playbackError = null;
     const listen = () => {
       if (typeof a.addEventListener === 'function') {
         a.addEventListener('ended', onEnded);
@@ -586,19 +692,30 @@ function playAudioUrl(req, url, text) {
     // Отдельный короткий таймаут не даёт offline-запросу блокировать fallback;
     // общий таймаут учитывает длину и скорость уже играющей фразы.
     startupTimer = setTimeout(() => {
-      if (!playing && !settled) done(false);
+      if (!playing && !settled) {
+        req.playbackError = { name: 'TimeoutError' };
+        done(false);
+      }
     }, 8000);
     const timeout = Math.min(45000, Math.max(12000, 5000 + (String(text || '').length * 150) / req.rate));
-    totalTimer = setTimeout(() => done(false), timeout);
+    totalTimer = setTimeout(() => {
+      if (!settled) req.playbackError = { name: 'TimeoutError' };
+      done(false);
+    }, timeout);
 
     try {
       a.pause?.();
       if (settled) return;
       // pause() относится к прежнему src; слушаем события уже после него.
       listen();
+      if (unlockInProgress) invalidateAudioUnlock();
       a.src = url;
+      // Mi Browser и старые WebView надёжнее перезагружают ресурс после
+      // замены silent WAV на сетевой MP3, чем полагаются только на src setter.
+      try { a.load?.(); } catch (_) { /* src assignment уже достаточно */ }
       if (settled) return;
       a.volume = 1;
+      try { a.muted = false; } catch (_) { /* noop */ }
       try { a.playbackRate = req.rate; } catch (_) { try { a.playbackRate = 1; } catch (_) { /* noop */ } }
       const result = a.play();
       // Promise play() resolve означает, что браузер начал воспроизведение;
@@ -606,7 +723,10 @@ function playAudioUrl(req, url, text) {
       if (result && typeof result.then === 'function') {
         result.then(() => { if (!settled) onPlaying(); }, onPlayRejected);
       }
-    } catch (_) {
+    } catch (error) {
+      if (sourceIsCurrent()) {
+        req.playbackError = { name: error?.name || 'PlayError', message: String(error?.message || '') };
+      }
       done(false);
     }
   });
@@ -661,6 +781,16 @@ function errorMessage(engine, attempted) {
     : 'Не удалось озвучить фразу. Проверьте звук, немецкий голос de-DE и подключение к интернету.';
 }
 
+function requestErrorMessage(req, engine, attempted) {
+  if (req.playbackError?.name === 'NotAllowedError') {
+    return 'Браузер заблокировал звук без касания. Нажмите на кнопку озвучки ещё раз — это прямое касание разрешит воспроизведение.';
+  }
+  if (req.playbackError?.name === 'MediaError') {
+    return 'Не удалось загрузить интернет-MP3. Проверьте интернет и повторите нажатие; можно выбрать системный немецкий голос.';
+  }
+  return errorMessage(engine, attempted);
+}
+
 async function runRequest(req) {
   if (!isCurrent(req)) return false;
   setStatus('loading', req.engine === 'auto' ? '' : req.engine, req.auto && !hasGesture ? 'Нажмите на экран для включения звука' : 'Подготовка озвучки…');
@@ -690,6 +820,16 @@ async function runRequest(req) {
   };
 
   try {
+    // Явный интернет-режим не должен проходить через await системного TTS:
+    // Mi Browser требует play() синхронно внутри касания. Вызов tryOnline()
+    // запускает speakOnline()/playAudioUrl() до первого await.
+    if (engine === 'online') {
+      if (!onlineAllowed) return settleRequest(req, false, errorMessage(engine, attempted));
+      const ok = await tryOnline();
+      if (!isCurrent(req)) return false;
+      return settleRequest(req, ok, ok ? '' : requestErrorMessage(req, engine, attempted));
+    }
+
     // На Android пустой getVoices() — типичная причина полной тишины. Не
     // тратим 2,5 с на зависший системный движок: сначала быстрый MP3, а если
     // сеть недоступна, всё равно пробуем системный de-DE по utterance.lang.
@@ -712,17 +852,17 @@ async function runRequest(req) {
       if (ok) return settleRequest(req, true);
     }
 
-    return settleRequest(req, false, errorMessage(engine, attempted));
+    return settleRequest(req, false, requestErrorMessage(req, engine, attempted));
   } catch (error) {
     console.warn('TTS fallback:', error?.message || error);
-    return settleRequest(req, false, errorMessage(engine, attempted));
+    return settleRequest(req, false, requestErrorMessage(req, engine, attempted));
   }
 }
 
 function runRequestSafely(req) {
   return runRequest(req).catch((error) => {
     console.warn('TTS request:', error?.message || error);
-    return isCurrent(req) ? settleRequest(req, false, errorMessage(req.engine, true)) : false;
+    return isCurrent(req) ? settleRequest(req, false, requestErrorMessage(req, req.engine, true)) : false;
   });
 }
 
@@ -742,11 +882,12 @@ export function speakAsync(text, options = {}) {
   if (!auto) hasGesture = true;
   // Отменяем активную и отложенную автоозвучку до создания нового запроса.
   cancelActiveRequests();
-  // На iOS прайминг делаем уже после cancel() старой речи, чтобы тихая
-  // utterance не вставалась между старой и новой фразой.
-  if (!auto) primeNativeIOS();
-
   const requestedEngine = ['auto', 'system', 'online'].includes(options.engine) ? options.engine : 'auto';
+  // На iOS прайминг делаем уже после cancel() старой речи, чтобы тихая
+  // utterance не вставалась между старой и новой фразой. Для явного MP3 он
+  // не нужен и может только заблокировать синхронный play() в касании.
+  if (!auto && requestedEngine !== 'online') primeNativeIOS();
+
   const req = {
     token: ++speechToken,
     text: clean,
@@ -761,11 +902,13 @@ export function speakAsync(text, options = {}) {
     nativeStarted: false,
     cancelled: false,
     settled: false,
+    playbackError: null,
     resolve: resolvePromise,
     completion: null,
     // После cancel() старой системной речи mobile browser часто теряет
-    // следующую utterance, если speak() вызвать в том же тике.
-    startDelay: hadNative && isMobile() ? 80 : 0,
+    // следующую utterance, если speak() вызвать в том же тике. Явный MP3
+    // не откладываем: это ломает user gesture на Mi Browser.
+    startDelay: hadNative && isMobile() && requestedEngine !== 'online' ? 80 : 0,
   };
   activeRequest = req;
 
@@ -819,6 +962,13 @@ export function stopSpeaking() {
   // нужен. Но iOS-прайм может играть отдельно от pending/online запроса.
   if ((!hadTrackedRequest || !hadTrackedUtterance) && s && (s.speaking || s.pending)) {
     try { s.cancel(); } catch (_) { /* noop */ }
+  }
+  const audioSrc = String(audioElement?.src || '');
+  if (unlockInProgress && (!audioSrc || audioSrc.startsWith('data:'))) {
+    // Навигация может отменить silent play() до его Promise. Не сохраняем
+    // фиктивный unlocked: следующее касание заново разблокирует элемент.
+    audioUnlocked = false;
+    invalidateAudioUnlock();
   }
   try { audioElement?.pause?.(); } catch (_) { /* noop */ }
   setStatus('idle', '', '');
