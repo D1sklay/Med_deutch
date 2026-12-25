@@ -1435,6 +1435,47 @@ await check('после возврата показывается разбор �
   assert.equal(store.getActiveSession('drill:quiz')?.answered, 1, 'ответ посчитан повторно');
   store.resetAll();
 });
+await check('повреждённая своя карточка не роняет разделы и не считается в бейджах', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { LESSONS } = await import(path.join(ROOT, 'js/data/lessons.js'));
+  store.resetAll();
+  const st = store.getState();
+  st.custom = [null, { de: 7 }, { id: 'custom__ok', de: 'das Wort', ru: 'слово', type: 'noun', article: 'das', plural: '-', track: 'klinik', level: 'A1', topic: 'klinik_dokumentation' }];
+  st.mistakes = { 'нет_такой_карточки': { count: 2 }, 'basis__hallo': { count: 1 } };
+  st.doneLessons = ['l_unknown', LESSONS[0].id];
+  go('home');
+  assert.equal(view.querySelector('#retryMode'), null, 'обзор упал на повреждённой карточке');
+  assert.equal(document.querySelector('[data-badge="mistakes"]').textContent, '1', 'бейдж ошибок считает несуществующие карточки');
+  assert.equal(document.querySelector('[data-badge="lessons"]').textContent, '1/' + LESSONS.length, 'бейдж уроков считает чужие id');
+  for (const mode of ['cards', 'dictionary', 'shadow', 'mistakes', 'settings']) {
+    go(mode);
+    assert.equal(view.querySelector('#retryMode'), null, `раздел ${mode} упал на повреждённой карточке`);
+  }
+  go('dictionary');
+  const counter = view.querySelector('#headerCounter')?.textContent || '';
+  assert.ok(/^1001 карточек/.test(counter), `счётчик словаря неверен: ${counter}`);
+  const { allEntries, getEntry } = await import(path.join(ROOT, 'js/data/index.js'));
+  assert.equal(allEntries(st.custom).length, 1001, 'повреждённая карточка попала в общий список');
+  assert.ok(getEntry('custom__ok', st.custom), 'годная своя карточка пропала из поиска');
+  assert.equal(getEntry('custom__ok', [null, { de: 7 }]), null, 'getEntry падает на мусоре');
+  store.resetAll();
+  go('home');
+});
+await check('карточки: устаревшая сессия очищается, а не оставляет пустой экран', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.saveActiveSession('cards', {
+    kind: 'cards', mode: 'cards', title: 'Повторение', queue: ['нет_такой_карточки'], i: 1,
+    done: 1, sessionCorrect: 0, sessionMax: 1, direction: 'ru_de', currentDirection: 'ru_de', flipped: false, requeued: {},
+  });
+  go('cards');
+  click('#resumeBtn');
+  assert.equal(store.getActiveSession('cards'), null, 'устаревшая сессия не удалена');
+  assert.ok(view.innerHTML.includes('интервальное повторение'), 'экран не вернулся к запуску сессии');
+  assert.equal(view.querySelector('#retryMode'), null, 'показан экран ошибки');
+  store.resetAll();
+  go('home');
+});
 await check('карточки продолжаются с открытого ответа', async () => {
   const store = await import('../js/store.js');
   store.resetAll();

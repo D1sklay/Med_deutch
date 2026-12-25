@@ -270,10 +270,15 @@ function updateBadges() {
   const entries = allEntries(st.custom);
   const now = Date.now();
   const due = entries.filter((e) => isDue(st.srs[e.id], now)).length;
+  // Бейджи считаются только по реально существующим карточкам и урокам: старые
+  // или чужие id в импортированном состоянии иначе завышали счётчики.
+  const knownVocabIds = new Set(entries.map((e) => e.id));
+  const mistakeCount = Object.keys(st.mistakes).filter((id) => knownVocabIds.has(id)).length;
+  const doneLessons = st.doneLessons.filter((id) => LESSONS.some((l) => l.id === id)).length;
   const badges = {
     cards: due || '',
-    mistakes: Object.keys(st.mistakes).length || '',
-    lessons: `${st.doneLessons.length}/${LESSONS.length}`,
+    mistakes: mistakeCount || '',
+    lessons: `${doneLessons}/${LESSONS.length}`,
   };
   document.querySelectorAll('[data-badge]').forEach((el) => { el.textContent = badges[el.dataset.badge] || ''; });
   document.querySelectorAll('[data-nav].active').forEach((el) => {

@@ -25,10 +25,20 @@ export const VOCAB = BASE.filter((e) => {
 
 export const BY_ID = Object.fromEntries(VOCAB.map((e) => [e.id, e]));
 
-export const getEntry = (id, custom = []) =>
-  BY_ID[id] || BY_ID[canonicalEntryId(id)] || custom.find((e) => e.id === id) || null;
+// Своя карточка считается пригодной, только если у неё есть id и обе стороны.
+// Иначе одна повреждённая запись (старый экспорт, ручная правка localStorage)
+// роняла отрисовку всех разделов сразу.
+export const isUsableEntry = (e) => Boolean(e && typeof e === 'object'
+  && typeof e.id === 'string' && e.id.trim()
+  && typeof e.de === 'string' && e.de.trim()
+  && typeof e.ru === 'string' && e.ru.trim());
 
-export const allEntries = (custom = []) => [...custom, ...VOCAB];
+const customList = (custom) => (Array.isArray(custom) ? custom : []);
+
+export const getEntry = (id, custom = []) =>
+  BY_ID[id] || BY_ID[canonicalEntryId(id)] || customList(custom).find((e) => isUsableEntry(e) && e.id === id) || null;
+
+export const allEntries = (custom = []) => [...customList(custom).filter(isUsableEntry), ...VOCAB];
 
 const deaccent = (s) => norm(s).replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
 const searchCache = new WeakMap();

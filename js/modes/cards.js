@@ -88,9 +88,17 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
     return { entry, direction };
   };
 
+  // Сессия могла остаться без карточек: свои слова удалили, импорт заменил
+  // корпус. Раньше «Продолжить» в этом случае молча ничего не делал.
+  const dropStaleSession = () => {
+    clearActiveSession(sessionKey);
+    ctx.toast?.('Незавершённая сессия устарела — начните новую');
+    renderCards(root, ctx);
+  };
+
   if (restored) {
     queue = restored.queue.map((id) => ctx.getEntry(id)).filter(Boolean);
-    if (!queue.length) return;
+    if (!queue.length) return dropStaleSession();
     i = Math.min(restored.i, queue.length);
     if (i >= queue.length) { clearActiveSession(sessionKey); return renderCards(root, ctx); }
     sessionCorrect = restored.sessionCorrect;
