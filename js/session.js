@@ -19,6 +19,9 @@ const hint = (value) => {
     formula: text(value.formula, 2000),
     rule: text(value.rule, 5000),
   };
+  const verb = text(value.verb, 1000);
+  if (verb) clean.verb = verb;
+  if (Number.isInteger(value.verbIndex)) clean.verbIndex = value.verbIndex;
   return clean.title || clean.formula || clean.rule ? clean : null;
 };
 
@@ -75,6 +78,18 @@ export function sanitizeQuestion(raw) {
   };
   if (Array.isArray(raw.options)) clean.options = stringArray(raw.options, 20);
   if (Array.isArray(raw.tokens)) clean.tokens = stringArray(raw.tokens, 100);
+  if (Array.isArray(raw.distractorTokens)) clean.distractorTokens = stringArray(raw.distractorTokens, 20);
+  // Идентификатор нужен для того, чтобы повтор ошибки не путался с исходным
+  // вопросом после восстановления очереди. Старые сохранения просто получают
+  // идентификаторы при загрузке, их поля не требуются.
+  const questionId = safeId(raw.questionId);
+  const retryOf = safeId(raw.retryOf);
+  if (questionId) clean.questionId = questionId;
+  if (retryOf) clean.retryOf = retryOf;
+  if (raw.isRetry === true) clean.isRetry = true;
+  if (Number.isFinite(raw.retryCount) && raw.retryCount >= 0) clean.retryCount = Math.floor(raw.retryCount);
+  if (raw.retryScheduled === true) clean.retryScheduled = true;
+  if (raw.grammarHintLocked === true) clean.grammarHintLocked = true;
   const ruleHint = hint(raw.ruleHint);
   const grammarHint = hint(raw.grammarHint);
   if (ruleHint) clean.ruleHint = ruleHint;
@@ -158,6 +173,7 @@ export function sanitizeSession(raw) {
       ? raw.buildEndings.slice(0, 200).map((item) => text(item, 32))
       : [];
     clean.scheduleSrs = Boolean(raw.scheduleSrs);
+    clean.retryBuildOnce = Boolean(raw.retryBuildOnce);
     clean.timed = Boolean(raw.timed);
     clean.seconds = Math.max(1, Math.min(3600, count(raw.seconds, 60)));
     clean.timeLeft = Math.max(0, Math.min(clean.seconds, count(raw.timeLeft, clean.seconds)));

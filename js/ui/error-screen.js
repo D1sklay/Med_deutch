@@ -19,6 +19,7 @@ export const MODE_TITLES = {
   typing: 'Ввод с клавиатуры',
   dictation: 'Диктант и аудирование',
   build: 'Сборка фразы',
+  satzbau: 'Satzbau · преобразования',
   article: 'Тренажёр артиклей',
   plural: 'Множественное число',
   numbers: 'Числа, время и дозы',

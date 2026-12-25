@@ -71,7 +71,8 @@ export function runDrill(root, ctx, cfg) {
   const saved = cfg.resume ? getActiveSession(sessionKey) : null;
   const restored = saved?.kind === 'drill' && saved.mode === mode ? saved : null;
   const sourceQuestions = restored ? restored.questions : cfg.questions;
-  const questions = restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []);
+  const questions = (restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []))
+    .map((question) => ({ ...question }));
 
   // Пустая выборка: показываем понятный экран с возвратом, а не пустой shell
   // без кнопок (иначе после «Начать» нельзя было вернуться к лаунчеру).
@@ -94,6 +95,17 @@ export function runDrill(root, ctx, cfg) {
       else ctx.go(mode || 'home');
     });
   }
+
+  // Стабильный идентификатор отделяет исходный вопрос от его одного повтора.
+  // Индекс в массиве нельзя использовать: при вставке повтора он сдвигается.
+  const usedQuestionIds = new Set();
+  questions.forEach((question, index) => {
+    let id = String(question.questionId || '');
+    if (!id || usedQuestionIds.has(id)) id = `question-${index + 1}`;
+    while (usedQuestionIds.has(id)) id += '-x';
+    question.questionId = id;
+    usedQuestionIds.add(id);
+  });
 
   let idx = restored ? Math.min(restored.idx, questions.length) : 0;
   let correct = restored ? restored.correct : 0;
@@ -146,6 +158,14 @@ export function runDrill(root, ctx, cfg) {
   };
 
   let total = questions.length;
+  // Повтор — практика без переоценки: знаменатель итогового раунда остаётся
+  // равным числу исходных вопросов, даже если очередь выросла.
+  const scoringTotal = Math.max(1, questions.filter((question) => !question.isRetry).length);
+  // Старая сохранённая сессия не должна неожиданно изменить правила оценивания
+  // после обновления. Новая сессия получает флаг вместе с настройкой раунда.
+  const retryBuildOnce = questions.some((question) => question.kind === 'build') && (restored
+    ? restored.retryBuildOnce === true
+    : cfg.retryBuildOnce === true);
   if (idx >= total) return finish();
 
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
@@ -155,7 +175,7 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt) timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     saveActiveSession(sessionKey, {
       kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
-      idx, correct, answered, mistakes, locked, scheduleSrs, backLabel,
+      idx, correct, answered, mistakes, locked, scheduleSrs, backLabel, retryBuildOnce,
       timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings,
     });
   }
@@ -168,13 +188,14 @@ export function runDrill(root, ctx, cfg) {
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed && !resumedTimed) recordSprint(correct);
     if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
-    const pct = Math.round((correct / Math.max(1, timed ? answered : total)) * 100);
+    const finalTotal = retryBuildOnce ? scoringTotal : total;
+    const pct = Math.round((correct / Math.max(1, timed ? answered : finalTotal)) * 100);
     root.innerHTML = `<div class="section">
       <h1>${esc(title)} — итог</h1>
       <div class="card" style="max-width:560px">
         <div class="row between" style="gap:24px">
           <div>
-            <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div>
+            <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${finalTotal}`}</div>
             <div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div>
             <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}${resumedTimed ? ' · продолжение сессии: рекорд не обновляется' : ''}</div>
           </div>
@@ -236,7 +257,9 @@ export function runDrill(root, ctx, cfg) {
     buildPunctuation = buildParts?.punctuation || '';
     buildPunctuationSeparator = buildParts?.separator || '';
     const buildHint = q.kind === 'build'
-      ? grammarHintHTML(grammarHintFor(q.answer, q.entry) || q.grammarHint, 'buildHintContent')
+      ? grammarHintHTML(q.grammarHintLocked
+        ? q.grammarHint
+        : (grammarHintFor(q.answer, q.entry) || q.grammarHint), 'buildHintContent')
       : '';
     buildSplits = q.kind === 'build' ? analyzeBuildTokens(buildTokens) : [];
     buildUsed = [];
@@ -317,6 +340,7 @@ export function runDrill(root, ctx, cfg) {
           <div class="small muted" style="margin-bottom:6px">Слово и пример — подсказка перед вопросом</div>
           ${entryCardHTML(q.entry, ctx, { showTopic: false })}
         </div>` : ''}
+        ${q.isRetry ? '<div class="pill accent" style="margin-bottom:10px">Повтор ошибки · без переоценки</div>' : ''}
         <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
         ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
         ${body}
@@ -513,6 +537,29 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
+  /** Возвращаем ошибочную сборку один раз ближе к концу текущего раунда. */
+  function scheduleBuildRetry() {
+    if (!retryBuildOnce || timed || q.kind !== 'build' || q.isRetry || q.retryScheduled) return;
+    if (questions.length >= 200) return; // serializeQuestions хранит не более 200 вопросов
+    const originalId = q.questionId;
+    let retryId = `${originalId}:retry`;
+    while (usedQuestionIds.has(retryId)) retryId += '-x';
+    usedQuestionIds.add(retryId);
+    const retry = {
+      ...q,
+      questionId: retryId,
+      retryOf: originalId,
+      retryCount: 1,
+      isRetry: true,
+    };
+    // Пометка исходного вопроса сохраняется вместе с сессией и является
+    // дополнительной защитой от повторной вставки при восстановлении.
+    q.retryScheduled = true;
+    const insertAt = Math.min(questions.length, Math.max(idx + 1, questions.length - 2));
+    questions.splice(insertAt, 0, retry);
+    total = questions.length;
+  }
+
   /** Проверка сборки: сначала убеждаемся, что все окончания вписаны. */
   function submitBuild() {
     if (locked) return;
@@ -553,7 +600,8 @@ export function runDrill(root, ctx, cfg) {
       buildEvaluation = buildResult;
     }
     locked = true;
-    answered++;
+    const isRetry = retryBuildOnce && q.kind === 'build' && q.isRetry === true;
+    if (!isRetry) answered++;
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
     const pluralRes = isPlural ? checkPluralAnswer(typed, q.entry) : null;
     const ok = isPlural
@@ -565,33 +613,40 @@ export function runDrill(root, ctx, cfg) {
           : checkAnswer(typed, q.answer).ok;
 
     if (ok) {
-      correct++;
-      if (!timed) {
-        recordAnswer(true);
-        if (q.entryId) clearMistake(q.entryId);
-        // Упражнения ставят полноценные оценки SRS: верный ответ = good,
-        // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
-        if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
-        // Грамматика: у вопроса есть правило, но может не быть карточки — журнал правил.
-        if (q.ruleId) clearGrammarMistake(q.ruleId, q.prompt);
+      if (!isRetry) {
+        correct++;
+        if (!timed) {
+          recordAnswer(true);
+          if (q.entryId) clearMistake(q.entryId);
+          // Упражнения ставят полноценные оценки SRS: верный ответ = good,
+          // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
+          if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
+          // Грамматика: у вопроса есть правило, но может не быть карточки — журнал правил.
+          if (q.ruleId) clearGrammarMistake(q.ruleId, q.prompt);
+        }
       }
       beep('ok', ctx.getSettings().beep !== false);
     } else {
-      if (!timed) {
-        recordAnswer(false);
-        if (q.entryId) addMistake(q.entryId, mode);
-        if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
-        if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
-        // «До правильного ответа»: вопрос возвращается в конец очереди, пока
-        // пользователь не ответит верно. Ограничение — предел сохранения.
-        if (cfg.repeatUntilCorrect && questions.length < 200) {
-          questions.push(q);
-          total = questions.length;
+      if (!isRetry) {
+        if (!timed) {
+          recordAnswer(false);
+          if (q.entryId) addMistake(q.entryId, mode);
+          if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
+          if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
+          // «До правильного ответа»: вопрос возвращается в конец очереди, пока
+          // пользователь не ответит верно. Ограничение — предел сохранения.
+          if (cfg.repeatUntilCorrect && questions.length < 200) {
+            questions.push(q);
+            total = questions.length;
+          }
         }
+        mistakes.push(q.entry
+          ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
+          : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
+        // Отдельный режим повтора не заменяет repeatUntilCorrect уроков:
+        // здесь вопрос возвращается ровно один раз и только для сборки.
+        scheduleBuildRetry();
       }
-      mistakes.push(q.entry
-        ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
-        : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
       beep('bad', ctx.getSettings().beep !== false);
     }
 
@@ -654,11 +709,16 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="explain build-score" data-build-score>Позиций верно: ${buildResult.correctPositions} / ${buildResult.totalPositions} (${buildResult.score}%). Полный ответ засчитывается только при 100%.</div>`
       : '';
     const explainText = q.explain || q.explanation || '';
+    const retryNoteHTML = retryBuildOnce && q.isRetry
+      ? '<div class="explain">Это повтор ошибки: итоговая оценка и статистика первой попытки не меняются.</div>'
+      : '';
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
     const currentGrammarHint = q.kind === 'build'
-      ? grammarHintFor(q.answer, q.entry)
+      ? (q.grammarHintLocked
+        ? q.grammarHint
+        : (grammarHintFor(q.answer, q.entry) || q.grammarHint))
       : q.grammarHint;
     const buildGrammarHintHTML = (!ok && q.kind === 'build')
       ? grammarHintHTML(currentGrammarHint)
@@ -681,6 +741,7 @@ export function runDrill(root, ctx, cfg) {
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
       ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${orderHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
       ${buildScoreHTML}
+      ${retryNoteHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
       ${buildGrammarHintHTML}
       ${exHTML}

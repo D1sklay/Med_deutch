@@ -8,13 +8,13 @@ const CACHE = CACHE_PREFIX + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
-  './js/app.js', './js/srs.js', './js/store.js', './js/session.js', './js/build.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js', './js/verb-forms.js', './js/verb-endings.js',
-  './js/data/helpers.js', './js/data/index.js', './js/data/verb-forms.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
+  './js/app.js', './js/srs.js', './js/store.js', './js/session.js', './js/build.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/satzbau.js', './js/plural.js', './js/verb-forms.js', './js/verb-endings.js',
+  './js/data/helpers.js', './js/data/index.js', './js/data/verb-forms.js', './js/data/satzbau.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
   './js/ui/common.js', './js/ui/icons.js', './js/ui/themes.js', './js/ui/select.js', './js/ui/error-screen.js', './js/ui/deep-link.js',
   './js/modes/drill.js', './js/modes/dashboard.js', './js/modes/lessons.js', './js/modes/cards.js',
-  './js/modes/drills.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
+  './js/modes/drills.js', './js/modes/satzbau.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
   './js/modes/reading.js', './js/modes/dictionary.js', './js/modes/settings.js',
 ];
 
