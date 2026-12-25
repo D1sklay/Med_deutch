@@ -604,6 +604,14 @@ test('build.js — строгая оценка порядка, окончани�
   assert.equal(duplicate.ok, false, 'одна плитка использована дважды');
   assert.ok(duplicate.orderIssues.some((issue) => issue.type === 'duplicate'));
 
+  const extraTile = evaluateBuild({
+    answer, tokens: [...tokens, 'heute'], usedIdx: [2, 1, 0, 3], endings: ['', 'e', '', ''], splits: [...splits, null],
+  });
+  assert.equal(extraTile.ok, false);
+  assert.equal(extraTile.correctPositions, 3);
+  assert.equal(extraTile.totalPositions, 4);
+  assert.equal(extraTile.score, 75, 'лишняя плитка не позволила неправильному ответу показать 100%');
+
   const restored = sanitizeBuildSelection([99, 2, 2, 1], ['bad', 'e', 'wrong', 'st'], 3);
   assert.deepEqual(restored.usedIdx, [2, 1], 'повреждённый или повторный индекс не отброшен');
   assert.deepEqual(restored.endings, ['e', 'st'], 'окончание сдвинулось относительно индекса');

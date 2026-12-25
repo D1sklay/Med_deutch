@@ -234,9 +234,12 @@ export function evaluateBuild({
   return {
     ok,
     complete,
-    score: expected.length ? Math.round((correctPositions / expected.length) * 100) : 0,
+    // Лишняя плитка — тоже позиция ответа. Если считать только ожидаемую
+    // длину, правильный префикс плюс лишнее слово могло бы показать 100%
+    // при неверном результате.
+    score: length ? Math.round((correctPositions / length) * 100) : 0,
     correctPositions,
-    totalPositions: expected.length,
+    totalPositions: length,
     typed: composeBuildSelection({
       tokens: sourceTokens, usedIdx: sourceIndices, endings: sourceEndings, splits: sourceSplits,
       punctuation, separator,
