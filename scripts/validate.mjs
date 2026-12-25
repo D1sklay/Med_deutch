@@ -9,7 +9,7 @@
  *  • тексты: валидные ссылки extra в BY_ID, корректные индексы ответов;
  *  • грамматика: генерация вопросов по всем правилам без пустых ответов и дублей вариантов.
  */
-import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP } from '../js/data/index.js';
+import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES } from '../js/data/index.js';
 import { LESSONS } from '../js/data/lessons.js';
 import { DIALOGUES } from '../js/data/dialogues.js';
 import { TEXTS } from '../js/data/texts.js';
@@ -49,8 +49,21 @@ for (const e of VOCAB) {
     if (e.plural == null || !String(e.plural).trim()) fail(`Словарь: нет plural у существительного ${e.id}`);
   }
 
+  // Тип записи управляет подбором форматов упражнений, поэтому «случайная»
+  // строка в этом поле (например, пример фразы) должна ломать CI.
+  if (!ENTRY_TYPES.includes(e.type)) {
+    fail(`Словарь: недопустимый type «${String(e.type).slice(0, 60)}» у ${e.id}`);
+  }
+  if (e.tip != null && typeof e.tip !== 'string') fail(`Словарь: tip не строка у ${e.id}`);
+  if (typeof e.tip === 'string' && e.tip.length > 30 && /^[A-ZÄÖÜ][^.!?]*\s[^.!?]*[.!?]$/.test(e.tip)) {
+    fail(`Словарь: в tip попал пример-предложение у ${e.id}: ${e.tip}`);
+  }
+
   if (e.ex) {
     withEx++;
+    if (typeof e.ex !== 'object' || Array.isArray(e.ex)) fail(`Словарь: ex не объект у ${e.id}`);
+    const extraExKeys = Object.keys(e.ex).filter((k) => k !== 'de' && k !== 'ru');
+    if (extraExKeys.length) fail(`Словарь: лишние ключи в ex у ${e.id}: ${extraExKeys.join(', ')}`);
     if (!e.ex.de || hasCyrillic(e.ex.de)) fail(`Словарь: некорректный ex.de у ${e.id}: ${e.ex.de}`);
     if (!e.ex.ru || !hasCyrillic(e.ex.ru)) fail(`Словарь: некорректный ex.ru у ${e.id}: ${e.ex.ru}`);
   }

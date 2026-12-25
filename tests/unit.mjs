@@ -630,6 +630,57 @@ test('подсказка про умлаут не дублирует au→äu к
   assert.doesNotMatch(pluralHintFor(bauch).formula, /a→ä/);
 });
 
+test('конструкторы записей: тип строкой и объектом с примером и подсказкой', async () => {
+  const { w, p, ENTRY_TYPES } = await import('../js/data/helpers.js');
+  const short = w('testwort', 'тестовое слово', 'klinik', 'A1', 'klinik_anamnese', 'adv');
+  assert.equal(short.type, 'adv');
+  assert.equal(short.ex, null);
+  assert.equal(short.tip, '');
+
+  const full = w('testwort', 'тестовое слово', 'klinik', 'A1', 'klinik_anamnese', {
+    type: 'adj', exDe: 'Das ist ein Testwort.', exRu: 'Это тестовое слово.', tip: 'подсказка',
+  });
+  assert.equal(full.type, 'adj');
+  assert.deepEqual(full.ex, { de: 'Das ist ein Testwort.', ru: 'Это тестовое слово.' });
+  assert.equal(full.tip, 'подсказка');
+  assert.equal(full.id, 'klinik_anamnese__testwort', 'id не должен зависеть от формы аргументов');
+
+  const phrase = p('im Test', 'в тесте', 'klinik', 'A1', 'klinik_anamnese', {
+    exDe: 'Im Test ist alles klar.', exRu: 'В тесте всё ясно.', tip: 'подсказка',
+  });
+  assert.equal(phrase.type, 'phrase');
+  assert.deepEqual(phrase.ex, { de: 'Im Test ist alles klar.', ru: 'В тесте всё ясно.' });
+  assert.equal(phrase.tip, 'подсказка');
+
+  const legacy = p('im Test', 'в тесте', 'klinik', 'A1', 'klinik_anamnese', 'просто подсказка');
+  assert.equal(legacy.tip, 'просто подсказка');
+  assert.equal(legacy.ex, null);
+
+  for (const entry of VOCAB) {
+    assert.ok(ENTRY_TYPES.includes(entry.type), `недопустимый type у ${entry.id}: ${entry.type}`);
+  }
+});
+
+test('примеры, попадавшие в type/tip, восстановлены в ex', () => {
+  const seit = VOCAB.find((e) => e.de === 'seit');
+  assert.equal(seit.type, 'word');
+  assert.deepEqual(seit.ex, { de: 'Ich habe seit Montag Schmerzen.', ru: 'У меня боли с понедельника.' });
+  assert.match(seit.tip, /Seit wann/);
+
+  const gebiet = VOCAB.find((e) => e.de === 'auf dem Gebiet');
+  assert.equal(gebiet.ex.de, 'Sie ist auf dem Gebiet der Inneren Medizin tätig.');
+  assert.match(gebiet.tip, /в области медицины/);
+
+  const karte = VOCAB.find((e) => e.de === 'die Krankenversichertenkarte vorlegen');
+  assert.match(karte.ex?.de || '', /Krankenversichertenkarte/);
+  assert.equal(karte.tip, '');
+
+  for (const entry of VOCAB) {
+    const tip = String(entry.tip || '');
+    assert.equal(/^[A-ZÄÖÜ][^.!?]*\s[^.!?]*[.!?]$/.test(tip) && tip.length > 30, false, `в tip пример-предложение: ${entry.id}`);
+  }
+});
+
 console.log('7. data/index.js и dialogues.js — поиск без умлаутов и перемешанные реплики');
 test('filterEntries ищет без умлаутов (ae/oe/ue, a/o/u, ss и ё/е)', () => {
   assert.ok(filterEntries(VOCAB, { query: 'arzt' }).some((e) => e.de === 'der Arzt'));

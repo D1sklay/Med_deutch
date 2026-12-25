@@ -1,10 +1,10 @@
 import { VOCAB_ALLTAG } from './vocab_alltag.js';
 import { VOCAB_KLINIK } from './vocab_klinik.js';
 import { VOCAB_HEALTH_SYSTEM } from './vocab_health_system.js';
-import { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, canonicalEntryId } from './helpers.js';
+import { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES, canonicalEntryId } from './helpers.js';
 import { norm } from '../answer.js';
 
-export { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, canonicalEntryId };
+export { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES, canonicalEntryId };
 
 const BASE = [...VOCAB_ALLTAG, ...VOCAB_KLINIK, ...VOCAB_HEALTH_SYSTEM];
 
