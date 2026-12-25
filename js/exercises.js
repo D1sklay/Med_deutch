@@ -2,6 +2,7 @@ import { norm, shuffle, shuffleDifferent } from './answer.js';
 import { pluralHintFor } from './plural.js';
 import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
+import { splitBuildText } from './build.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
@@ -278,11 +279,15 @@ export function makeBuild(entry) {
   const text = buildTextFor(entry);
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length < 3) return null;
+  const parts = splitBuildText(text);
+  if (!parts.words.length) return null;
   return {
     kind: 'build',
     prompt: 'Соберите немецкую фразу из слов',
     sub: entry.ex?.de === text ? entry.ex.ru : entry.ru,
-    tokens: shuffleDifferent(words),
+    // Конечный знак не перемешивается вместе со словами: он уже показан
+    // отдельно в поле ответа и не подсказывает, какое слово будет последним.
+    tokens: shuffleDifferent(parts.words),
     answer: text,
     explain: `${text}${entry.ex?.de === text ? ` — ${entry.ex.ru}` : ` — ${entry.ru}`}`,
     speak: text,

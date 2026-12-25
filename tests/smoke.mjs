@@ -107,6 +107,67 @@ await check('множественное число: ввод ответа и с�
   assert.equal(view.querySelector('#ruleHintBox')?.hidden, true, 'на следующем вопросе подсказка должна снова быть скрыта');
 });
 
+await check('сборка фразы: конечный знак отдельно, внутренние знаки и озвучка сохраняются', async () => {
+  const [{ runDrill }, { makeBuild }, { splitBuildText, composeBuildText, normalizeBuildTokens }, { VOCAB }] = await Promise.all([
+    import('../js/modes/drill.js'),
+    import('../js/exercises.js'),
+    import('../js/build.js'),
+    import('../js/data/index.js'),
+  ]);
+  const entry = VOCAB.find((item) => item.de === 'Wie lange dauert das schon?');
+  assert.ok(entry, 'нет фразы для проверки конечного знака');
+  const made = makeBuild(entry);
+  assert.equal(made.answer, entry.de);
+  assert.ok(!made.tokens.some((token) => token.includes('?')), 'конечный знак остался в токене');
+  const parts = splitBuildText(made.answer);
+  assert.deepEqual(parts.words, ['Wie', 'lange', 'dauert', 'das', 'schon']);
+  assert.equal(parts.punctuation, '?');
+  assert.equal(composeBuildText(parts.words, parts.punctuation, parts.separator), made.answer);
+
+  const internal = splitBuildText('Wie sagt man ... auf Deutsch?');
+  assert.ok(internal.words.includes('...'), 'внутреннее многоточие потерялось');
+  assert.equal(composeBuildText(internal.words, internal.punctuation, internal.separator), 'Wie sagt man ... auf Deutsch?');
+  const ellipsis = splitBuildText('Mein Name ist ...');
+  assert.equal(ellipsis.punctuation, '...');
+  assert.equal(composeBuildText(ellipsis.words, ellipsis.punctuation, ellipsis.separator), 'Mein Name ist ...');
+  const legacy = normalizeBuildTokens(['schon?', 'das', 'Wie', 'lange', 'dauert'], made.answer);
+  assert.ok(legacy.includes('schon') && !legacy.includes('schon?'), 'старый токен не нормализовался');
+  const multiple = splitBuildText('Was? Ist das?');
+  assert.deepEqual(multiple.words, ['Was?', 'Ist', 'das'], 'внутренний знак составной фразы потерян');
+  assert.deepEqual(normalizeBuildTokens(['Was?', 'Ist', 'das'], 'Was? Ist das?'), ['Was?', 'Ist', 'das']);
+  assert.deepEqual(normalizeBuildTokens(['Hallo?', 'Hallo?'], 'Hallo? Hallo?').sort(), ['Hallo', 'Hallo?'].sort(), 'повтор слова потерял внутренний знак');
+  assert.deepEqual(normalizeBuildTokens(['Hallo?', 'Hallo'], 'Hallo? Hallo?'), ['Hallo?', 'Hallo'], 'очищенные токены нормализовались повторно');
+  assert.deepEqual(normalizeBuildTokens(['Das', 'ist', '...'], 'Das ist ...'), ['Das', 'ist'], 'отдельный конечный знак не удалён из старого токена');
+  assert.deepEqual(normalizeBuildTokens(['Das', 'ist'], 'Das ist ...'), ['Das', 'ist'], 'новый набор токенов изменён');
+
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const spoken = [];
+  const ctx = {
+    getSettings: () => ({ beep: false }),
+    autoSpeak: (text) => { spoken.push(text); return true; },
+    speak: () => true, toast: () => {}, getEntry: (id) => id === entry.id ? entry : null,
+  };
+  runDrill(host, ctx, {
+    mode: 'build', title: 'Проверка знака', persist: false,
+    questions: [{ ...made, tokens: ['schon', 'Wie', 'das', 'lange', 'dauert'], entry, entryId: entry.id }],
+  });
+  assert.equal(host.querySelector('[data-build-punctuation]')?.textContent, '?');
+  assert.ok([...host.querySelectorAll('#tokens [data-ti]')].every((button) => !button.textContent.includes('?')));
+  for (const word of parts.words) {
+    const button = [...host.querySelectorAll('#tokens [data-ti]')]
+      .find((item) => item.textContent === word && !item.classList.contains('used'));
+    assert.ok(button, `не найден токен ${word}`);
+    button.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  assert.equal(host.querySelector('#slot [data-build-punctuation]')?.textContent, '?');
+  host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильный сбор с отдельным знаком не засчитан');
+  assert.ok(spoken.includes(made.answer), 'озвучка не использует исходную фразу со знаком');
+  ctx.cleanup?.();
+  host.remove();
+});
+
 await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
   const [{ runDrill }, { grammarHintFor }] = await Promise.all([
     import('../js/modes/drill.js'),

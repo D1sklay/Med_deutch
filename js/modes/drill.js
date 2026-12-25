@@ -6,6 +6,7 @@ import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
+import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 
@@ -34,6 +35,7 @@ export function runDrill(root, ctx, cfg) {
   let timeLeft = restored?.timed ? restored.timeLeft : seconds;
   let timer = null, endsAt = 0, finished = false;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
+  let buildPunctuation = '', buildPunctuationSeparator = '';
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -124,7 +126,10 @@ export function runDrill(root, ctx, cfg) {
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
-    buildTokens = q.kind === 'build' ? [...q.tokens] : [];
+    const buildParts = q.kind === 'build' ? splitBuildText(q.answer) : null;
+    buildTokens = q.kind === 'build' ? normalizeBuildTokens(q.tokens, q.answer) : [];
+    buildPunctuation = buildParts?.punctuation || '';
+    buildPunctuationSeparator = buildParts?.separator || '';
     buildUsed = [];
     buildUsedIdx = [];
     persist();
@@ -135,7 +140,7 @@ export function runDrill(root, ctx, cfg) {
         <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
-      body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span></div>
+      body = `<div class="answer-slot build-slot" id="slot"></div>
         <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
         <div class="row center" style="justify-content:center">
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
@@ -191,6 +196,7 @@ export function runDrill(root, ctx, cfg) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
+    if (q.kind === 'build') renderSlot();
 
     if (q.speak) {
       // Диктант озвучивается всегда, остальные форматы — по autoSpeak.
@@ -231,7 +237,7 @@ export function runDrill(root, ctx, cfg) {
         root.querySelectorAll('[data-ti]').forEach((b) => b.classList.remove('used'));
         renderSlot();
       });
-      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(buildUsed.join(' ')));
+      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(composeBuildText(buildUsed, buildPunctuation, buildPunctuationSeparator)));
     } else {
       root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
@@ -270,9 +276,16 @@ export function runDrill(root, ctx, cfg) {
   function renderSlot() {
     const slot = root.querySelector('#slot');
     if (!slot) return;
-    slot.innerHTML = buildUsed.length
-      ? buildUsed.map((t, pos) => `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('')
-      : '<span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span>';
+    const wordsHTML = buildUsed.map((t, pos) =>
+      `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('');
+    const punctuationHTML = buildPunctuation
+      ? `<span class="build-punctuation" data-build-punctuation title="Конечный знак уже добавлен" aria-label="Конечный знак препинания: ${esc(buildPunctuation)}">${esc(buildPunctuation)}</span>`
+      : '';
+    const hint = buildPunctuation
+      ? 'Соберите слова · конечный знак уже добавлен'
+      : 'Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его';
+    slot.innerHTML = `${buildUsed.length ? '' : `<span class="small muted build-slot-hint">${hint}</span>`}
+      <div class="build-answer-line">${wordsHTML}${punctuationHTML}</div>`;
     if (!locked) {
       slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
         if (locked) return;
@@ -291,6 +304,10 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt && Date.now() >= endsAt) {
       timeLeft = 0;
       finish();
+      return;
+    }
+    if (q.kind === 'build' && !buildUsed.length) {
+      ctx.toast('Добавьте хотя бы одно слово');
       return;
     }
     if (!typed || !String(typed).trim()) {
