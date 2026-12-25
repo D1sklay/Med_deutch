@@ -157,6 +157,67 @@ await check('сборка фразы: грамматическая подска�
   host.remove();
 });
 
+await check('формы неправильного глагола открываются из карточки и ответа', async () => {
+  const [{ runDrill }, { entryCardHTML }, { VOCAB }] = await Promise.all([
+    import('../js/modes/drill.js'),
+    import('../js/ui/common.js'),
+    import('../js/data/index.js'),
+  ]);
+  const entry = VOCAB.find((item) => item.de === 'gehen');
+  assert.ok(entry, 'в корпусе должен быть глагол gehen');
+  const ctx = {
+    getSettings: () => ({ beep: false }),
+    autoSpeak: () => false, speak: () => true, toast: () => {}, getEntry: () => null,
+  };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  host.innerHTML = entryCardHTML(entry, ctx);
+  let parentClicks = 0;
+  // linkedom вызывает bubble-обработчики раньше document capture;
+  // в карточке такой же guard стоит непосредственно перед flip().
+  host.addEventListener('click', (event) => {
+    if (!event.target.closest('[data-verb-forms]')) parentClicks++;
+  });
+  const cardTrigger = host.querySelector('[data-verb-forms="gehen"]');
+  assert.ok(cardTrigger, 'у неправильного глагола в карточке нет значка форм');
+  cardTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(parentClicks, 0, 'клик по значку также перевернул карточку');
+  const modal = document.getElementById('verbFormsModal');
+  assert.ok(modal, 'клик по значку не открыл окно форм');
+  assert.match(modal.textContent, /Präsens/);
+  assert.match(modal.textContent, /Präteritum/);
+  assert.match(modal.textContent, /ging/);
+  assert.match(modal.textContent, /gegangen/);
+  modal.querySelector('button[data-verb-forms-close]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(document.getElementById('verbFormsModal'), null, 'окно форм не закрылось');
+  cardTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  key('Escape');
+  assert.equal(document.getElementById('verbFormsModal'), null, 'Escape не закрыл окно форм');
+  cardTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  document.querySelector('.verb-forms-backdrop').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(document.getElementById('verbFormsModal'), null, 'фон не закрыл окно форм');
+  host.remove();
+
+  const answerHost = document.createElement('div');
+  document.body.appendChild(answerHost);
+  runDrill(answerHost, ctx, {
+    mode: 'quiz', title: 'Проверка форм',
+    questions: [{
+      kind: 'choice', prompt: 'Выберите перевод', options: ['gehen', 'arbeiten'], answer: 'gehen',
+      explain: '', entry, entryId: entry.id,
+    }],
+  });
+  answerHost.querySelector('[data-opt="gehen"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const answerTrigger = answerHost.querySelector('#feedbackSlot [data-verb-forms="gehen"]');
+  assert.ok(answerTrigger, 'в блоке ответа нет значка форм');
+  answerTrigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(document.getElementById('verbFormsModal'), 'значок в ответе не открыл формы');
+  key('Escape');
+  assert.ok(answerHost.querySelector('#nextBtn'), 'открытие форм отправило ответ или пропустило следующий шаг');
+  answerHost.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  answerHost.remove();
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {

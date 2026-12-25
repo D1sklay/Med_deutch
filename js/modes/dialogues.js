@@ -1,7 +1,7 @@
 import { DIALOGUES } from '../data/dialogues.js';
 import { icon } from '../ui/icons.js';
 import { markDone, isDone, getState, recordAnswer } from '../store.js';
-import { esc, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
+import { esc, speakBtn, bindSpeak, bindClickable, answerTextHTML } from '../ui/common.js';
 import { checkAnswer, shuffle } from '../answer.js';
 import { beep } from '../audio.js';
 
@@ -76,7 +76,7 @@ export function renderDialogues(root, ctx) {
         <p class="lead">${esc(d.situation)}</p></div>
         <div class="dialogue-stream">${stream.map((m) => `<div class="msg ${m.who === 'ich' ? 'me' : 'npc'}">
           <div class="who">${esc(WHO[m.who] || m.who)}${m.ok === true ? ' ✓' : m.ok === false ? ' ✕' : ''}</div>
-          <div class="de">${esc(m.de)} ${speakBtn(m.de, ctx)}</div>
+          <div class="de">${answerTextHTML(m.de)} ${speakBtn(m.de, ctx)}</div>
           <div class="ru">${esc(m.ru)}</div>
         </div>`).join('')}</div>
         ${choicesHTML}${nextBtn}
@@ -130,7 +130,7 @@ export function renderDialogues(root, ctx) {
       const fb = root.querySelector('#dlgFeedback');
       fb.innerHTML = `<div class="feedback ${choice.ok ? 'ok' : 'bad'}">
         <strong>${choice.ok ? '✓ Подходящая реплика' : '✕ Не лучший вариант'}</strong>
-        ${choice.why ? `<div class="explain">${esc(choice.why)}</div>` : ''}
+        ${choice.why ? `<div class="explain">${answerTextHTML(choice.why)}</div>` : ''}
         <div style="margin-top:10px"><button class="btn primary sm" id="dlgNext">Продолжить ↵</button></div>
       </div>`;
       root.querySelectorAll('[data-ci], #freeBtn, #freeCheck, #freeInput').forEach((b) => { b.disabled = true; });

@@ -1,7 +1,7 @@
 import { buildQuestions, makeNumberDrill, canAskArticle, canAskPlural } from '../exercises.js';
 import { getState, clearMistake, getSettings } from '../store.js';
 import { allEntries } from '../data/index.js';
-import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, currentEntries, entryWordHTML, speakBtn, bindSpeak } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
 import { icon } from '../ui/icons.js';
@@ -111,7 +111,7 @@ export function renderDrillLauncher(root, ctx, mode) {
           </div>
           ${mistakes.length ? `<div class="list" style="margin-top:12px">${mistakes.slice(0, 40).map(({ entry, m }) => `
             <div class="list-row">
-              <div style="flex:1"><div class="word-de">${deHTML(entry)}</div>
+              <div style="flex:1"><div class="word-de">${entryWordHTML(entry)}</div>
                 <div class="small muted">${esc(entry.ru)} · ошибок: ${m.count}${m.modes?.length ? ` · режимы: ${esc(m.modes.join(', '))}` : ''}</div></div>
               ${speakBtn(entry.de, ctx)}
               <button class="btn sm ghost" data-clear-id="${esc(entry.id)}" title="Убрать из очереди">✓</button>

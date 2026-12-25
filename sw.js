@@ -5,8 +5,8 @@ const CACHE = 'deutsch-klinik-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
-  './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js',
-  './js/data/helpers.js', './js/data/index.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
+  './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js', './js/verb-forms.js',
+  './js/data/helpers.js', './js/data/index.js', './js/data/verb-forms.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
   './js/ui/common.js', './js/ui/icons.js', './js/ui/themes.js', './js/ui/select.js',

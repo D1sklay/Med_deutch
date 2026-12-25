@@ -1,6 +1,6 @@
 import { reviewCard, summarize, isDue, isNewCard, newCardState } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
-import { esc, filtersHTML, bindFilters, currentEntries, deHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, currentEntries, deHTML, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
 
@@ -91,17 +91,17 @@ function startSession(root, entries, ctx) {
     const toGerman = direction === 'ru_de';
     const front = toGerman ? entry.ru : entry.de;
     const backHTML = toGerman
-      ? `<div class="word-de lg">${deHTML(entry)}</div>
+      ? `<div class="word-de lg">${entryWordHTML(entry)}</div>
          ${entry.plural && entry.plural !== '-' ? `<div class="small muted" style="margin-top:4px">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : ''}
          <div class="card-back-label">НЕМЕЦКИЙ · ${esc(entry.level)}</div>
-         ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
-         ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
+         ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${answerTextHTML(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
+         ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(entry.tip)}</div>` : ''}
          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`
       : `<div class="word-de lg back-ru">${esc(entry.ru)}</div>
          <div class="card-back-label">ПЕРЕВОД · ${esc(entry.level)}</div>
-         <div class="small muted" style="margin-top:10px">${deHTML(entry)}${entry.plural && entry.plural !== '-' ? ` · die ${esc(entry.plural)}` : ''}</div>
-         ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
-         ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : ''}
+         <div class="small muted" style="margin-top:10px">${entryWordHTML(entry)}${entry.plural && entry.plural !== '-' ? ` · die ${esc(entry.plural)}` : ''}</div>
+         ${entry.ex ? `<div class="example" style="text-align:left"><div class="de">${answerTextHTML(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : ''}
+         ${entry.tip ? `<div class="tip" style="text-align:left">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(entry.tip)}</div>` : ''}
          <div class="row" style="justify-content:center;margin-top:12px">${speakBtn(entry.de, ctx, { label: `${icon('volume')} Прослушать`, slow: true })}</div>`;
     const previewTime = flipNow || now;
     const previewRng = flipNow ? () => flipSeed : Math.random;
@@ -129,7 +129,7 @@ function startSession(root, entries, ctx) {
     </div>`;
     bindSpeak(root, ctx);
     root.querySelector('#flashcard').addEventListener('click', (e) => {
-      if (e.target.closest('[data-speak]')) return;
+      if (e.target.closest('[data-speak], [data-verb-forms]')) return;
       flip();
     });
     root.querySelector('#flipBtn')?.addEventListener('click', flip);

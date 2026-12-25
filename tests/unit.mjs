@@ -36,6 +36,8 @@ const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
 const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
+const { getVerbForms, findVerbFormsInText } = await import('../js/data/verb-forms.js');
+const { answerTextHTML } = await import('../js/verb-forms.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
@@ -381,6 +383,50 @@ test('все правила грамматики выдают валидные �
   const pq = pluralRule.gen();
   assert.equal(pq.kind, 'plural');
   assert.ok(pq.entry && pq.answer.startsWith('die '));
+});
+
+console.log('5b. verb-forms.js — формы и значки в ответах');
+test('неправильные глаголы распознаются во всех формах, но не в существительных и частицах', () => {
+  assert.equal(getVerbForms('gehen').present.ich, 'gehe');
+  assert.equal(getVerbForms('gehen').preterite.ich, 'ging');
+  assert.equal(getVerbForms('gehen').participle, 'gegangen');
+  assert.equal(getVerbForms('anrufen').present.du, 'rufst an');
+  assert.equal(getVerbForms('messen').preterite.ich, 'maß');
+  assert.equal(getVerbForms('vergessen').preterite.ich, 'vergaß');
+  assert.equal(getVerbForms('geschehen').present['er/sie/es'], 'geschieht');
+  assert.equal(getVerbForms('geschehen').present.ich, null);
+  assert.equal(getVerbForms('arbeiten'), null);
+
+  const verbsIn = (text) => findVerbFormsInText(text).map((match) => match.verb.infinitive);
+  assert.deepEqual(verbsIn('Ich kann gehen'), ['können', 'gehen']);
+  assert.deepEqual(verbsIn('Ich rufe den Oberarzt an.'), ['anrufen']);
+  assert.deepEqual(verbsIn('Ich rufe den Oberarzt.'), ['rufen']);
+  assert.deepEqual(verbsIn('Ich fahre durch die Stadt.'), ['fahren']);
+  assert.deepEqual(verbsIn('Ich fahre durch.'), ['durchfahren']);
+  assert.deepEqual(verbsIn('Wir nehmen Ihnen Blut ab'), ['abnehmen']);
+  assert.deepEqual(verbsIn('Es tut mir leid'), ['leidtun']);
+  assert.deepEqual(verbsIn('Er gibt die Schlüssel über.'), ['übergeben']);
+  assert.deepEqual(verbsIn('Er übergibt die Schlüssel.'), ['übergeben']);
+  assert.deepEqual(verbsIn('Bitte bringen Sie die Karte mit.'), ['bringen']);
+  assert.deepEqual(verbsIn('Die Bauchschmerzen treten besonders nach dem Essen auf.'), ['auftreten']);
+  assert.deepEqual(verbsIn('Nach der Tablette trat eine schnelle Besserung ein.'), ['eintreten']);
+  assert.deepEqual(verbsIn('Aus medizinischen Gründen raten wir von der Reise ab.'), ['abraten']);
+  assert.deepEqual(verbsIn('Vergessen Sie die abendliche Einnahme nicht.'), ['vergessen']);
+  assert.deepEqual(verbsIn('Gern geschehen.'), ['geschehen']);
+  assert.deepEqual(verbsIn('Wie bitte?'), []);
+  assert.deepEqual(verbsIn('Sie, bitte.'), []);
+  assert.deepEqual(verbsIn('Ich bitte Sie.'), ['bitten']);
+  assert.deepEqual(verbsIn('vor dem Essen'), []);
+  assert.deepEqual(verbsIn('Essen ist wichtig.'), ['sein']);
+  assert.deepEqual(verbsIn('Essen Sie die Tablette.'), ['essen']);
+  assert.deepEqual(verbsIn('Durchfall oder Erbrechen'), []);
+  assert.deepEqual(verbsIn('Er sagt: „Nehmen Sie eine Tablette.“'), ['nehmen']);
+
+  const html = answerTextHTML('Ich kann gehen');
+  assert.equal((html.match(/data-verb-forms=/g) || []).length, 2);
+  assert.match(html, /data-verb-forms="können"/);
+  assert.match(html, /data-verb-forms="gehen"/);
+  assert.ok(!answerTextHTML('Ich arbeite').includes('data-verb-forms'));
 });
 
 console.log('6. plural.js — сценарии мн. числа и строгая проверка ввода');

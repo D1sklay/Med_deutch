@@ -2,6 +2,9 @@ import { TOPICS, TRACKS, LEVELS, filterEntries, allEntries } from '../data/index
 import { getState } from '../store.js';
 import { icon } from './icons.js';
 import { closeAllDropdowns, syncSelectEl } from './select.js';
+import { answerTextHTML, verbFormsButtonHTML } from '../verb-forms.js';
+
+export { answerTextHTML, verbFormsButtonHTML };
 
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -18,6 +21,13 @@ export function deHTML(entry, large = false) {
     return `${articleHTML(entry.article)}${esc(entry.stem)}`;
   }
   return esc(entry.de);
+}
+
+/** Немецкое слово или фраза в ответе со значками форм неправильных глаголов. */
+export function entryWordHTML(entry) {
+  if (!entry) return '';
+  if (entry.article && entry.stem) return deHTML(entry);
+  return answerTextHTML(entry.de);
 }
 
 export function speakBtn(text, ctx, { slow = false, title = 'Прослушать произношение', label = '' } = {}) {
@@ -52,12 +62,12 @@ export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {
   const plural = entry.plural && entry.plural !== '-'
     ? `<div class="small muted">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : '';
   const ex = entry.ex
-    ? `<div class="example"><div class="de">${esc(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : '';
-  const tip = entry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${esc(entry.tip)}</div>` : '';
+    ? `<div class="example"><div class="de">${answerTextHTML(entry.ex.de)} ${speakBtn(entry.ex.de, ctx)}</div><div class="ru">${esc(entry.ex.ru)}</div></div>` : '';
+  const tip = entry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(entry.tip)}</div>` : '';
   return `<div class="card">
     <div class="row between">
       <div>
-        <div class="word-de">${deHTML(entry)}</div>
+        <div class="word-de">${entryWordHTML(entry)}</div>
         <div class="word-ru">${esc(entry.ru)}</div>
         ${plural}
       </div>

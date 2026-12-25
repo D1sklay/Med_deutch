@@ -52,6 +52,7 @@ const PATHS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  forms: '<path d="M4 5h16M4 12h10M4 19h16"/><path d="m16 9 3 3-3 3"/>',
 };
 
 export function icon(name, cls = '') {

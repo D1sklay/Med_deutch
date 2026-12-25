@@ -3,7 +3,7 @@ import { checkPluralAnswer } from '../plural.js';
 import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
-import { esc, progressBar, speakBtn, bindSpeak } from '../ui/common.js';
+import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
@@ -64,7 +64,7 @@ export function runDrill(root, ctx, cfg) {
         ${progressBar(pct)}
         ${mistakes.length ? `<div style="margin-top:20px"><h3>Стоит повторить (${mistakes.length})</h3>
           <div class="list">${mistakes.slice(0, 12).map((m) => `<div class="list row between">
-            <div><strong>${esc(m.label || m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
+            <div><strong>${answerTextHTML(m.label || m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
             ${speakBtn(m.speak || m.de || m.answer, ctx)}
           </div>`).join('')}</div></div>` : '<p class="muted" style="margin-top:18px">Ошибок нет — отличная работа!</p>'}
         <div class="row" style="margin-top:22px">
@@ -326,21 +326,24 @@ export function runDrill(root, ctx, cfg) {
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
     const explainText = q.explain || q.explanation || '';
+    const answerHTML = answerTextHTML(q.answer);
+    const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
+    const explainHTML = explainText ? answerTextHTML(explainText) : '';
     const buildGrammarHintHTML = (!ok && q.kind === 'build' && q.grammarHint)
       ? `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
           <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(q.grammarHint.title)}</strong></div>
-          <div class="rule-hint__formula">${esc(q.grammarHint.formula)}</div>
-          <p class="rule-hint__text">${esc(q.grammarHint.rule)}</p>
+          <div class="rule-hint__formula">${answerTextHTML(q.grammarHint.formula)}</div>
+          <p class="rule-hint__text">${answerTextHTML(q.grammarHint.rule)}</p>
         </div>` : '';
     const exHTML = q.exDe
-      ? `<div class="example"><div class="de">${esc(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
+      ? `<div class="example"><div class="de">${answerTextHTML(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;
     const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${warnHTML}${diffHTML}` : ''}
-      ${explainText ? `<div class="explain">${esc(explainText)}</div>` : ''}
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${diffHTML}` : correctAnswerHTML}
+      ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
       ${buildGrammarHintHTML}
       ${exHTML}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
