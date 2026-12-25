@@ -232,6 +232,8 @@ await check('сборка фразы: глагол ставится осново
   const badFeedback = host.querySelector('#feedbackSlot .feedback');
   assert.ok(badFeedback && badFeedback.classList.contains('bad'), 'неверное окончание засчитано как верное');
   assert.ok(host.querySelector('.ending-field.wrong'), 'неверное окончание не отмечено');
+  assert.match(badFeedback.textContent, /Окончание глагола/, 'нет пояснения про окончание');
+  assert.match(badFeedback.textContent, /нужно verstehe/, 'не показана правильная форма глагола');
   host.remove();
 });
 

@@ -416,6 +416,19 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
+  /** Список вписанных окончаний, которые не совпадают с формой из ответа. */
+  function endingMismatches() {
+    return buildUsed
+      .map((_, pos) => {
+        const split = buildSplits[buildUsedIdx[pos]];
+        if (!split) return null;
+        const typedEnding = String(buildEndings[pos] || '').trim();
+        if (typedEnding.toLowerCase() === split.ending.toLowerCase()) return null;
+        return { typed: typedEnding, expected: `${split.stem}${split.ending}` };
+      })
+      .filter(Boolean);
+  }
+
   /** Слово целиком: основа + вписанное окончание + пунктуация токена. */
   function composeBuildAnswer() {
     const words = buildUsed.map((token, pos) => {
@@ -467,7 +480,7 @@ export function runDrill(root, ctx, cfg) {
       ? pluralRes.ok
       : isChoice
         ? norm(typed) === norm(q.answer)
-        : checkAnswer(typed, q.answer, { strict: q.kind === 'build' && hasVerbEndings(buildSplits) }).ok;
+        : checkAnswer(typed, q.answer).ok && !(q.kind === 'build' && endingMismatches().length);
 
     if (ok) {
       correct++;
@@ -530,6 +543,11 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
+    const endingIssues = !ok && q.kind === 'build' ? endingMismatches() : [];
+    const endingHTML = endingIssues.length
+      ? `<div class="explain" style="color:var(--warn)">Окончание глагола: ${endingIssues
+        .map((issue) => `${issue.typed ? `вы вписали «${esc(issue.typed)}», ` : 'поле осталось пустым, '}нужно <strong>${esc(issue.expected)}</strong>`)
+        .join('; ')}</div>` : '';
     const explainText = q.explain || q.explanation || '';
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
@@ -547,7 +565,7 @@ export function runDrill(root, ctx, cfg) {
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${diffHTML}` : correctAnswerHTML}
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
       ${buildGrammarHintHTML}
       ${exHTML}
