@@ -40,7 +40,7 @@ add('gehen', ['gehe', 'gehst', 'geht', 'gehen', 'geht', 'gehen'], past('ging', '
 add('fahren', ['fahre', 'fährst', 'fährt', 'fahren', 'fahrt', 'fahren'], past('fuhr', 'fuhren'), 'gefahren', 'sein', 'При движении обычно Perfekt с sein; при управлении транспортным средством возможен haben.');
 add('steigen', ['steige', 'steigst', 'steigt', 'steigen', 'steigt', 'steigen'], past('stieg', 'stiegen'), 'gestiegen', 'sein');
 add('kommen', ['komme', 'kommst', 'kommt', 'kommen', 'kommt', 'kommen'], past('kam', 'kamen'), 'gekommen', 'sein');
-add('bleiben', ['bliebe', 'bleibst', 'bleibt', 'bleiben', 'bleibt', 'bleiben'], past('blieb', 'blieben'), 'geblieben', 'sein');
+add('bleiben', ['bleibe', 'bleibst', 'bleibt', 'bleiben', 'bleibt', 'bleiben'], past('blieb', 'blieben'), 'geblieben', 'sein');
 add('essen', ['esse', 'isst', 'isst', 'essen', 'esst', 'essen'], past('aß', 'aßen', 'aßt', 'aßt'), 'gegessen');
 add('trinken', ['trinke', 'trinkst', 'trinkt', 'trinken', 'trinkt', 'trinken'], past('trank', 'tranken'), 'getrunken');
 add('helfen', ['helfe', 'hilfst', 'hilft', 'helfen', 'helft', 'helfen'], past('half', 'halfen'), 'geholfen');
@@ -70,9 +70,11 @@ add('ziehen', ['ziehe', 'ziehst', 'zieht', 'ziehen', 'zieht', 'ziehen'], past('z
 add('halten', ['halte', 'hältst', 'hält', 'halten', 'haltet', 'halten'], past('hielt', 'hielten', 'hieltst', 'hieltet'), 'gehalten');
 add('verlieren', ['verliere', 'verlierst', 'verliert', 'verlieren', 'verliert', 'verlieren'], past('verlor', 'verloren'), 'verloren');
 add('vergessen', ['vergesse', 'vergisst', 'vergisst', 'vergessen', 'vergesst', 'vergessen'], past('vergaß', 'vergaßen', 'vergaßest', 'vergaßt'), 'vergessen');
-add('stehen', ['stehe', 'stehst', 'steht', 'stehen', 'steht', 'stehen'], past('stand', 'standen', 'standest', 'standet'), 'gestanden', 'sein');
-add('liegen', ['liege', 'liegst', 'liegt', 'liegen', 'liegt', 'liegen'], past('lag', 'lagen'), 'gelegen', 'sein');
-add('sitzen', ['sitze', 'sitzt', 'sitzt', 'sitzen', 'sitzt', 'sitzen'], past('saß', 'saßen', 'saßt', 'saßt'), 'gesessen', 'sein');
+// stehen / liegen / sitzen — состояния без движения: Perfekt с haben
+// (hat gestanden, hat gelegen, hat gesessen), хотя смысл «нахождения» сбивает.
+add('stehen', ['stehe', 'stehst', 'steht', 'stehen', 'steht', 'stehen'], past('stand', 'standen', 'standest', 'standet'), 'gestanden');
+add('liegen', ['liege', 'liegst', 'liegt', 'liegen', 'liegt', 'liegen'], past('lag', 'lagen'), 'gelegen');
+add('sitzen', ['sitze', 'sitzt', 'sitzt', 'sitzen', 'sitzt', 'sitzen'], past('saß', 'saßen', 'saßt', 'saßt'), 'gesessen');
 add('lassen', ['lasse', 'lässt', 'lässt', 'lassen', 'lasst', 'lassen'], past('ließ', 'ließen', 'ließest', 'ließt'), 'gelassen');
 add('schlafen', ['schlafe', 'schläfst', 'schläft', 'schlafen', 'schlaft', 'schlafen'], past('schlief', 'schliefen'), 'geschlafen');
 add('messen', ['messe', 'misst', 'misst', 'messen', 'messt', 'messen'], past('maß', 'maßen', 'maßest', 'maßt'), 'gemessen');
@@ -117,7 +119,8 @@ addSeparable('aufschreiben', 'schreiben', 'auf', 'aufgeschrieben');
 addSeparable('einsehen', 'sehen', 'ein', 'eingesehen');
 addSeparable('durchfahren', 'fahren', 'durch', 'durchgefahren', 'sein');
 addSeparable('ausschließen', 'schließen', 'aus', 'ausgeschlossen');
-addSeparable('ausziehen', 'ziehen', 'aus', 'ausgezogen');
+// ausziehen двойной: переезд — ist ausgezogen, снятая одежда — hat ausgezogen.
+addSeparable('ausziehen', 'ziehen', 'aus', 'ausgezogen', 'sein/haben');
 addSeparable('wehtun', 'tun', 'weh', 'wehgetan');
 addSeparable('leidtun', 'tun', 'leid', 'leidgetan');
 
@@ -146,6 +149,35 @@ verbs.push(uebergeben);
 
 export const IRREGULAR_VERBS = verbs;
 const byInfinitive = new Map(verbs.map((verb) => [norm(verb.infinitive), verb]));
+
+// Перевод для глаголов, которых ещё нет в словаре. Словарные карточки
+// имеют приоритет: например, «wehtun» там указан в медицинском контексте.
+const FALLBACK_TRANSLATIONS = {
+  werden: 'становиться / быть', geschehen: 'происходить', tun: 'делать',
+  steigen: 'подниматься / повышаться', tragen: 'носить', 'schließen': 'закрывать',
+  ziehen: 'тянуть', halten: 'держать / останавливаться', verlieren: 'терять',
+  vergessen: 'забывать', stehen: 'стоять', liegen: 'лежать', sitzen: 'сидеть',
+  lassen: 'оставлять / позволять', schlafen: 'спать', heißen: 'называться',
+  empfehlen: 'рекомендовать', kennen: 'знать / быть знакомым', nennen: 'называть',
+  bringen: 'приносить', treten: 'наступать / входить', raten: 'советовать / угадывать',
+  abraten: 'отговаривать', auftreten: 'возникать', eintreten: 'входить / наступать',
+  aufrufen: 'вызывать / открывать', aufstehen: 'вставать', ausschließen: 'исключать',
+  ausziehen: 'выезжать / снимать', leidtun: 'сожалеть',
+};
+const fallbackTranslations = new Map(
+  Object.entries(FALLBACK_TRANSLATIONS).map(([infinitive, translation]) => [norm(infinitive), translation]),
+);
+const vocabTranslations = new Map();
+for (const entry of VOCAB) {
+  if (entry.type !== 'verb' || !entry.de) continue;
+  const key = norm(entry.de);
+  if (key && !vocabTranslations.has(key)) vocabTranslations.set(key, entry.ru);
+}
+
+export function getVerbTranslation(infinitive) {
+  const key = norm(infinitive);
+  return vocabTranslations.get(key) || fallbackTranslations.get(key) || '';
+}
 
 export function getVerbForms(infinitive) {
   return byInfinitive.get(norm(infinitive)) || null;

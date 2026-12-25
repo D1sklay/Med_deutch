@@ -1,8 +1,8 @@
 import { reviewCard, summarize, isDue, isNewCard, newCardState } from '../srs.js';
-import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings } from '../store.js';
+import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 import { esc, filtersHTML, bindFilters, currentEntries, deHTML, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
-import { shuffle } from '../answer.js';
+import { selectPrioritizedEntries } from '../exercises.js';
 
 const RATINGS = [
   ['again', 'Снова', 'rate-again'],
@@ -27,6 +27,7 @@ export function renderCards(root, ctx) {
   const renderResults = () => {
     const entries = currentEntries(ctx);
     const s = summarize(getState().srs, entries);
+    const saved = getActiveSession('cards');
     const box = root.querySelector('#resultsMount');
     box.innerHTML = `<div class="card">
       <div class="row" style="margin-bottom:14px">
@@ -37,13 +38,20 @@ export function renderCards(root, ctx) {
             <option value="mix"${!ctx.cardDir || ctx.cardDir === 'mix' ? ' selected' : ''}>Смешанно</option>
           </select>
         </label>
-        <button class="btn primary" id="startBtn" ${s.due + s.fresh === 0 ? 'disabled' : ''}>${icon('play')} Начать сессию</button>
-        ${s.due + s.fresh === 0 ? '<span class="small muted">Всё повторено на сегодня — можно тренировать другие режимы</span>' : ''}
+        <button class="btn primary" id="startBtn" data-resume="false" ${s.due + s.fresh > 0 ? '' : 'disabled'}>${icon('play')} Начать сессию</button>
+        ${saved ? '<button class="btn sm ghost" id="resumeBtn">Продолжить незавершённую сессию</button>' : ''}
+        ${!saved && s.due + s.fresh === 0 ? '<span class="small muted">Всё повторено на сегодня — можно тренировать другие режимы</span>' : ''}
       </div>
       <div class="small muted">Оценки: <strong>Снова</strong> — не вспомнил(а), <strong>Трудно</strong> — с усилием, <strong>Хорошо</strong> — вспомнил(а), <strong>Легко</strong> — сразу. Кнопка показывает следующий интервал.</div>
     </div>`;
     box.querySelector('#dirSel').addEventListener('change', (e) => { ctx.cardDir = e.target.value; });
-    box.querySelector('#startBtn').addEventListener('click', () => startSession(root, entries, ctx));
+    box.querySelector('#startBtn').addEventListener('click', (event) => startSession(root, entries, ctx, { resume: event.currentTarget.dataset.resume === 'true' }));
+    box.querySelector('#resumeBtn')?.addEventListener('click', () => {
+      const start = box.querySelector('#startBtn');
+      if (!start) return;
+      start.dataset.resume = 'true';
+      start.dispatchEvent(new (window.Event || globalThis.Event)('click', { bubbles: true }));
+    });
   };
 
   // Каркас и панель фильтров создаются один раз: смена select не трогает ни их,
@@ -61,30 +69,78 @@ export function renderCards(root, ctx) {
   renderResults();
 }
 
-function startSession(root, entries, ctx) {
+function startSession(root, entries, ctx, { resume = false } = {}) {
+  const sessionKey = 'cards';
+  const saved = resume ? getActiveSession(sessionKey) : null;
+  const restored = saved?.kind === 'cards' ? saved : null;
   const now = Date.now();
   const st = getSettings();
   const reviewLimit = Math.max(1, st.reviewPerSession || 30);
   const newLimit = Math.max(1, st.newPerSession || 12);
-  const due = entries.filter((e) => isDue(getCardState(e.id), now));
-  const fresh = entries.filter((e) => isNewCard(getCardState(e.id)));
-  const queue = [
-    ...shuffle(due).slice(0, reviewLimit),
-    ...shuffle(fresh).slice(0, newLimit),
-  ];
-  if (!queue.length) return;
-  document.activeElement?.blur?.();
-  let i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = queue.length;
+  let queue = [], i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = 0;
   let flipNow = 0, flipSeed = 0;
   const requeued = new Map();
 
-  const cardFor = (entry) => {
-    const direction = ctx.cardDir === 'mix'
+  const cardFor = (entry, forcedDirection = '') => {
+    const direction = forcedDirection || (ctx.cardDir === 'mix'
       ? (Math.random() < 0.65 ? 'ru_de' : 'de_ru')
-      : (ctx.cardDir || 'ru_de');
+      : (ctx.cardDir || 'ru_de'));
     return { entry, direction };
   };
-  let current = cardFor(queue[0]);
+
+  // Сессия могла остаться без карточек: свои слова удалили, импорт заменил
+  // корпус. Раньше «Продолжить» в этом случае молча ничего не делал.
+  const dropStaleSession = () => {
+    clearActiveSession(sessionKey);
+    ctx.toast?.('Незавершённая сессия устарела — начните новую');
+    renderCards(root, ctx);
+  };
+
+  if (restored) {
+    // Часть карточек могла исчезнуть (удалили своё слово, импорт заменил
+    // корпус). Индекс пересчитываем по числу выживших до текущей позиции, иначе
+    // после фильтрации открывалась не та карточка.
+    const survivors = [];
+    let newIndex = 0;
+    restored.queue.forEach((id, position) => {
+      const cardEntry = ctx.getEntry(id);
+      if (!cardEntry) return;
+      if (position < restored.i) newIndex++;
+      survivors.push(cardEntry);
+    });
+    queue = survivors;
+    if (!queue.length) return dropStaleSession();
+    i = Math.min(newIndex, queue.length);
+    if (i >= queue.length) { clearActiveSession(sessionKey); return renderCards(root, ctx); }
+    sessionCorrect = restored.sessionCorrect;
+    done = restored.done;
+    // Знаменатель прогресса не должен превышать фактическую очередь.
+    sessionMax = Math.min(Math.max(restored.sessionMax || 0, queue.length), queue.length);
+    flipped = restored.flipped;
+    flipNow = restored.flipNow;
+    flipSeed = restored.flipSeed;
+    Object.entries(restored.requeued || {}).forEach(([id, value]) => requeued.set(id, value));
+  } else {
+    const due = entries.filter((e) => isDue(getCardState(e.id), now));
+    const fresh = entries.filter((e) => isNewCard(getCardState(e.id)));
+    queue = [
+      ...selectPrioritizedEntries(due, reviewLimit),
+      ...selectPrioritizedEntries(fresh, newLimit),
+    ];
+    if (!queue.length) return;
+    sessionMax = queue.length;
+  }
+  document.activeElement?.blur?.();
+  let current = cardFor(queue[i], restored?.currentDirection || '');
+
+  function persist() {
+    saveActiveSession(sessionKey, {
+      kind: 'cards', mode: 'cards', title: 'Повторение',
+      queue: queue.map((entry) => entry.id), i, done, sessionCorrect, sessionMax,
+      direction: ctx.cardDir || 'ru_de', currentDirection: current.direction,
+      flipped, flipNow, flipSeed, requeued: Object.fromEntries(requeued),
+    });
+  }
 
   function render() {
     const { entry, direction } = current;
@@ -151,6 +207,7 @@ function startSession(root, entries, ctx) {
     document.addEventListener('keydown', onKey);
     ctx.cleanup = () => document.removeEventListener('keydown', onKey);
     if ((!toGerman && !flipped) || (toGerman && flipped)) ctx.autoSpeak(entry.de, false);
+    persist();
   }
 
   function flip() {
@@ -165,7 +222,10 @@ function startSession(root, entries, ctx) {
     if (!flipped) return;
     const ok = key !== 'again';
     const entryId = current.entry.id;
-    schedule(entryId, key, flipNow ? { now: flipNow, rng: () => flipSeed } : {});
+    // Интервал считается от нажатия оценки, а не от переворота карточки:
+    // если пользователь думал над ответом несколько минут, они не «съедаются».
+    // Seed переворота сохраняет совпадение с подписью интервала на кнопке.
+    schedule(entryId, key, { now: Date.now(), rng: flipNow ? () => flipSeed : Math.random });
     flipNow = 0;
     flipSeed = 0;
     recordAnswer(ok);
@@ -190,6 +250,7 @@ function startSession(root, entries, ctx) {
   }
 
   function finish() {
+    clearActiveSession(sessionKey);
     ctx.cleanup?.();
     ctx.cleanup = null;
     const pct = Math.round((sessionCorrect / sessionMax) * 100);

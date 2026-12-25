@@ -125,6 +125,10 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
       <input type="hidden" data-filter="topic" value="${esc(f.topic || 'all')}">
     </div>` : ''}
     ${showQuery ? `<input data-filter="query" type="search" aria-label="Поиск" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
+    <select data-filter="favorite" aria-label="Избранные слова">
+      <option value="all"${f.favorite !== 'favorites' ? ' selected' : ''}>Все слова</option>
+      <option value="favorites"${f.favorite === 'favorites' ? ' selected' : ''}>★ Избранные</option>
+    </select>
     <button class="btn sm ghost" data-filter-reset>Сбросить</button>
   </div>`;
 }
@@ -136,6 +140,18 @@ export function cleanupFilters() {
     activeFiltersCleanup();
     activeFiltersCleanup = null;
   }
+}
+
+function setFilterSelectValue(select, value) {
+  if (!select) return;
+  const options = [...select.options];
+  try { select.value = value; } catch (_) { /* linkedom и некоторые старые браузеры */ }
+  if (select.value !== value) {
+    options.forEach((option) => { option.removeAttribute('selected'); option.selected = false; });
+    const chosen = options.find((option) => option.value === value);
+    if (chosen) { chosen.setAttribute('selected', ''); chosen.selected = true; }
+  }
+  syncSelectEl(select);
 }
 
 export function bindFilters(root, ctx, onChange) {
@@ -172,6 +188,7 @@ export function bindFilters(root, ctx, onChange) {
     inp.addEventListener(ev, () => {
       const key = inp.dataset.filter;
       const patch = { [key]: inp.value };
+      if (key === 'favorite') patch.favorite = inp.value === 'favorites' ? 'favorites' : 'all';
       if (key === 'track') patch.topic = 'all';
       applyFilterPatch(patch);
       if (key === 'track') refreshTopicWidget(root, ctx);
@@ -232,12 +249,14 @@ export function bindFilters(root, ctx, onChange) {
   reset?.addEventListener('click', () => {
     closeMenus();
     if (ctx.resetFilter) ctx.resetFilter();
-    else ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '' };
+    else ctx.filter = { track: 'all', level: 'all', topic: 'all', query: '', favorite: 'all' };
     const trackSel = f.querySelector('[data-filter="track"]');
     const levelSel = f.querySelector('[data-filter="level"]');
     const queryInp = f.querySelector('[data-filter="query"]');
-    if (trackSel) { trackSel.value = 'all'; syncSelectEl(trackSel); }
-    if (levelSel) { levelSel.value = 'all'; syncSelectEl(levelSel); }
+    const favoriteSel = f.querySelector('[data-filter="favorite"]');
+    setFilterSelectValue(favoriteSel, 'all');
+    setFilterSelectValue(trackSel, 'all');
+    setFilterSelectValue(levelSel, 'all');
     if (queryInp) queryInp.value = '';
     refreshTopicWidget(root, ctx);
     onChange?.();
@@ -245,12 +264,17 @@ export function bindFilters(root, ctx, onChange) {
 }
 
 export function currentEntries(ctx) {
-  return filterEntries(allEntries(getState().custom), ctx.filter);
+  const state = getState();
+  return filterEntries(allEntries(state.custom), {
+    ...ctx.filter,
+    favorites: state.favorites,
+  });
 }
 
 export function progressBar(pct, label = '') {
   const w = Math.max(0, Math.min(100, Math.round(pct)));
-  return `<div class="progress" title="${esc(label)}"><span style="width:${w}%"></span></div>`;
+  // role=progressbar: полоса — это не декор, скринридер должен знать процент.
+  return `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w}" aria-label="${esc(label || 'Прогресс')}" title="${esc(label)}"><span aria-hidden="true" style="width:${w}%"></span></div>`;
 }
 
 export function emptyState(title, hint = '') {

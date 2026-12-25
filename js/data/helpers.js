@@ -3,6 +3,9 @@
 // при добавлении новых слов в середину файла прогресс по старым карточкам не ломается.
 
 export const LEVELS = ['A0', 'A1', 'A2'];
+
+/** Допустимые типы записей словаря: валидатор и конструкторы сверяются с этим списком. */
+export const ENTRY_TYPES = ['noun', 'verb', 'word', 'phrase', 'num', 'adj', 'adv'];
 export const TRACKS = {
   basis: 'Фундамент',
   alltag: 'Быт (Alltag)',
@@ -19,6 +22,10 @@ export const TOPICS = {
   alltag_apotheke:    { label: 'Аптека и самочувствие', track: 'alltag' },
   alltag_arbeit:      { label: 'Работа и учёба', track: 'alltag' },
   alltag_kommunikation:{ label: 'Общение и глаголы', track: 'alltag' },
+  alltag_zeit:        { label: 'Время и календарь', track: 'alltag' },
+  alltag_haushalt:    { label: 'Домашние дела', track: 'alltag' },
+  alltag_freizeit:    { label: 'Досуг и погода', track: 'alltag' },
+  alltag_kollokationen:{ label: 'Выражения с глаголами (быт)', track: 'alltag' },
   klinik_personen:    { label: 'Персонал и пациенты', track: 'klinik' },
   klinik_koerper:     { label: 'Тело и органы',  track: 'klinik' },
   klinik_symptome:    { label: 'Симптомы и жалобы', track: 'klinik' },
@@ -33,6 +40,7 @@ export const TOPICS = {
   klinik_dokumentation:{ label: 'Документация и выписка', track: 'klinik' },
   klinik_gesundheitswesen:{ label: 'Здравоохранение и страхование', track: 'klinik' },
   klinik_versorgung:   { label: 'Практика и обслуживание', track: 'klinik' },
+  klinik_kollokationen:{ label: 'Выражения с глаголами (клиника)', track: 'klinik' },
 };
 
 export const slug = (s) => s.toLowerCase()
@@ -80,13 +88,33 @@ export const v = (de, ru, track, level, topic, exDe, exRu, tip = '') =>
     tip: tip || '',
   });
 
-/** Прилагательное / наречие / предлог / союз / местоимение */
-export const w = (de, ru, track, level, topic, type = 'word', tip = '') =>
-  mk(type, de, ru, track, level, topic, { tip });
+/**
+ * Прилагательное / наречие / предлог / союз / местоимение.
+ *
+ * Шестым аргументом можно передать строку-тип (короткая форма) либо объект
+ * `{ type, exDe, exRu, tip }`: раньше примеры сюда попадали «по ошибке»,
+ * строка примера становилась типом записи, а перевод уходил в tip.
+ */
+export const w = (de, ru, track, level, topic, typeOrOptions = 'word', tip = '') => {
+  const options = typeOrOptions && typeof typeOrOptions === 'object' ? typeOrOptions : { type: typeOrOptions, tip };
+  const { type = 'word', exDe, exRu, tip: tipText = '', ...rest } = options;
+  return mk(type, de, ru, track, level, topic, {
+    ex: (exDe && exRu) ? { de: String(exDe).trim(), ru: String(exRu).trim() } : null,
+    tip: tipText || '',
+    ...rest,
+  });
+};
 
-/** Устойчивая фраза */
-export const p = (de, ru, track, level, topic, tip = '') =>
-  mk('phrase', de, ru, track, level, topic, { tip });
+/** Устойчивая фраза: объект `{ exDe, exRu, tip }` вместо строки-подсказки тоже допустим. */
+export const p = (de, ru, track, level, topic, tipOrOptions = '') => {
+  const options = tipOrOptions && typeof tipOrOptions === 'object' ? tipOrOptions : { tip: tipOrOptions };
+  const { exDe, exRu, tip = '', ...rest } = options;
+  return mk('phrase', de, ru, track, level, topic, {
+    ex: (exDe && exRu) ? { de: String(exDe).trim(), ru: String(exRu).trim() } : null,
+    tip: tip || '',
+    ...rest,
+  });
+};
 
 export const pluralArticle = (article) => article === 'das' ? 'die' : 'die';
 export const nounWithPlural = (entry) => entry.plural && entry.plural !== '-' ? `die ${entry.plural}` : '';
@@ -118,4 +146,3 @@ export const LEGACY_ID_MAP = {
 };
 
 export const canonicalEntryId = (id) => LEGACY_ID_MAP[id] || id;
-

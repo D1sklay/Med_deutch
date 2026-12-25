@@ -1,9 +1,13 @@
 import { newCardState, reviewCard } from './srs.js';
 import { slug, TOPICS, TRACKS, LEVELS, canonicalEntryId } from './data/helpers.js';
 import { DEFAULT_THEME, resolveTheme } from './ui/themes.js';
+import { sanitizeSession } from './session.js';
 
 const KEY = 'deutsch_klinik_state_v1';
+// Две резервные копии вместо одной: свежая (перед последним импортом/сбросом)
+// и предыдущая. Если свежая тоже окажется битой, восстановление дойдёт до второй.
 const BACKUP_KEY = KEY + '_backup';
+const BACKUP_KEY_OLD = KEY + '_backup_prev';
 const VERSION = 1;
 const VALID_SRS_STATES = new Set(['new', 'learning', 'review', 'relearning']);
 const VALID_ARTICLES = new Set(['der', 'die', 'das']);
@@ -12,6 +16,14 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 let customSeq = 0;
 let lastSaveError = null;
+
+function emit(type, detail) {
+  try {
+    if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(type, { detail }));
+    }
+  } catch (_) { /* событие необязательно */ }
+}
 
 export const todayKey = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -25,6 +37,9 @@ function defaults() {
     version: VERSION,
     srs: {},                 // id -> состояние SRS
     mistakes: {},            // id -> { count, last, modes: [] }
+    grammarMistakes: {},     // ruleId -> { count, last, title, items: [вопросы для повторного разбора] }
+    favorites: [],           // id -> избранные слова; не связаны с удалением из SRS
+    activeSessions: {},      // незавершённые тренировки, можно продолжить после навигации
     doneLessons: [],
     doneDialogues: [],
     doneTexts: [],
@@ -76,6 +91,54 @@ function sanitizeMistakeEntry(raw) {
   const last = isFiniteNum(raw.last) && raw.last >= 0 ? raw.last : 0;
   const modes = Array.isArray(raw.modes) ? raw.modes.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()) : [];
   return { count, last, modes: [...new Set(modes)] };
+}
+
+const GRAMMAR_MAX_ITEMS = 5;
+// Типы грамматических заданий, которые журнал умеет проигрывать повторно.
+const GRAMMAR_KINDS = new Set(['plural']);
+const clipStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/**
+ * Вопрос грамматики для журнала ошибок: храним ровно то, что нужно, чтобы
+ * задать его повторно (без служебных полей и без ссылок на корпус).
+ */
+function sanitizeGrammarQuestion(raw) {
+  if (!isPlainObject(raw)) return null;
+  const prompt = clipStr(raw.prompt, 300).trim();
+  if (!prompt) return null;
+  const options = Array.isArray(raw.options)
+    ? raw.options.filter((o) => typeof o === 'string' && o.trim()).slice(0, 6).map((o) => o.slice(0, 120))
+    : [];
+  const entryId = clipStr(raw.entryId, 160).trim();
+  // kind нужен, чтобы повтор из журнала знал тип задания: у вопроса о
+  // множественном числе нет вариантов, ответ вводят в поле, и без kind
+  // он превращался в «choice без вариантов» — пустой экран.
+  const kind = GRAMMAR_KINDS.has(raw.kind) ? raw.kind : null;
+  return {
+    kind,
+    prompt,
+    sub: clipStr(raw.sub, 300),
+    answer: clipStr(raw.answer, 120),
+    options,
+    speak: clipStr(raw.speak, 300),
+    explanation: clipStr(raw.explanation, 600),
+    entryId: entryId && !FORBIDDEN_KEYS.has(entryId) ? entryId : null,
+  };
+}
+
+function sanitizeGrammarEntry(raw) {
+  if (!isPlainObject(raw)) return null;
+  const items = Array.isArray(raw.items)
+    ? raw.items.map(sanitizeGrammarQuestion).filter(Boolean).slice(0, GRAMMAR_MAX_ITEMS)
+    : [];
+  const count = isFiniteNum(raw.count) && raw.count > 0 ? Math.round(raw.count) : items.length;
+  if (!count && !items.length) return null;
+  return {
+    count: Math.max(count, 1),
+    last: isFiniteNum(raw.last) && raw.last > 0 ? raw.last : 0,
+    title: clipStr(raw.title, 120),
+    items,
+  };
 }
 
 function sanitizeStringArray(arr) {
@@ -173,7 +236,44 @@ function sanitizeState(parsed) {
     }
   }
 
+  // grammarMistakes — отдельный журнал правил: промах по грамматике не должен
+  // попадать в очередь слов, у него нет карточки в корпусе.
+  if (isPlainObject(parsed.grammarMistakes)) {
+    for (const [rawId, val] of Object.entries(parsed.grammarMistakes)) {
+      if (typeof rawId !== 'string' || !rawId.trim() || FORBIDDEN_KEYS.has(rawId)) continue;
+      const clean = sanitizeGrammarEntry(val);
+      if (!clean) continue;
+      const prev = base.grammarMistakes[rawId];
+      base.grammarMistakes[rawId] = prev
+        ? {
+            count: prev.count + clean.count,
+            last: Math.max(prev.last, clean.last),
+            title: prev.title || clean.title,
+            items: [...prev.items, ...clean.items]
+              .filter((q, i, arr) => arr.findIndex((x) => x.prompt === q.prompt) === i)
+              .slice(0, GRAMMAR_MAX_ITEMS),
+          }
+        : clean;
+    }
+  }
+
   // lists
+  // Избранное независимо от SRS: после закрепления метка сохраняется.
+  // Старые id дублей приводим к каноническим, чтобы не потерять метку.
+  const rawFavorites = parsed.favorites ?? parsed.favourites;
+  if (Array.isArray(rawFavorites)) {
+    base.favorites = [...new Set(rawFavorites
+      .filter((id) => typeof id === 'string' && id.trim() && !FORBIDDEN_KEYS.has(id))
+      .map(canonicalEntryId)
+      .filter((id) => !FORBIDDEN_KEYS.has(id)))];
+  }
+  if (isPlainObject(parsed.activeSessions)) {
+    for (const [rawKey, rawSession] of Object.entries(parsed.activeSessions)) {
+      if (!rawKey || rawKey.length > 200 || FORBIDDEN_KEYS.has(rawKey)) continue;
+      const clean = sanitizeSession(rawSession);
+      if (clean) base.activeSessions[rawKey] = clean;
+    }
+  }
   if (Array.isArray(parsed.doneLessons)) base.doneLessons = sanitizeStringArray(parsed.doneLessons);
   if (Array.isArray(parsed.doneDialogues)) base.doneDialogues = sanitizeStringArray(parsed.doneDialogues);
   if (Array.isArray(parsed.doneTexts)) base.doneTexts = sanitizeStringArray(parsed.doneTexts);
@@ -241,11 +341,22 @@ export function getStreak(stats = state.stats, now = new Date()) {
   return (stats.lastDay === today || stats.lastDay === yesterday) ? stats.streak : 0;
 }
 
+// Наши сохранения всегда содержат хотя бы одно из этих полей. Пустой объект
+// `{}` (или чужой JSON) не должен приниматься за прогресс: иначе он выглядел как
+// «валидное состояние по умолчанию», и до резервной копии дело не доходило.
+const STATE_KEYS = [
+  'version', 'srs', 'mistakes', 'grammarMistakes', 'stats', 'doneLessons',
+  'doneDialogues', 'doneTexts', 'custom', 'favorites', 'settings', 'activeSessions',
+];
+
+export const isRecognizableState = (parsed) =>
+  isPlainObject(parsed) && STATE_KEYS.some((key) => Object.prototype.hasOwnProperty.call(parsed, key));
+
 function parseStoredKey(key) {
   const raw = localStorage.getItem(key);
   if (!raw) return null;
   const parsed = JSON.parse(raw);
-  if (!isPlainObject(parsed)) return null;
+  if (!isRecognizableState(parsed)) return null;
   return sanitizeState(parsed);
 }
 
@@ -253,18 +364,19 @@ let state = load();
 
 export function load() {
   try {
-    return parseStoredKey(KEY) || defaults();
+    const main = parseStoredKey(KEY);
+    if (main) return main;
   } catch (e) {
     console.warn('Не удалось прочитать прогресс:', e);
-    try {
-      const bak = parseStoredKey(BACKUP_KEY);
-      if (bak) {
-        console.warn('Прогресс восстановлен из резервной копии');
-        return bak;
-      }
-    } catch (_) { /* резервной копии нет */ }
-    return defaults();
   }
+  // Основного сохранения нет или оно не наше (пустой/битый JSON) — пробуем
+  // резервные копии, а не молча отдаём пустое состояние по умолчанию.
+  const bak = readBackup();
+  if (bak) {
+    console.warn(`Прогресс восстановлен из резервной копии (${bak.key})`);
+    return bak.state;
+  }
+  return defaults();
 }
 
 export function save() {
@@ -284,12 +396,100 @@ export function save() {
   }
 }
 
+/** Ротация резервных копий: текущая свежая копия сдвигается во вторую. */
 function backupState() {
+  try {
+    const prev = localStorage.getItem(BACKUP_KEY);
+    if (prev) localStorage.setItem(BACKUP_KEY_OLD, prev);
+  } catch (_) { /* бэкап — best effort */ }
   try { localStorage.setItem(BACKUP_KEY, JSON.stringify(state)); } catch (_) { /* бэкап — best effort */ }
+}
+
+/** Пробует прочитать резервные копии по очереди: свежая, затем предыдущая. */
+export function readBackup() {
+  for (const key of [BACKUP_KEY, BACKUP_KEY_OLD]) {
+    try {
+      const bak = parseStoredKey(key);
+      if (bak) return { state: bak, key };
+    } catch (_) { /* битая копия — пробуем следующую */ }
+  }
+  return null;
 }
 
 export const getLastSaveError = () => lastSaveError;
 export const getState = () => state;
+export function isFavorite(id) {
+  const key = canonicalEntryId(id);
+  return Boolean(key) && (state.favorites || []).includes(key);
+}
+
+export function toggleFavorite(id) {
+  const key = canonicalEntryId(id);
+  if (!key) return state.favorites;
+  state.favorites = isFavorite(key)
+    ? (state.favorites || []).filter((item) => item !== key)
+    : [...(state.favorites || []), key];
+  save();
+  emit('dk:favorite-changed', { id: key, favorite: isFavorite(key) });
+  return state.favorites;
+}
+
+/** Сколько незавершённых тренировок держим одновременно (у каждого режима и урока свой ключ). */
+const MAX_ACTIVE_SESSIONS = 12;
+
+/** Убирает самые старые незавершённые тренировки, чтобы состояние не росло бесконечно. */
+function pruneActiveSessions() {
+  const sessions = state.activeSessions;
+  if (!sessions) return;
+  const keys = Object.keys(sessions);
+  if (keys.length <= MAX_ACTIVE_SESSIONS) return;
+  keys
+    .sort((a, b) => (sessions[a]?.updatedAt || 0) - (sessions[b]?.updatedAt || 0))
+    .slice(0, keys.length - MAX_ACTIVE_SESSIONS)
+    .forEach((key) => { delete sessions[key]; });
+}
+
+export function saveActiveSession(key, session) {
+  if (typeof key !== 'string' || !key || key.length > 200 || FORBIDDEN_KEYS.has(key)) return false;
+  const clean = sanitizeSession({ ...(session || {}), updatedAt: Date.now() });
+  if (!clean) return false;
+  state.activeSessions ||= {};
+  state.activeSessions[key] = clean;
+  pruneActiveSessions();
+  return save();
+}
+
+/**
+ * Удаляет сохранённые тренировки, которые перестали соответствовать данным:
+ * очищенная очередь ошибок или изменившийся список карточек.
+ */
+export function clearSessions(predicate) {
+  if (!state.activeSessions || typeof predicate !== 'function') return false;
+  let changed = false;
+  for (const key of Object.keys(state.activeSessions)) {
+    let drop = false;
+    try { drop = predicate(key, state.activeSessions[key]); } catch (_) { drop = false; }
+    if (drop) {
+      delete state.activeSessions[key];
+      changed = true;
+    }
+  }
+  if (changed) save();
+  return changed;
+}
+
+export function getActiveSession(key) {
+  return state.activeSessions && Object.prototype.hasOwnProperty.call(state.activeSessions, key)
+    ? state.activeSessions[key]
+    : null;
+}
+
+export function clearActiveSession(key) {
+  if (!state.activeSessions || !Object.prototype.hasOwnProperty.call(state.activeSessions, key)) return true;
+  delete state.activeSessions[key];
+  return save();
+}
+
 export const getSettings = () => state.settings;
 
 export function setSetting(key, value) {
@@ -359,6 +559,71 @@ export function clearMistake(id) {
     delete state.mistakes[id];
     save();
   }
+}
+
+/**
+ * Журнал ошибок грамматики: правилу не соответствует карточка словаря, поэтому
+ * промахи живут отдельно от очереди слов и хранят сам вопрос для повторного разбора.
+ */
+export function addGrammarMistake(ruleId, title, question) {
+  if (typeof ruleId !== 'string' || !ruleId.trim() || FORBIDDEN_KEYS.has(ruleId)) return;
+  const rec = state.grammarMistakes[ruleId] || { count: 0, last: 0, title: '', items: [] };
+  rec.count++;
+  rec.last = Date.now();
+  if (typeof title === 'string' && title.trim()) rec.title = title.slice(0, 120);
+  const q = sanitizeGrammarQuestion(question);
+  // Без вопроса повторять нечего — такой промах не записываем.
+  if (!q) return;
+  rec.items = [q, ...(rec.items || []).filter((x) => x.prompt !== q.prompt)].slice(0, GRAMMAR_MAX_ITEMS);
+  state.grammarMistakes[ruleId] = rec;
+  save();
+}
+
+/** Верный ответ на тот же вопрос убирает его из журнала; пустое правило — целиком. */
+export function clearGrammarMistake(ruleId, prompt) {
+  const rec = state.grammarMistakes[ruleId];
+  if (!rec) return;
+  if (typeof prompt === 'string' && prompt) {
+    const items = rec.items || [];
+    // Верный ответ на «свежий» вопрос того же правила не должен списывать
+    // промах, который записан на другой вопрос.
+    if (!items.some((x) => x.prompt === prompt)) return;
+    const rest = items.filter((x) => x.prompt !== prompt);
+    if (rest.length) {
+      rec.items = rest;
+      rec.count = Math.max(1, rec.count - 1);
+      save();
+      return;
+    }
+  }
+  delete state.grammarMistakes[ruleId];
+  save();
+}
+
+export const getGrammarMistakes = () => state.grammarMistakes;
+
+const MISTAKES_SESSION_KEY = 'drill:mistakes';
+const GRAMMAR_SESSION_PREFIX = 'drill:grammar:';
+
+/** Полная очистка очереди ошибок вместе с сохранённой тренировкой по ней. */
+export function clearAllMistakes() {
+  state.mistakes = {};
+  save();
+  clearSessions((key) => key === MISTAKES_SESSION_KEY);
+}
+
+/** Убрать одну карточку из очереди ошибок: сохранённая очередь уже другая. */
+export function clearMistakeAndQueue(id) {
+  clearMistake(id);
+  clearSessions((key) => key === MISTAKES_SESSION_KEY);
+}
+
+export function clearGrammarJournal() {
+  state.grammarMistakes = {};
+  save();
+  // Журнал правил — источник вопросов для «Разбора ошибок»: после очистки
+  // сохранённые тренировки по правилам открывали бы уже удалённые вопросы.
+  clearSessions((key) => key.startsWith(GRAMMAR_SESSION_PREFIX));
 }
 
 export function recordAnswer(ok) {
@@ -451,10 +716,75 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
   return entry;
 }
 
+/**
+ * Убирает карточку из незавершённых тренировок. Если удалённой карточкой был
+ * текущий вопрос, сессию не восстановить — она удаляется целиком.
+ */
+function pruneCardFromSessions(id) {
+  if (!state.activeSessions) return;
+  let changed = false;
+  for (const key of Object.keys(state.activeSessions)) {
+    const session = state.activeSessions[key];
+    if (!session || typeof session !== 'object') continue;
+
+    if (session.kind === 'drill' && Array.isArray(session.questions)) {
+      const list = session.questions;
+      const at = Number.isInteger(session.idx) ? session.idx : 0;
+      if (!list.some((q) => q?.entryId === id)) continue;
+      const kept = list.filter((q) => q?.entryId !== id);
+      const current = list[at]?.entryId === id;
+      if (!kept.length || current) {
+        delete state.activeSessions[key];
+        changed = true;
+        continue;
+      }
+      const removedBefore = list.slice(0, at).filter((q) => q?.entryId === id).length;
+      session.questions = kept;
+      session.idx = Math.max(0, Math.min(kept.length - 1, at - removedBefore));
+      changed = true;
+    } else if (session.kind === 'cards' && Array.isArray(session.queue)) {
+      const at = Number.isInteger(session.i) ? session.i : 0;
+      if (!session.queue.includes(id)) continue;
+      const removedBefore = session.queue.slice(0, at).filter((queueId) => queueId === id).length;
+      const kept = session.queue.filter((queueId) => queueId !== id);
+      if (!kept.length) {
+        delete state.activeSessions[key];
+        changed = true;
+        continue;
+      }
+      session.queue = kept;
+      session.i = Math.max(0, Math.min(kept.length - 1, at - removedBefore));
+      session.sessionMax = Math.max(kept.length, (session.sessionMax || 0) - 1);
+      changed = true;
+    } else if (session.kind === 'shadow' && Array.isArray(session.items)) {
+      const kept = session.items.filter((item) => (item?.entryId || item?.entry?.id) !== id);
+      if (kept.length === session.items.length) continue;
+      if (!kept.length) {
+        delete state.activeSessions[key];
+        changed = true;
+        continue;
+      }
+      const at = Number.isInteger(session.i) ? session.i : 0;
+      // Удалённые элементы до текущей позиции сдвигают индекс: иначе после
+      // «Продолжить» открывался следующий элемент, а текущий пропускался.
+      const removedBefore = session.items.slice(0, at)
+        .filter((item) => (item?.entryId || item?.entry?.id) === id).length;
+      session.items = kept;
+      session.i = Math.max(0, Math.min(kept.length - 1, at - removedBefore));
+      changed = true;
+    }
+  }
+  if (changed) save();
+}
+
 export function deleteCustomCard(id) {
   state.custom = state.custom.filter((e) => e.id !== id);
+  state.favorites = (state.favorites || []).filter((favoriteId) => favoriteId !== id);
   delete state.srs[id];
   delete state.mistakes[id];
+  // Иначе удалённое слово возвращалось через «Продолжить» и снова создавало
+  // прогресс по несуществующей карточке.
+  pruneCardFromSessions(id);
   return save();
 }
 
@@ -462,6 +792,8 @@ export function hasProgress(st = state) {
   return (st.stats?.totalAnswers || 0) > 0
     || Object.keys(st.srs || {}).length > 0
     || Object.keys(st.mistakes || {}).length > 0
+    || Object.keys(st.grammarMistakes || {}).length > 0
+    || (st.favorites || []).length > 0
     || (st.custom || []).length > 0
     || (st.doneLessons || []).length > 0
     || (st.doneDialogues || []).length > 0
@@ -469,10 +801,39 @@ export function hasProgress(st = state) {
 }
 
 export function exportData() {
-  return JSON.stringify(state, null, 2);
+  // Незавершённые тренировки — временное состояние конкретного устройства:
+  // в файл прогресса они не попадают, чтобы не раздувать экспорт и не
+  // переносить на другое устройство чужую полупустую сессию.
+  const { activeSessions, ...progress } = state;
+  return JSON.stringify(progress, null, 2);
 }
 
+// Импорт защищён от двух реальных неприятностей: гигантского файла (парсинг
+// такого JSON вешает вкладку и съедает память) и файла от более новой версии
+// приложения (sanitizeState молча выбросил бы незнакомые поля и прогресс бы
+// «похудел»). Проверки идут до backupState(), чтобы отклонённый файл не затёр
+// резервную копию текущего прогресса.
+export const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
+const MAX_IMPORT_SRS_KEYS = 20000;
+const MAX_IMPORT_LIST = 4000;
+
+const byteLength = (str) => {
+  try {
+    return new TextEncoder().encode(str).length;
+  } catch (_) {
+    return str.length * 2;
+  }
+};
+
 export function importData(text) {
+  if (typeof text !== 'string' || !text.trim()) {
+    throw new Error('Пустой файл — вставьте или выберите JSON с прогрессом');
+  }
+  const bytes = byteLength(text);
+  if (bytes > MAX_IMPORT_BYTES) {
+    const mb = (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+    throw new Error(`Файл слишком большой (${mb} МБ, предел ${MAX_IMPORT_BYTES / (1024 * 1024)} МБ) — похоже, это не файл прогресса Deutsch Klinik`);
+  }
   let parsed;
   try {
     parsed = JSON.parse(text);
@@ -481,6 +842,17 @@ export function importData(text) {
   }
   if (!isPlainObject(parsed) || !isPlainObject(parsed.srs)) {
     throw new Error('Не похоже на файл прогресса Deutsch Klinik (отсутствует блок srs)');
+  }
+  const fileVersion = Number.isFinite(parsed.version) ? parsed.version : null;
+  if (fileVersion !== null && fileVersion > VERSION) {
+    throw new Error(`Файл сохранён в версии ${fileVersion}, а приложение понимает до ${VERSION}. Обновите приложение и повторите импорт — иначе часть прогресса будет потеряна`);
+  }
+  const srsKeys = Object.keys(parsed.srs).length;
+  if (srsKeys > MAX_IMPORT_SRS_KEYS) {
+    throw new Error(`В файле ${srsKeys} записей повторения — это больше предела ${MAX_IMPORT_SRS_KEYS}`);
+  }
+  if (Array.isArray(parsed.custom) && parsed.custom.length > MAX_IMPORT_LIST) {
+    throw new Error(`В файле ${parsed.custom.length} своих карточек — это больше предела ${MAX_IMPORT_LIST}`);
   }
   if (parsed.settings !== undefined && !isPlainObject(parsed.settings)) {
     throw new Error('Повреждённый блок settings в файле');
@@ -498,6 +870,8 @@ export function importData(text) {
 }
 
 export function resetAll() {
+  // Снимок перед сбросом: случайный сброс можно откатить из резервной копии.
+  if (hasProgress(state)) backupState();
   state = defaults();
   save();
   return state;

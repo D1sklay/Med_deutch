@@ -187,7 +187,7 @@ const BLEIBEN_VARIANTS = [
   { p: 'Bei Schmerzen ___ Sie sich sofort.', a: 'melden', opts: ['melden', 'melde', 'meldet'], ex: 'Bei Schmerzen melden Sie sich sofort.', ru: 'При боли вы сразу сообщаете.' },
 ];
 
-export const GRAMMAR_RULES = [
+const RULES = [
   {
     id: 'g_article', level: 'A0', title: 'Артикли der / die / das',
     rule: 'У каждого существительного есть род. der — мужской (синий), die — женский (красный), das — средний (зелёный). Множественное число всегда начинается с die. Артикль учите вместе со словом.',
@@ -430,3 +430,17 @@ export const GRAMMAR_RULES = [
     },
   },
 ];
+
+/**
+ * Вопрос грамматики всегда несёт своё правило. У вопросов о форме глагола или
+ * порядке слов карточки в словаре нет, поэтому промах по ним уходит в журнал
+ * правил (ruleId), а не в очередь слов; вопросы, построенные на слове корпуса,
+ * дополнительно несут entryId и двигают SRS этого слова.
+ */
+export const GRAMMAR_RULES = RULES.map((r) => ({
+  ...r,
+  gen: () => {
+    const q = r.gen?.();
+    return q ? { ...q, ruleId: r.id, ruleTitle: r.title } : null;
+  },
+}));

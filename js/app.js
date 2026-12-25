@@ -2,6 +2,8 @@ import { getEntry, allEntries } from './data/index.js';
 import { icon } from './ui/icons.js';
 import { nextThemeId, resolveTheme, themeIcon } from './ui/themes.js';
 import { enhanceSelects, cleanupSelects } from './ui/select.js';
+import { withRenderGuard, renderModeError, modeTitle } from './ui/error-screen.js';
+import { parseDeepId } from './ui/deep-link.js';
 import { cleanupFilters } from './ui/common.js';
 import { primeSpeech, cancelRecognition, getTTSStatus } from './audio.js';
 import { LESSONS } from './data/lessons.js';
@@ -26,7 +28,7 @@ import { initVerbForms, closeVerbForms } from './verb-forms.js';
 const NAV = [
   { group: 'Старт', items: [
     ['home', 'home', 'Обзор'],
-    ['lessons', 'map', 'Уроки A0–A1'],
+    ['lessons', 'map', 'Уроки A0–A2'],
   ]},
   { group: 'Память и слова', items: [
     ['cards', 'cards', 'Карточки SRS'],
@@ -63,7 +65,7 @@ const BOTTOM = [
 ];
 
 const VALID_MODES = new Set(NAV.flatMap((g) => g.items).map(([id]) => id));
-const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '' });
+const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '', favorite: 'all' });
 const modeFilters = new Map();
 
 const view = document.getElementById('view');
@@ -111,8 +113,10 @@ const ctx = {
       onError: (message, meta) => {
         updateSpeechStatus();
         // Автоозвучка не должна засыпать пользователя toast'ами после каждого
-        // переключения карточки; явный нажатый тест всегда показывает ошибку.
-        if (!meta?.auto) ctx.toast(message, 5200);
+        // переключения карточки. Блокировка касанием — исключение: без
+        // подсказки Mi Browser останется с тишиной и непонятным состоянием.
+        const playbackBlocked = meta?.playbackError?.name === 'NotAllowedError';
+        if (!meta?.auto || playbackBlocked) ctx.toast(message, playbackBlocked ? 7000 : 5200);
         options.onError?.(message, meta);
       },
     });
@@ -148,12 +152,14 @@ const ctx = {
     worker.postMessage({ type: 'SKIP_WAITING' });
     return true;
   },
-  go: (mode) => {
+  go: (mode, id) => {
     stopSpeaking();
     cancelRecognition();
     const safeMode = VALID_MODES.has(mode) ? mode : 'home';
-    if (location.hash === `#${safeMode}`) render();
-    else location.hash = `#${safeMode}`;
+    // Второй аргумент даёт deep link: #lessons/l07, #dialogues/d03.
+    const target = id ? `#${safeMode}/${id}` : `#${safeMode}`;
+    if (location.hash === target) render();
+    else location.hash = target;
   },
   rerender: () => render(),
   applyTheme: () => {
@@ -264,24 +270,47 @@ function updateBadges() {
   const entries = allEntries(st.custom);
   const now = Date.now();
   const due = entries.filter((e) => isDue(st.srs[e.id], now)).length;
+  // Бейджи считаются только по реально существующим карточкам и урокам: старые
+  // или чужие id в импортированном состоянии иначе завышали счётчики.
+  const knownVocabIds = new Set(entries.map((e) => e.id));
+  const mistakeCount = Object.keys(st.mistakes).filter((id) => knownVocabIds.has(id)).length;
+  const doneLessons = st.doneLessons.filter((id) => LESSONS.some((l) => l.id === id)).length;
   const badges = {
     cards: due || '',
-    mistakes: Object.keys(st.mistakes).length || '',
-    lessons: `${st.doneLessons.length}/${LESSONS.length}`,
+    mistakes: mistakeCount || '',
+    lessons: `${doneLessons}/${LESSONS.length}`,
   };
   document.querySelectorAll('[data-badge]').forEach((el) => { el.textContent = badges[el.dataset.badge] || ''; });
-  document.querySelectorAll('[data-nav].active').forEach((el) => el.classList.remove('active'));
+  document.querySelectorAll('[data-nav].active').forEach((el) => {
+    el.classList.remove('active');
+    el.removeAttribute('aria-current');
+  });
   const mode = currentMode();
-  document.querySelectorAll(`[data-nav="${mode}"]`).forEach((el) => el.classList.add('active'));
+  document.querySelectorAll(`[data-nav="${mode}"]`).forEach((el) => {
+    el.classList.add('active');
+    // aria-current: активный раздел должен быть озвучен, а не только подсвечен
+    el.setAttribute('aria-current', 'page');
+  });
   const label = NAV.flatMap((g) => g.items).find(([id]) => id === mode)?.[2] || 'Обзор';
   const sec = document.getElementById('topbarSection');
   if (sec) sec.textContent = label;
 }
 
 function currentMode() {
-  const m = (location.hash || '#home').slice(1);
+  // Хэш может нести deep link (#lessons/l07): режим — часть до слэша.
+  const m = (location.hash || '#home').slice(1).split('/')[0];
   return VALID_MODES.has(m) ? m : 'home';
 }
+
+/** Фокус на заголовок раздела: работает и когда h1 отрисован без tabindex. */
+function focusModeHeading() {
+  const h = view.querySelector('h1') || view.querySelector('h2');
+  if (!h) return;
+  if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+  h.focus?.();
+}
+
+let lastRenderedMode = null;
 
 function render() {
   closeVerbForms();
@@ -294,30 +323,52 @@ function render() {
   view.onkeydown = null;
   const mode = currentMode();
   ctx.mode = mode;
-  if (mode !== 'lessons' && mode !== 'dialogues') ctx.pendingTileId = null;
+  if (mode === 'lessons' || mode === 'dialogues') {
+    // Deep link открывает конкретную плитку. Если id в хэше нет, не трогаем
+    // pendingTileId: так работают переходы с дашборда («Продолжить урок»).
+    const deepId = parseDeepId(location.hash, mode);
+    if (deepId) ctx.pendingTileId = deepId;
+  } else {
+    ctx.pendingTileId = null;
+  }
   if (!modeFilters.has(mode)) modeFilters.set(mode, defaultFilter());
   ctx.filter = modeFilters.get(mode);
   updateSpeechStatus();
   ctx.applyTheme();
   updateShellIcons();
 
-  switch (mode) {
-    case 'home': renderDashboard(view, ctx); break;
-    case 'lessons': renderLessons(view, ctx); break;
-    case 'cards': renderCards(view, ctx); break;
-    case 'shadow': renderShadow(view, ctx); break;
-    case 'dialogues': renderDialogues(view, ctx); break;
-    case 'grammar': renderGrammar(view, ctx); break;
-    case 'reading': renderReading(view, ctx); break;
-    case 'dictionary': renderDictionary(view, ctx); break;
-    case 'settings': renderSettings(view, ctx); break;
-    default:
-      if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
-      else renderDashboard(view, ctx);
+  // Любое исключение внутри режима раньше оставляло пустой экран: режимы
+  // пишут в view.innerHTML напрямую, и до половины разметки дело не доходило.
+  // Теперь сбой локализован — пользователь видит экран ошибки с повторным
+  // рендером и уходом на главную, а прогресс в localStorage уже сохранён.
+  const modeChanged = mode !== lastRenderedMode;
+  lastRenderedMode = mode;
+  const ok = withRenderGuard(() => {
+    switch (mode) {
+      case 'home': renderDashboard(view, ctx); break;
+      case 'lessons': renderLessons(view, ctx); break;
+      case 'cards': renderCards(view, ctx); break;
+      case 'shadow': renderShadow(view, ctx); break;
+      case 'dialogues': renderDialogues(view, ctx); break;
+      case 'grammar': renderGrammar(view, ctx); break;
+      case 'reading': renderReading(view, ctx); break;
+      case 'dictionary': renderDictionary(view, ctx); break;
+      case 'settings': renderSettings(view, ctx); break;
+      default:
+        if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
+        else renderDashboard(view, ctx);
+    }
+    enhanceSelects(view);
+    updateBadges();
+  }, (err) => {
+    console.error(`Режим «${mode}» (${modeTitle(mode)}) упал при отрисовке:`, err);
+    renderModeError(view, ctx, mode, err);
+  });
+  if (ok) {
+    window.scrollTo(0, 0);
+    // Смена раздела: фокус на заголовок, чтобы скринридер объявил новую страницу.
+    if (modeChanged) focusModeHeading();
   }
-  enhanceSelects(view);
-  updateBadges();
-  window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', render);
@@ -331,6 +382,12 @@ window.addEventListener('offline', updateSpeechStatus);
 // iOS Safari / Android Chrome: первый жест разблокирует именно HTMLAudio,
 // который затем будет играть MP3. Не используем тихую speechSynthesis-utterance.
 // Слушатели не once: primeSpeech сам защищает разблокировку от повторов.
+// «Перейти к содержимому»: якорь #view увёл бы маршрут на несуществующий режим
+// (currentMode() → home), поэтому перехватываем клик и просто ставим фокус.
+document.querySelector('.skip-link')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  view.focus();
+});
 document.addEventListener('pointerdown', primeSpeech, { capture: true, passive: true });
 document.addEventListener('touchstart', primeSpeech, { capture: true, passive: true });
 document.addEventListener('keydown', primeSpeech, { capture: true });

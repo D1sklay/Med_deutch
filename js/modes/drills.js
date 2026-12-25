@@ -1,5 +1,5 @@
 import { buildQuestions, makeNumberDrill, canAskArticle, canAskPlural } from '../exercises.js';
-import { getState, clearMistake, getSettings } from '../store.js';
+import { getState, clearAllMistakes, clearMistakeAndQueue, getSettings, getActiveSession, getGrammarMistakes } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { esc, filtersHTML, bindFilters, currentEntries, entryWordHTML, speakBtn, bindSpeak } from '../ui/common.js';
 import { runDrill } from './drill.js';
@@ -19,7 +19,7 @@ export const DRILL_CONFIG = {
   },
   build: {
     title: 'Сборка фразы',
-    subtitle: 'Соберите предложение из перемешанных слов — так тренируется порядок слов.',
+    subtitle: 'Соберите предложение из перемешанных слов: глагол даётся без окончания — впишите его сами. Тренируются порядок слов и спряжение.',
     icon: 'blocks',
   },
   dictation: {
@@ -49,7 +49,7 @@ export const DRILL_CONFIG = {
   },
   mistakes: {
     title: 'Мои ошибки',
-    subtitle: 'Всё, где вы ошиблись, автоматически собирается сюда. Разберите очередь, чтобы убрать из неё слова.',
+    subtitle: 'Здесь только слова: промахи из квиза, ввода, диктанта, уроков и карточек. Промахи по грамматике живут в отдельном журнале правил.',
     icon: 'bandage',
   },
 };
@@ -66,10 +66,18 @@ export function renderDrillLauncher(root, ctx, mode) {
   const renderResults = () => {
     ctx.cleanup?.();
     ctx.cleanup = null;
+    // runDrill().finish() заменяет содержимое root целиком, поэтому после
+    // завершённого раунда стабильного #resultsMount уже нет: сначала
+    // перерисовываем лаунчер, иначе возврат падает на null.innerHTML.
+    if (!root.querySelector('#resultsMount')) {
+      renderDrillLauncher(root, ctx, mode);
+      return;
+    }
     const entries = currentEntries(ctx);
     const articleEntries = entries.filter(canAskArticle);
     const pluralEntries = entries.filter(canAskPlural);
     const used = mode === 'article' ? articleEntries : mode === 'plural' ? pluralEntries : entries;
+    const grammarRules = Object.keys(getGrammarMistakes() || {}).length;
     const mistakes = Object.entries(st.mistakes)
       .map(([id, m]) => ({ entry: ctx.getEntry(id), m }))
       .filter((x) => x.entry);
@@ -104,6 +112,9 @@ export function renderDrillLauncher(root, ctx, mode) {
 
     const count = mode === 'sprint' ? 40 : 12;
     const box = root.querySelector('#resultsMount');
+    const sessionKey = `drill:${mode}`;
+    const saved = getActiveSession(sessionKey);
+    const startLabel = 'Начать';
     box.innerHTML = mode === 'mistakes'
       ? `<div class="card">
           <div class="row between"><h2>Очередь ошибок: ${mistakes.length}</h2>
@@ -115,38 +126,50 @@ export function renderDrillLauncher(root, ctx, mode) {
                 <div class="small muted">${esc(entry.ru)} · ошибок: ${m.count}${m.modes?.length ? ` · режимы: ${esc(m.modes.join(', '))}` : ''}</div></div>
               ${speakBtn(entry.de, ctx)}
               <button class="btn sm ghost" data-clear-id="${esc(entry.id)}" title="Убрать из очереди">✓</button>
-            </div>`).join('')}</div>` : '<p class="muted">Пока ошибок нет. Ошибки из квиза, ввода, диктанта и карточек появятся здесь автоматически.</p>'}
-          ${mistakes.length ? `<button class="btn primary" id="startBtn" style="margin-top:16px">Разобрать ошибки (${Math.min(mistakes.length, 20)})</button>` : ''}
+            </div>`).join('')}</div>` : '<p class="muted">Пока ошибок по словам нет: они из квиза, ввода, диктанта, уроков и карточек появляются здесь автоматически. Промахи по грамматике — в разделе «Грамматика».</p>'}
+          ${(mistakes.length || saved) ? `<button class="btn primary" id="startBtn" data-resume="false" style="margin-top:16px">${mistakes.length ? `Разобрать ошибки (${Math.min(mistakes.length, 20)})` : 'Начать'}</button>` : ''}${saved ? '<button class="btn sm ghost" id="resumeBtn" style="margin-top:8px">Продолжить незавершённый разбор</button>' : ''}
+          ${grammarRules ? `<div class="row between" style="margin-top:16px;gap:10px;flex-wrap:wrap;align-items:center">
+            <span class="small muted">Промахи по правилам не смешиваются со словами: в журнале грамматики ${grammarRules} ${grammarRules === 1 ? 'правило' : 'правил'}.</span>
+            <button class="btn sm ghost" id="grammarJournalBtn">Открыть журнал грамматики</button>
+          </div>` : ''}
         </div>`
       : `<div class="card">
           <div class="row" style="margin-bottom:12px">${extra}
             <span class="pill">${used.length} слов в выборке</span>
           </div>
           <div class="row">
-            <button class="btn primary" id="startBtn" ${used.length || mode === 'numbers' ? '' : 'disabled'}>${icon('play')} Начать</button>
+            <button class="btn primary" id="startBtn" data-resume="false" ${used.length || mode === 'numbers' ? '' : 'disabled'}>${icon('play')} ${startLabel}</button>
+            ${saved ? '<button class="btn sm ghost" id="resumeBtn">Продолжить незавершённую тренировку</button>' : ''}
             <span class="small muted">${mode === 'sprint' ? '60 секунд · ' + esc(st.stats.sprintBest ? `рекорд: ${st.stats.sprintBest}` : 'рекорд ещё не установлен') : `${count} упражнений за раунд`}</span>
           </div>
         </div>`;
     bindSpeak(box, ctx);
 
+    box.querySelector('#grammarJournalBtn')?.addEventListener('click', () => ctx.go('grammar'));
+
     box.querySelector('#startBtn')?.addEventListener('click', () => {
+      const shouldResume = box.querySelector('#startBtn')?.dataset.resume === 'true';
       if (mode === 'numbers') {
         const kind = box.querySelector('#numKind')?.value || 'mix';
         const kinds = kind === 'mix' ? ['number', 'time', 'date', 'dosage'] : [kind];
-        const run = () => {
+        const run = (resume = false) => {
           const qs = Array.from({ length: 16 }, (_, i) => makeNumberDrill(kinds[i % kinds.length]));
-          runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle, icon: cfg.icon, onBack: renderResults, onRestart: run });
+          runDrill(root, ctx, { questions: qs, mode, title: cfg.title, subtitle: cfg.subtitle, icon: cfg.icon, sessionKey, resume, onBack: renderResults, onRestart: run });
         };
-        run();
+        run(shouldResume);
         return;
       }
       if (mode === 'mistakes') {
+        if (!mistakes.length && !shouldResume) {
+          ctx.toast('Очередь ошибок пуста');
+          return;
+        }
         const list = mistakes.slice(0, 20).map((x) => x.entry);
-        const run = () => {
+        const run = (resume = false) => {
           const qs = buildQuestions('quiz', list, list.length, { pool: allEntries(getState().custom) });
-          runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, icon: 'bandage', onBack: renderResults, onRestart: run });
+          runDrill(root, ctx, { questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, icon: 'bandage', sessionKey, resume, onBack: renderResults, onRestart: run });
         };
-        run();
+        run(shouldResume);
         return;
       }
       const buildRoundQs = () => {
@@ -164,17 +187,19 @@ export function renderDrillLauncher(root, ctx, mode) {
         }
         return qs;
       };
-      const initialQs = buildRoundQs();
-      if (!initialQs.length) {
+      const initialQs = shouldResume ? [] : buildRoundQs();
+      if (!shouldResume && !initialQs.length) {
         ctx.toast(mode === 'build'
           ? 'Для сборки фраз нужны карточки из 3+ слов — расширьте фильтры (например, уровень A1–A2)'
           : 'Выберите больше слов в фильтрах');
         return;
       }
-      const run = (firstQs) => {
+      const run = (firstQs, resume = false) => {
         runDrill(root, ctx, {
           questions: firstQs || buildRoundQs(),
           mode,
+          sessionKey,
+          resume,
           title: cfg.title,
           subtitle: cfg.subtitle,
           icon: cfg.icon,
@@ -190,17 +215,26 @@ export function renderDrillLauncher(root, ctx, mode) {
           },
         });
       };
-      run(initialQs);
+      run(initialQs, shouldResume);
+    });
+
+    box.querySelector('#resumeBtn')?.addEventListener('click', () => {
+      const start = box.querySelector('#startBtn');
+      if (!start) return;
+      start.dataset.resume = 'true';
+      start.dispatchEvent(new (window.Event || globalThis.Event)('click', { bubbles: true }));
     });
 
     box.querySelector('#clearMistakes')?.addEventListener('click', () => {
       if (!confirm('Очистить всю очередь ошибок? Это действие нельзя отменить.')) return;
-      Object.keys(st.mistakes).forEach((id) => clearMistake(id));
+      // Очистка инвалидирует сохранённую тренировку по очереди: иначе
+      // «Продолжить» снова открывала бы удалённые вопросы.
+      clearAllMistakes();
       ctx.toast('Очередь ошибок очищена');
       renderResults();
     });
     box.querySelectorAll('[data-clear-id]').forEach((b) => b.addEventListener('click', () => {
-      clearMistake(b.dataset.clearId);
+      clearMistakeAndQueue(b.dataset.clearId);
       renderResults();
     }));
   };

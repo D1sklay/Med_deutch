@@ -34,15 +34,17 @@ const { norm, levenshtein, checkAnswer, expectedVariants, shuffleDifferent, setK
 const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summarize } = await import('../js/srs.js');
 const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
-const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
-const { getVerbForms, findVerbFormsInText } = await import('../js/data/verb-forms.js');
+const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
+const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
+const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
+const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
-const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
+const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
+const { restoreQuestions } = await import('../js/session.js');
 
 setKnownWords(VOCAB);
 
@@ -92,6 +94,17 @@ test('реальные разные слова не принимаются за 
   ]) {
     assert.equal(checkAnswer(typed, expected).ok, false, `ложное совпадение: "${typed}" принято за "${expected}"`);
   }
+});
+
+test('setKnownWords пересобирает наборы: удалённое слово снова не «своё»', () => {
+  const custom = { id: 'c1', de: 'die Nierenschale', ru: 'почечная тарелка', stem: 'Nierenschale', plural: 'Nierenschalen', type: 'noun' };
+  setKnownWords([custom]);
+  assert.equal(checkAnswer('Nierenschale', 'Nierenschalen').ok, false, 'реальное слово принято за опечатку');
+  // После импорта/сброса/удаления карточки набор должен пересобраться, а не дополняться.
+  setKnownWords([]);
+  assert.equal(checkAnswer('Nierenschale', 'Nierenschalen').ok, true, 'слово осталось в наборе после пересборки');
+  setKnownWords(VOCAB);
+  assert.equal(checkAnswer('die Ärzte', 'die Ärzte').ok, true);
 });
 
 console.log('2. srs.js — SM-2, валидация оценок и детерминированный rng');
@@ -166,6 +179,99 @@ test('importData отвергает мусор и очищает поврежд�
   assert.equal(st.settings.theme, 'night');
   assert.ok(res && typeof res === 'object');
 });
+test('журнал грамматики: хранит вопрос, не дублирует, чистится верным ответом и санитизируется', () => {
+  store.resetAll();
+  const q = (prompt) => ({
+    prompt, options: ['bin', 'bist'], answer: 'bin', explanation: 'ich bin', speak: 'ich bin', ruleId: 'g_sein', ruleTitle: 'Глагол sein', secret: 'x',
+  });
+  store.addGrammarMistake('g_sein', 'Глагол sein', q('Вставьте форму «sein»: ich ___'));
+  let rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.count, 1);
+  assert.equal(rec.items[0].prompt, 'Вставьте форму «sein»: ich ___');
+  assert.equal(rec.items[0].secret, undefined);
+  assert.equal(rec.title, 'Глагол sein');
+  // промах по грамматике не попадает в очередь слов
+  assert.equal(Object.keys(store.getState().mistakes).length, 0);
+
+  for (let i = 0; i < 7; i++) store.addGrammarMistake('g_sein', 'Глагол sein', q(`вопрос ${i}`));
+  rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.count, 8);
+  assert.equal(rec.items.length, 5);
+  // повторный промах по тому же вопросу поднимает его наверх, но не дублирует
+  store.addGrammarMistake('g_sein', 'Глагол sein', q('вопрос 5'));
+  rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.items.filter((x) => x.prompt === 'вопрос 5').length, 1);
+  assert.equal(rec.items[0].prompt, 'вопрос 5');
+
+  // Тип задания переживает сохранение в журнале: иначе повтор из журнала
+  // рисовал «choice без вариантов» и поля ввода не было вовсе.
+  store.addGrammarMistake('g_plural', 'Множественное число', {
+    kind: 'plural', lang: 'de', prompt: 'Напишите множественное число: der Chef',
+    sub: 'начальник', answer: 'die Chefs', explanation: 'der Chef → die Chefs', entryId: 'basis__der_chef',
+  });
+  assert.equal(store.getGrammarMistakes().g_plural.items[0].kind, 'plural');
+  store.clearGrammarMistake('g_plural');
+
+  // верный ответ на посторонний вопрос правила ничего не списывает
+  const before = JSON.stringify(store.getGrammarMistakes().g_sein);
+  store.clearGrammarMistake('g_sein', 'совсем другой вопрос');
+  assert.equal(JSON.stringify(store.getGrammarMistakes().g_sein), before);
+
+  // верный ответ убирает ровно этот вопрос; без prompt — правило целиком
+  store.clearGrammarMistake('g_sein', 'вопрос 5');
+  rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.items.some((x) => x.prompt === 'вопрос 5'), false);
+  store.clearGrammarMistake('g_sein');
+  assert.equal(store.getGrammarMistakes().g_sein, undefined);
+
+  // мусорные id и формы игнорируются
+  store.addGrammarMistake('__proto__', 'x', q('p'));
+  store.addGrammarMistake('', 'x', q('p'));
+  store.addGrammarMistake('g_article', 'x', { prompt: '   ' });
+  assert.equal(Object.keys(store.getGrammarMistakes()).length, 0);
+  assert.equal(Object.prototype.prompt, undefined);
+  store.resetAll();
+});
+test('импорт чистит повреждённый журнал грамматики', () => {
+  const res = store.importData(JSON.stringify({
+    srs: {},
+    grammarMistakes: {
+      g_sein: { count: -5, last: 'x', title: 42, items: [{ prompt: '  ich ___  ', options: ['bin', 7, 'bist'], answer: 'bin' }, { prompt: '' }, 'мусор'] },
+      g_haben: 'не объект',
+      '': { count: 2 },
+    },
+  }));
+  const j = res.grammarMistakes;
+  assert.deepEqual(Object.keys(j), ['g_sein']);
+  assert.equal(j.g_sein.count, 1);
+  assert.equal(j.g_sein.last, 0);
+  assert.equal(j.g_sein.title, '');
+  assert.equal(j.g_sein.items.length, 1);
+  assert.equal(j.g_sein.items[0].prompt, 'ich ___');
+  assert.deepEqual(j.g_sein.items[0].options, ['bin', 'bist']);
+  store.resetAll();
+});
+test('importData отклоняет большой файл и файл от новой версии, не трогая прогресс', () => {
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  const before = JSON.stringify(store.getState());
+  assert.throws(() => store.importData(''), /Пустой файл/);
+  assert.throws(() => store.importData(null), /Пустой файл/);
+  const huge = JSON.stringify({ srs: {}, pad: 'x'.repeat(store.MAX_IMPORT_BYTES + 16) });
+  assert.throws(() => store.importData(huge), /слишком большой/);
+  assert.throws(() => store.importData(JSON.stringify({ version: 99, srs: {} })), /версии 99/);
+  const many = { srs: Object.fromEntries(Array.from({ length: 20001 }, (_, i) => [`id${i}`, {}])) };
+  assert.throws(() => store.importData(JSON.stringify(many)), /больше предела/);
+  const tooManyCards = { srs: {}, custom: Array.from({ length: 4001 }, () => ({ de: 'das Wort', ru: 'слово' })) };
+  assert.throws(() => store.importData(JSON.stringify(tooManyCards)), /своих карточек/);
+  // отклонённый файл не изменил ни прогресс, ни бэкап
+  assert.equal(JSON.stringify(store.getState()), before, 'отклонённый импорт изменил состояние');
+  // старые файлы и файлы без версии по-прежнему принимаются
+  assert.ok(store.importData(JSON.stringify({ srs: {} })));
+  assert.ok(store.importData(JSON.stringify({ version: 1, srs: {} })));
+  assert.equal(store.getState().version, 1, 'версия состояния должна остаться текущей');
+  store.resetAll();
+});
 test('getStreak сбрасывается при пропуске дня и сохраняется сегодня/вчера', () => {
   const now = new Date(2026, 11, 24, 12, 0, 0);
   assert.equal(store.getStreak({ lastDay: '2026-12-24', streak: 4 }, now), 4);
@@ -197,6 +303,20 @@ test('addCustomCard срезает лишний ведущий артикль, e
   assert.equal(rSch.status, 'scheduled');
   assert.equal(store.getCardState('basis__hallo').interval, 14);
 });
+test('сырой корпус не теряет карточки при дедупликации', () => {
+  // index.js отбрасывает повторный id с console.warn: без этой проверки
+  // случайно совпавший id уносил бы карточку из корпуса молча.
+  assert.equal(RAW_VOCAB.length, VOCAB.length, `в сыром корпусе ${RAW_VOCAB.length}, в VOCAB ${VOCAB.length}`);
+  const ids = new Set();
+  const words = new Map();
+  for (const e of RAW_VOCAB) {
+    assert.ok(!ids.has(e.id), `повторный id ${e.id} («${e.de}»)`);
+    ids.add(e.id);
+    const nk = norm(e.de);
+    assert.ok(!words.has(nk), `повторное немецкое слово «${e.de}» (${words.get(nk)} и ${e.id})`);
+    words.set(nk, e.id);
+  }
+});
 test('миграция старых id дублей из main сохраняет прогресс в srs и mistakes', () => {
   store.resetAll();
   const migrated = store.importData(JSON.stringify({
@@ -225,6 +345,31 @@ test('бэкап перед importData и восстановление при б
   mem.set('deutsch_klinik_state_v1', '{broken json!!!');
   const recovered = store.load();
   assert.equal(recovered.mistakes['basis__hallo']?.count, 1, 'прогресс не восстановился из резервной копии');
+});
+test('ротация бэкапов: если свежая копия битая, восстановление берёт предыдущую', () => {
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  store.importData(store.exportData());            // снимок A → свежий бэкап
+  store.addMistake('basis__danke', 'quiz');        // состояние B = A + danke
+  store.importData(store.exportData());            // снимок B → свежий, A → предыдущий
+  assert.ok(mem.has('deutsch_klinik_state_v1_backup_prev'), 'нет второй резервной копии');
+  mem.set('deutsch_klinik_state_v1', '{broken json');
+  mem.set('deutsch_klinik_state_v1_backup', 'тоже битый');
+  const rec = store.load();
+  assert.equal(rec.mistakes['basis__hallo']?.count, 1, 'не восстановилось из предыдущей копии');
+  assert.equal(rec.mistakes['basis__danke'], undefined, 'взята не та копия');
+  assert.ok(store.readBackup(), 'readBackup ничего не находит');
+  store.resetAll();
+});
+test('сброс прогресса оставляет снимок в резервной копии', () => {
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  store.resetAll();
+  assert.equal(Object.keys(store.getState().mistakes).length, 0, 'сброс не очистил прогресс');
+  const bak = store.readBackup();
+  assert.ok(bak, 'снимок перед сбросом не создан');
+  assert.equal(bak.state.mistakes['basis__hallo']?.count, 1, 'снимок не содержит прежний прогресс');
+  store.resetAll();
 });
 test('ошибка записи localStorage выставляет lastSaveError и событие dk:save-error', () => {
   winEvents.length = 0;
@@ -288,6 +433,28 @@ test('TTS helper: нормализация locale, разбиение длинн
   assert.equal(audio.onlineTtsUrl('Test', audio.ONLINE_ENDPOINTS[1]).includes('client=gtx'), true);
 });
 
+console.log('4c. ui/error-screen.js — страховка от белого экрана');
+const { withRenderGuard, modeTitle, MODE_TITLES } = await import('../js/ui/error-screen.js');
+test('withRenderGuard возвращает true/false и не выпускает исключение наружу', () => {
+  let calls = 0;
+  assert.equal(withRenderGuard(() => { calls++; }), true);
+  assert.equal(calls, 1);
+  const err = new Error('boom');
+  let seen = null;
+  assert.equal(withRenderGuard(() => { throw err; }, (e) => { seen = e; }), false);
+  assert.equal(seen, err);
+  // обработчик ошибки сам может упасть — приложение всё равно не должно рушиться
+  assert.equal(withRenderGuard(() => { throw err; }, () => { throw new Error('внутри обработчика'); }), false);
+  assert.equal(withRenderGuard(() => { throw err; }), false);
+});
+test('modeTitle знает все режимы приложения и не падает на неизвестном', () => {
+  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'build', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
+    assert.ok(MODE_TITLES[mode], `нет подписи режима ${mode}`);
+  }
+  assert.equal(modeTitle('nope'), 'Раздел');
+  assert.equal(modeTitle(undefined), 'Раздел');
+});
+
 console.log('5. exercises.js и grammar.js — генерация без сбоев');
 test('buildQuestions генерирует валидные вопросы по всем режимам', () => {
   const sample = VOCAB.filter((e) => e.level === 'A0' || e.level === 'A1').slice(0, 60);
@@ -316,15 +483,32 @@ test('buildQuestions генерирует валидные вопросы по �
   assert.ok(Array.isArray(b.tokens) && b.tokens.length >= 3);
   assert.notEqual(b.tokens.join(' '), b.answer);
   // Контекстная грамматическая подсказка для сборки фразы.
+  // Для сборки предпочитается длинный пример (>= 4 слов), поэтому подсказку про
+  // саму карточку проверяем на её собственном тексте без примера.
   const negationEntry = VOCAB.find((e) => e.id === 'basis__ich_verstehe_nicht');
-  const negationBuild = makeBuild(negationEntry);
+  const negationBuild = makeBuild({ ...negationEntry, ex: null });
   assert.equal(negationBuild.answer, 'Ich verstehe nicht');
   assert.equal(negationBuild.grammarHint.formula, 'Ich → verstehe → nicht');
   assert.match(negationBuild.grammarHint.rule, /Ich — подлежащее/);
   assert.match(negationBuild.grammarHint.rule, /2-е место/);
   assert.match(negationBuild.grammarHint.rule, /nicht/);
   const questionEntry = VOCAB.find((e) => e.id === 'basis__koennen_sie_das_wiederholen');
-  assert.match(makeBuild(questionEntry).grammarHint.title, /вопросе/);
+  assert.match(makeBuild({ ...questionEntry, ex: null }).grammarHint.title, /вопросе/);
+  // Пример длиной от четырёх слов становится текстом задания «Сборка фразы»
+  const longExample = VOCAB.find((e) => e.type !== 'phrase' && e.ex && e.ex.de.split(' ').length >= 4);
+  assert.equal(makeBuild(longExample).answer, longExample.ex.de, 'сборка не использует длинный пример');
+  // У фразы собственный текст уже предложение: пример её не подменяет.
+  const phraseWithExample = VOCAB.find((e) => e.type === 'phrase' && e.de.split(/\s+/).length >= 3 && e.ex && e.ex.de.split(' ').length >= 4);
+  const phraseBuild = makeBuild(phraseWithExample);
+  assert.ok(phraseBuild, 'фраза с примером перестала попадать в сборку');
+  assert.equal(phraseBuild.answer, phraseWithExample.de, 'сборка фразы подменилась примером');
+  // Падежная пометка в карточке («kommen aus +Dat») не слово: в сборку идёт
+  // пример с правильным падежом.
+  const collocation = VOCAB.find((e) => /\s\+\s?(?:Dat|Akk|Gen|Nom)\b/.test(e.de) && e.ex && e.ex.de.split(' ').length >= 3);
+  const collBuild = makeBuild(collocation);
+  assert.ok(collBuild, `выражение ${collocation.de} выпало из сборки фразы`);
+  assert.equal(collBuild.answer, collocation.ex.de, 'сборка выражения не использует пример');
+  assert.doesNotMatch(collBuild.tokens.join(' '), /\+(?:Dat|Akk|Gen|Nom)/, 'в токенах осталась падежная пометка');
   // «als», «da» и «während» бывают предлогами/обстоятельствами, а не союзами.
   for (const text of [
     'Ich arbeite als Arzt.',
@@ -343,6 +527,15 @@ test('buildQuestions генерирует валидные вопросы по �
   const singleMistakeArticle = buildQuestions('quiz', [nouns[0]], 1, { pool: VOCAB, formats: ['article'] });
   assert.equal(singleMistakeArticle.length, 1);
   assert.equal(singleMistakeArticle[0].options.length, 3);
+  // Цели — только entries: pool служит источником дистракторов, поэтому
+  // специализированные форматы не подменяют вопрос чужой карточкой.
+  for (const [mode, target, formats] of [['quiz', nouns[0], ['article']], ['quiz', nouns[1], ['plural']], ['article', nouns[2], null], ['plural', nouns[3], null], ['build', sample[0], null]]) {
+    for (let i = 0; i < 20; i++) {
+      const qs = buildQuestions(mode, [target], 1, formats ? { pool: VOCAB, formats } : { pool: VOCAB });
+      if (!qs.length) continue;
+      assert.equal(qs[0].entryId, target.id, `${mode}: цель взята не из entries (${qs[0].entryId} вместо ${target.id})`);
+    }
+  }
   // Диктант согласует перевод с выбранной фразой (ex.de → ex.ru)
   const withEx = VOCAB.find((e) => e.ex && e.ex.de.split(/\s+/).length <= 10 && e.ex.ru !== e.ru);
   for (let i = 0; i < 30; i++) {
@@ -369,6 +562,17 @@ test('все правила грамматики выдают валидные �
       const q = r.gen();
       assert.ok(q.prompt && q.answer, `пустой вопрос в ${r.id}`);
       if (q.options) assert.ok(q.options.includes(q.answer), `нет ответа в вариантах ${r.id}`);
+      // Каждый вопрос знает своё правило (журнал ошибок), а entryId — только настоящая карточка
+      assert.equal(q.ruleId, r.id, `вопрос без ruleId в ${r.id}`);
+      assert.equal(q.ruleTitle, r.title);
+      if (q.entryId) assert.ok(BY_ID[q.entryId], `entryId вне корпуса в ${r.id}: ${q.entryId}`);
+    }
+  }
+  // Вопросы о форме глагола и порядке слов не принадлежат ни одному слову
+  for (const id of ['g_sein', 'g_haben', 'g_negation', 'g_modals', 'g_perfekt', 'g_bleiben']) {
+    const rule = GRAMMAR_RULES.find((r) => r.id === id);
+    for (let i = 0; i < 20; i++) {
+      assert.equal(rule.gen().entryId, undefined, `у ${id} появился выдуманный entryId`);
     }
   }
   const akk = GRAMMAR_RULES.find((r) => r.id === 'g_akkusativ');
@@ -396,6 +600,19 @@ test('неправильные глаголы распознаются во вс
   assert.equal(getVerbForms('geschehen').present['er/sie/es'], 'geschieht');
   assert.equal(getVerbForms('geschehen').present.ich, null);
   assert.equal(getVerbForms('arbeiten'), null);
+
+  // 1-е лицо единственного числа образуется от основы инфинитива (кроме
+  // модальных): так ловится опечатка вроде «bliebe» вместо «bleibe».
+  const MODAL_VERBS = new Set(['können', 'müssen', 'dürfen', 'sollen', 'wollen', 'wissen', 'tun']);
+  for (const verb of IRREGULAR_VERBS) {
+    const ich = verb.present['ich'];
+    const du = verb.present['du'] || '';
+    if (!ich || MODAL_VERBS.has(verb.infinitive)) continue;
+    const stem = verb.infinitive.replace(/en$/, '');
+    if (!du.startsWith(stem)) continue;
+    assert.ok([`${stem}e`, verb.infinitive.replace(/n$/, '') + 'e'].includes(ich),
+      `${verb.infinitive}: форма ich «${ich}» не от основы инфинитива`);
+  }
 
   const verbsIn = (text) => findVerbFormsInText(text).map((match) => match.verb.infinitive);
   assert.deepEqual(verbsIn('Ich kann gehen'), ['können', 'gehen']);
@@ -427,6 +644,82 @@ test('неправильные глаголы распознаются во вс
   assert.match(html, /data-verb-forms="können"/);
   assert.match(html, /data-verb-forms="gehen"/);
   assert.ok(!answerTextHTML('Ich arbeite').includes('data-verb-forms'));
+});
+
+console.log('5c. verb-endings.js — окончания глаголов в сборке фразы');
+test('окончание отделяется у глаголов корпуса, пунктуация остаётся при слове', () => {
+  assert.deepEqual(splitVerbEnding('geht'), { stem: 'geh', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('arbeitet'), { stem: 'arbeit', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('verstehe'), { stem: 'versteh', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('arbeite,'), { stem: 'arbeit', ending: 'e', suffix: ',' });
+  assert.deepEqual(splitVerbEnding('trinken.'), { stem: 'trink', ending: 'en', suffix: '.' });
+  // Неправильные глаголы со сменой основы тоже дают задание на окончание.
+  assert.deepEqual(splitVerbEnding('gibt'), { stem: 'gib', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('fährt'), { stem: 'fähr', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('nimmt'), { stem: 'nimm', ending: 't', suffix: '' });
+  // Основа на -t: окончание -et, иначе «bittet» → «bitte» + «t» и сборка даёт «bitteet».
+  assert.deepEqual(splitVerbEnding('bittet'), { stem: 'bitt', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('Der Patient bittet um Hilfe.'.split(' ')[2]), { stem: 'bitt', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('antwortet'), { stem: 'antwort', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hatte'), { stem: 'hatt', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('hatten'), { stem: 'hatt', ending: 'en', suffix: '' });
+  assert.deepEqual(splitVerbEnding('wurde'), { stem: 'wurd', ending: 'e', suffix: '' });
+  // Глаголы, которые есть во фразах корпуса, но не заведены отдельными карточками.
+  assert.deepEqual(splitVerbEnding('dauert'), { stem: 'dauer', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('bekommt'), { stem: 'bekomm', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('fehlt'), { stem: 'fehl', ending: 't', suffix: '' });
+});
+test('служебные слова, существительные и неправильные формы не трогаем', () => {
+  for (const word of ['ist', 'hat', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {
+    assert.equal(splitVerbEnding(word), null, `слово ошибочно принято за глагол: ${word}`);
+  }
+  assert.equal(splitVerbEnding(''), null);
+  assert.equal(splitVerbEnding(null), null);
+});
+test('слово собирается обратно из основы, окончания и пунктуации', () => {
+  const split = splitVerbEnding('arbeite,');
+  assert.equal(composeBuildWord(split, 'e'), 'arbeite,');
+  assert.equal(composeBuildWord(split, ''), 'arbeit,');
+  assert.equal(composeBuildWord(null, 'e'), '');
+  assert.equal(hasVerbEndings(analyzeBuildTokens(['Ich', 'verstehe', 'nicht'])), true);
+  assert.equal(hasVerbEndings(analyzeBuildTokens(['Guten', 'Tag'])), false);
+});
+test('разбор всех фраз корпуса восстанавливает каждое слово без потерь', () => {
+  let checked = 0;
+  for (const entry of VOCAB) {
+    for (const phrase of [entry.de, entry.ex?.de].filter(Boolean)) {
+      for (const token of String(phrase).split(/\s+/)) {
+        const split = splitVerbEnding(token);
+        if (!split) continue;
+        assert.equal(composeBuildWord(split, split.ending), token, `разбор не восстанавливает слово: ${token}`);
+        assert.ok(split.stem.length >= 3, `слишком короткая основа: ${token}`);
+        assert.ok(split.ending.length >= 1, `пустое окончание: ${token}`);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 100, `слишком мало глаголов распознано: ${checked}`);
+});
+
+test('opts.pool даёт только дистракторы, цели берутся из entries', () => {
+  const mistakes = ['der Kopf', 'das Fieber', 'die Hand'].map((de) => VOCAB.find((e) => e.de === de)).filter(Boolean);
+  assert.equal(mistakes.length, 3);
+  for (let i = 0; i < 25; i++) {
+    const qs = buildQuestions('quiz', mistakes, mistakes.length, { pool: VOCAB });
+    assert.ok(qs.length, 'вопросы не сгенерированы');
+    for (const q of qs) {
+      assert.ok(mistakes.some((m) => m.id === q.entryId), `вопрос не из очереди ошибок: ${q.entryId}`);
+    }
+  }
+  // Одна ошибка: цель тоже должна остаться своей, а дистракторы — со стороны.
+  const one = [mistakes[0]];
+  for (let i = 0; i < 25; i++) {
+    const qs = buildQuestions('quiz', one, 1, { pool: VOCAB });
+    for (const q of qs) assert.equal(q.entryId, one[0].id, 'единственная ошибка подменена корпусом');
+  }
+  // Без opts.pool цели — это же и пул дистракторов.
+  const plain = buildQuestions('quiz', mistakes, 2);
+  assert.ok(plain.every((q) => mistakes.some((m) => m.id === q.entryId)));
 });
 
 console.log('6. plural.js — сценарии мн. числа и строгая проверка ввода');
@@ -500,6 +793,111 @@ test('buildQuestions("plural") возвращает вопросы на ввод
   assert.equal(pq.length, 5);
   assert.ok(pq.every((q) => q.kind === 'plural'));
   assert.equal(makePluralTyping(VOCAB.find((e) => e.type !== 'noun')), null);
+});
+
+test('чужая подмена умлаута не прощается, а ae/oe/ue — принимаются', () => {
+  const byDe = (de) => VOCAB.find((e) => e.de === de);
+  const table = [
+    ['die Küche', 'Küchen', 'Kächen'],
+    ['die Küche', 'Küchen', 'Kuchen'],
+    ['der Bauch', 'Bäuche', 'Bäche'],
+    ['der Bauch', 'Bäuche', 'Bauche'],
+    ['der Kopf', 'Köpfe', 'Köpfe '],
+    ['die Hand', 'Hände', 'Hände'],
+    ['die Nacht', 'Nächte', 'Nechte'],
+  ];
+  for (const [de, plural, typed] of table) {
+    const entry = byDe(de);
+    assert.equal(entry.plural, plural, `корпус изменился: ${de}`);
+    const res = checkPluralAnswer(typed, entry);
+    const expectedOk = typed.trim() === plural;
+    assert.equal(res.ok, expectedOk, `${de}: ввод «${typed}» → ${res.ok ? 'принят' : 'отвергнут'} (${res.reason || res.status})`);
+    if (!expectedOk) assert.equal(res.reason, 'umlaut', `${de}: ввод «${typed}» отвергнут по другой причине`);
+  }
+  // ae/oe/ue — равнозначная запись умлаута
+  assert.equal(checkPluralAnswer('Kuechen', byDe('die Küche')).ok, true);
+  assert.equal(checkPluralAnswer('Baeuche', byDe('der Bauch')).ok, true);
+  assert.equal(checkPluralAnswer('Koepfe', byDe('der Kopf')).ok, true);
+});
+
+test('ни один вариант с подменой или пропуском умлаута не засчитывается', () => {
+  let checked = 0;
+  for (const entry of VOCAB.filter(canAskPlural)) {
+    const plural = String(entry.plural);
+    if (!/[äöü]/.test(plural)) continue;
+    const variants = new Set([
+      plural.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u'),
+      plural.replace(/ä/g, 'ö').replace(/ö/g, 'ü').replace(/ü/g, 'ä'),
+    ]);
+    for (const variant of variants) {
+      if (!variant || variant === plural) continue;
+      checked++;
+      const res = checkPluralAnswer(variant, entry);
+      assert.equal(res.ok, false, `${entry.de} → die ${plural}: принят вариант «${variant}»`);
+    }
+  }
+  assert.ok(checked > 100, `слишком мало проверенных вариантов: ${checked}`);
+});
+
+test('подсказка про умлаут не дублирует au→äu как a→ä', () => {
+  assert.deepEqual(detectUmlautShift('bauch', 'bäuche'), ['au→äu']);
+  assert.deepEqual(detectUmlautShift('küche', 'küchen'), []);
+  assert.deepEqual(detectUmlautShift('hand', 'hände'), ['a→ä']);
+  assert.deepEqual(detectUmlautShift('saal', 'säle'), ['aa→ä']);
+  const bauch = VOCAB.find((e) => e.de === 'der Bauch');
+  assert.match(pluralHintFor(bauch).formula, /au→äu/);
+  assert.doesNotMatch(pluralHintFor(bauch).formula, /a→ä/);
+});
+
+test('конструкторы записей: тип строкой и объектом с примером и подсказкой', async () => {
+  const { w, p, ENTRY_TYPES } = await import('../js/data/helpers.js');
+  const short = w('testwort', 'тестовое слово', 'klinik', 'A1', 'klinik_anamnese', 'adv');
+  assert.equal(short.type, 'adv');
+  assert.equal(short.ex, null);
+  assert.equal(short.tip, '');
+
+  const full = w('testwort', 'тестовое слово', 'klinik', 'A1', 'klinik_anamnese', {
+    type: 'adj', exDe: 'Das ist ein Testwort.', exRu: 'Это тестовое слово.', tip: 'подсказка',
+  });
+  assert.equal(full.type, 'adj');
+  assert.deepEqual(full.ex, { de: 'Das ist ein Testwort.', ru: 'Это тестовое слово.' });
+  assert.equal(full.tip, 'подсказка');
+  assert.equal(full.id, 'klinik_anamnese__testwort', 'id не должен зависеть от формы аргументов');
+
+  const phrase = p('im Test', 'в тесте', 'klinik', 'A1', 'klinik_anamnese', {
+    exDe: 'Im Test ist alles klar.', exRu: 'В тесте всё ясно.', tip: 'подсказка',
+  });
+  assert.equal(phrase.type, 'phrase');
+  assert.deepEqual(phrase.ex, { de: 'Im Test ist alles klar.', ru: 'В тесте всё ясно.' });
+  assert.equal(phrase.tip, 'подсказка');
+
+  const legacy = p('im Test', 'в тесте', 'klinik', 'A1', 'klinik_anamnese', 'просто подсказка');
+  assert.equal(legacy.tip, 'просто подсказка');
+  assert.equal(legacy.ex, null);
+
+  for (const entry of VOCAB) {
+    assert.ok(ENTRY_TYPES.includes(entry.type), `недопустимый type у ${entry.id}: ${entry.type}`);
+  }
+});
+
+test('примеры, попадавшие в type/tip, восстановлены в ex', () => {
+  const seit = VOCAB.find((e) => e.de === 'seit');
+  assert.equal(seit.type, 'word');
+  assert.deepEqual(seit.ex, { de: 'Ich habe seit Montag Schmerzen.', ru: 'У меня боли с понедельника.' });
+  assert.match(seit.tip, /Seit wann/);
+
+  const gebiet = VOCAB.find((e) => e.de === 'auf dem Gebiet');
+  assert.equal(gebiet.ex.de, 'Sie ist auf dem Gebiet der Inneren Medizin tätig.');
+  assert.match(gebiet.tip, /в области медицины/);
+
+  const karte = VOCAB.find((e) => e.de === 'die Krankenversichertenkarte vorlegen');
+  assert.match(karte.ex?.de || '', /Krankenversichertenkarte/);
+  assert.equal(karte.tip, '');
+
+  for (const entry of VOCAB) {
+    const tip = String(entry.tip || '');
+    assert.equal(/^[A-ZÄÖÜ][^.!?]*\s[^.!?]*[.!?]$/.test(tip) && tip.length > 30, false, `в tip пример-предложение: ${entry.id}`);
+  }
 });
 
 console.log('7. data/index.js и dialogues.js — поиск без умлаутов и перемешанные реплики');
@@ -594,6 +992,175 @@ test('addCustomCard и importData очищают ведущее «die » в по
   }));
   assert.equal(store.getState().custom[0].plural, 'Testpillen');
   store.resetAll();
+});
+
+test('sw.js при активации удаляет только свои кэши', async () => {
+  const fs = await import('node:fs/promises');
+  const vm = await import('node:vm');
+  const code = await fs.readFile(new URL('../sw.js', import.meta.url), 'utf8');
+  const version = code.match(/const VERSION = '([^']+)'/)[1];
+  const cacheName = `deutsch-klinik-${version}`;
+  const listeners = {};
+  const deleted = [];
+  const foreign = ['workbox-precache-other-app', 'portfolio-v2', 'some-other-app-cache'];
+  const cachesMock = {
+    keys: async () => [...foreign, 'deutsch-klinik-v1', cacheName],
+    delete: async (key) => { deleted.push(key); return true; },
+    open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => null }),
+    match: async () => null,
+  };
+  const self = {
+    addEventListener: (type, handler) => { listeners[type] = handler; },
+    skipWaiting: () => {},
+    clients: { claim: async () => {} },
+    registration: { scope: 'https://example.com/app/' },
+    location: { origin: 'https://example.com' },
+  };
+  vm.runInNewContext(code, {
+    self, caches: cachesMock, fetch: async () => ({ ok: false }), console,
+    URL, Request, Response, Headers, setTimeout, Promise, Set, Map, JSON, Math, Date,
+  });
+  const waits = [];
+  listeners.activate({ waitUntil: (promise) => waits.push(promise) });
+  await Promise.all(waits);
+  assert.deepEqual(deleted, ['deutsch-klinik-v1'], 'удалены чужие или текущий кэш');
+  for (const name of foreign) assert.equal(deleted.includes(name), false, `удалён чужой кэш: ${name}`);
+});
+
+console.log('10. Избранное, приоритет и незавершённые сессии');
+test('избранное независимо от SRS, migrируется и очищается только с своей карточкой', () => {
+  store.resetAll();
+  const id = VOCAB[0].id;
+  store.toggleFavorite(id);
+  store.getState().srs[id] = { state: 'review', step: 0, interval: 21, ease: 2.5, due: Date.now() + 1000, reps: 4, lapses: 0, last: Date.now() };
+  assert.equal(store.isFavorite(id), true);
+  assert.equal(isAnchored(store.getCardState(id)), true);
+  store.schedule(id, 'good');
+  assert.equal(store.isFavorite(id), true, 'SRS-оценка не должна снимать избранное');
+  store.toggleFavorite(id);
+  assert.equal(store.isFavorite(id), false);
+  const [oldId, targetId] = Object.entries(LEGACY_ID_MAP)[0];
+  store.importData(JSON.stringify({ srs: {}, favorites: [oldId, targetId, targetId, 42, '__proto__'] }));
+  assert.deepEqual(store.getState().favorites, [targetId]);
+  const custom = store.addCustomCard({ de: 'das Lieblingswort', ru: 'избранное слово' });
+  store.toggleFavorite(custom.id);
+  store.deleteCustomCard(custom.id);
+  assert.equal(store.isFavorite(custom.id), false);
+  store.resetAll();
+});
+test('фильтр «Избранные» и приоритет дают избранным заметное место', () => {
+  const id = VOCAB[0].id;
+  const only = filterEntries(VOCAB, { favorite: 'favorites', favorites: [id] });
+  assert.equal(only.length, 1);
+  assert.equal(only[0].id, id);
+  assert.equal(filterEntries(VOCAB, { favorite: 'all', favorites: [] }).length, VOCAB.length);
+  const sample = VOCAB.slice(0, 12);
+  for (let i = 0; i < 30; i++) {
+    const selected = selectPrioritizedEntries(sample, 4, new Set([id]));
+    assert.equal(selected.length, 4);
+    assert.ok(selected.some((entry) => entry.id === id), 'избранное не попало в подборку');
+  }
+  store.resetAll();
+  store.toggleFavorite(id);
+  const questions = buildQuestions('typing', sample, 1, {});
+  assert.equal(questions[0]?.entryId, id, 'buildQuestions не учитывает избранное из store');
+  store.resetAll();
+});
+test('активная сессия сохраняется без HTML и восстанавливает связь с карточкой', () => {
+  store.resetAll();
+  const entry = VOCAB[0];
+  store.saveActiveSession('test:drill', {
+    kind: 'drill', mode: 'quiz', title: 'Тест', idx: 0, correct: 1, answered: 1,
+    questions: [{ kind: 'choice', prompt: 'Вопрос', options: ['а', 'б'], answer: 'а', entryId: entry.id, entry, promptHTML: '<img src=x onerror=alert(1)>' }],
+    mistakes: [], locked: false,
+  });
+  const saved = store.getActiveSession('test:drill');
+  assert.ok(saved);
+  assert.equal(saved.questions[0].promptHTML, undefined);
+  const restored = restoreQuestions(saved.questions, (id) => VOCAB.find((item) => item.id === id));
+  assert.equal(restored[0].entry.id, entry.id);
+  assert.equal(restored[0].answer, 'а');
+  store.clearActiveSession('test:drill');
+  assert.equal(store.getActiveSession('test:drill'), null);
+  store.resetAll();
+});
+test('сохранённая сессия не дублирует карточку, а экспорт не содержит активных сессий', () => {
+  store.resetAll();
+  const entry = VOCAB.find((item) => item.ex?.de) || VOCAB[0];
+  store.saveActiveSession('test:trim', {
+    kind: 'drill', mode: 'build', title: 'Тест', idx: 0, correct: 0, answered: 0, mistakes: [],
+    questions: [{ kind: 'build', prompt: 'Соберите фразу', answer: entry.de, tokens: entry.de.split(' '), entryId: entry.id, entry }],
+  });
+  const saved = store.getActiveSession('test:trim');
+  assert.equal(saved.questions[0].entry, undefined, 'текст карточки продублирован в сохранении');
+  const restored = restoreQuestions(saved.questions, (id) => VOCAB.find((item) => item.id === id));
+  assert.equal(restored[0].entry.id, entry.id, 'карточка не восстановилась по entryId');
+  const exported = JSON.parse(store.exportData());
+  assert.equal(exported.activeSessions, undefined, 'активные сессии попали в файл прогресса');
+  assert.equal(exported.version, 1);
+  assert.ok(exported.settings && exported.stats && exported.srs, 'экспорт потерял блоки прогресса');
+  store.resetAll();
+});
+
+test('вписанные окончания сохраняются по позициям слов', () => {
+  store.resetAll();
+  store.saveActiveSession('test:endings', {
+    kind: 'drill', mode: 'build', title: 'Сборка фразы', idx: 0, correct: 0, answered: 0, mistakes: [],
+    questions: [{ kind: 'build', prompt: 'Соберите фразу', answer: 'Ich gehe', tokens: ['gehe', 'Ich'] }],
+    buildUsedIdx: [1, 0], buildEndings: ['', 'e'],
+  });
+  const saved = store.getActiveSession('test:endings');
+  assert.deepEqual(saved.buildUsedIdx, [1, 0]);
+  assert.deepEqual(saved.buildEndings, ['', 'e'], 'пустое окончание потеряло свою позицию');
+  store.clearActiveSession('test:endings');
+  store.resetAll();
+});
+
+test('число незавершённых сессий ограничено, старые вытесняются', () => {
+  store.resetAll();
+  for (let i = 0; i < 20; i++) {
+    store.saveActiveSession(`test:s${i}`, {
+      kind: 'drill', mode: 'quiz', title: 'Тест',
+      questions: [{ kind: 'type', prompt: 'Вопрос', answer: 'Antwort' }],
+    });
+  }
+  const keys = Object.keys(store.getState().activeSessions);
+  assert.equal(keys.length, 12, `слишком много сессий: ${keys.length}`);
+  assert.equal(store.getActiveSession('test:s0'), null, 'самая старая сессия не вытеснена');
+  assert.ok(store.getActiveSession('test:s19'), 'свежая сессия потерялась');
+  store.resetAll();
+});
+
+test('усилители zu / sehr / so объяснены в подсказках и не подменяют друг друга', () => {
+  // Подсказки — единственное место, где пользователь видит разницу между
+  // «очень», «слишком» и «так», поэтому они обязаны её называть.
+  const byDe = (de) => VOCAB.find((e) => e.de === de);
+  const sehr = byDe('sehr');
+  const zu = byDe('zu');
+  const so = byDe('so');
+  const zuSehr = byDe('zu sehr');
+  const soSehr = byDe('so sehr');
+  for (const [de, entry] of Object.entries({ sehr, zu, so, 'zu sehr': zuSehr, 'so sehr': soSehr })) {
+    assert.ok(entry, `нет карточки «${de}»`);
+    assert.ok(entry.tip.length > 40, `слишком короткая подсказка у «${de}»`);
+    assert.ok(entry.ex?.de && entry.ex?.ru, `нет примера у «${de}»`);
+  }
+  assert.match(zu.tip, /слишком/i, 'zu не объяснено как «слишком»');
+  assert.match(zu.tip, /sehr/i, 'zu не сравнивается с sehr');
+  assert.match(sehr.tip, /очень/i);
+  assert.match(sehr.tip, /zu/i, 'sehr не предупреждает о путанице с zu');
+  assert.match(so.tip, /насколько|так/i, 'so не объяснено как «так/настолько»');
+  assert.match(zuSehr.tip, /сильно/i, 'zu sehr не объяснено как «слишком сильно»');
+  assert.match(soSehr.tip, /сильно/i, 'so sehr не объяснено как «так сильно»');
+  // Значения не должны склеиваться: «слишком» и «очень» — разные слова.
+  assert.notEqual(zu.ru, sehr.ru);
+});
+
+test('в окне strong verb показывается перевод wehtun', () => {
+  assert.match(getVerbTranslation('wehtun'), /болеть/);
+  assert.match(getVerbTranslation('geschehen'), /происходить/);
+  assert.match(getVerbTranslation('schließen'), /закрывать/);
+  assert.match(getVerbTranslation('heißen'), /называться/);
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

@@ -3,24 +3,42 @@
  * Запуск: npm run validate  (или node scripts/validate.mjs)
  *
  * Проверяет:
- *  • словарь: уникальность id и немецких слов, корректные артикли/род/мн. число, ссылки на темы/дорожки/уровни, примеры;
+ *  • словарь: уникальность id и немецких слов (в том числе в сыром корпусе до дедупликации),
+ *    корректные артикли/род/мн. число, ссылки на темы/дорожки/уровни, примеры;
  *  • уроки: уникальность id, существование всех слов в BY_ID, непустые заголовки/пояснения;
  *  • диалоги: структура реплик, ровно один верный вариант на ход, отсутствие кириллицы в немецком тексте;
  *  • тексты: валидные ссылки extra в BY_ID, корректные индексы ответов;
  *  • грамматика: генерация вопросов по всем правилам без пустых ответов и дублей вариантов.
  */
-import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP } from '../js/data/index.js';
+import { VOCAB, RAW_VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES } from '../js/data/index.js';
 import { LESSONS } from '../js/data/lessons.js';
 import { DIALOGUES } from '../js/data/dialogues.js';
 import { TEXTS } from '../js/data/texts.js';
 import { GRAMMAR_RULES } from '../js/data/grammar.js';
 import { norm } from '../js/answer.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const errors = [];
 const fail = (msg) => errors.push(msg);
 const hasCyrillic = (s) => /[а-яА-ЯёЁ]/.test(String(s || ''));
 
-// 1. Словарь
+// 1. Сырой корпус до дедупликации: index.js отбрасывает повторный id с
+// console.warn, поэтому до этой проверки потерянная карточка нигде не всплывала.
+const rawIds = new Map();
+for (const e of RAW_VOCAB) {
+  if (rawIds.has(e.id)) {
+    fail(`Словарь: повторный id ${e.id} в сыром корпусе («${rawIds.get(e.id)}» и «${e.de}») — карточка будет молча выброшена`);
+  } else {
+    rawIds.set(e.id, e.de);
+  }
+}
+if (RAW_VOCAB.length !== VOCAB.length) {
+  fail(`Словарь: из ${RAW_VOCAB.length} сырых записей в VOCAB попало ${VOCAB.length} — часть карточек потеряна при дедупликации`);
+}
+
+// 1б. Словарь после дедупликации
 const seenIds = new Set();
 const seenDe = new Map();
 const byTrack = {};
@@ -49,8 +67,21 @@ for (const e of VOCAB) {
     if (e.plural == null || !String(e.plural).trim()) fail(`Словарь: нет plural у существительного ${e.id}`);
   }
 
+  // Тип записи управляет подбором форматов упражнений, поэтому «случайная»
+  // строка в этом поле (например, пример фразы) должна ломать CI.
+  if (!ENTRY_TYPES.includes(e.type)) {
+    fail(`Словарь: недопустимый type «${String(e.type).slice(0, 60)}» у ${e.id}`);
+  }
+  if (e.tip != null && typeof e.tip !== 'string') fail(`Словарь: tip не строка у ${e.id}`);
+  if (typeof e.tip === 'string' && e.tip.length > 30 && /^[A-ZÄÖÜ][^.!?]*\s[^.!?]*[.!?]$/.test(e.tip)) {
+    fail(`Словарь: в tip попал пример-предложение у ${e.id}: ${e.tip}`);
+  }
+
   if (e.ex) {
     withEx++;
+    if (typeof e.ex !== 'object' || Array.isArray(e.ex)) fail(`Словарь: ex не объект у ${e.id}`);
+    const extraExKeys = Object.keys(e.ex).filter((k) => k !== 'de' && k !== 'ru');
+    if (extraExKeys.length) fail(`Словарь: лишние ключи в ex у ${e.id}: ${extraExKeys.join(', ')}`);
     if (!e.ex.de || hasCyrillic(e.ex.de)) fail(`Словарь: некорректный ex.de у ${e.id}: ${e.ex.de}`);
     if (!e.ex.ru || !hasCyrillic(e.ex.ru)) fail(`Словарь: некорректный ex.ru у ${e.id}: ${e.ex.ru}`);
   }
@@ -74,8 +105,21 @@ for (const l of LESSONS) {
   if (!LEVELS.includes(l.level)) fail(`Уроки: неверный уровень ${l.level} у ${l.id}`);
   if (!l.title || !l.intro || !l.takeaway) fail(`Уроки: неполные поля у ${l.id}`);
   if (!Array.isArray(l.items)) fail(`Уроки: items не массив у ${l.id}`);
+  // Письменное объяснение выводится в карточке урока и в блоке над вопросами:
+  // пустой или англоязычный текст там выглядел бы поломкой.
+  if (l.explain !== undefined) {
+    if (!Array.isArray(l.explain) || !l.explain.length) fail(`Уроки: explain должен быть непустым массивом у ${l.id}`);
+    else for (const par of l.explain) {
+      if (typeof par !== 'string' || par.trim().length < 40) fail(`Уроки: слишком короткое объяснение у ${l.id}`);
+      if (!hasCyrillic(par)) fail(`Уроки: объяснение без русского текста у ${l.id}`);
+    }
+  }
+  if (l.takeaway.length > 220) fail(`Уроки: слишком длинный takeaway у ${l.id}`);
+  const items = new Set();
   for (const eid of l.items) {
     if (!BY_ID[eid]) fail(`Уроки: битая ссылка ${eid} в уроке ${l.id}`);
+    if (items.has(eid)) fail(`Уроки: слово ${eid} повторяется в уроке ${l.id}`);
+    items.add(eid);
   }
 }
 
@@ -111,13 +155,21 @@ for (const t of TEXTS) {
   textIds.add(t.id);
   if (!t.body || hasCyrillic(t.body)) fail(`Тексты: некорректный body в ${t.id}`);
   if (!t.translation || !hasCyrillic(t.translation)) fail(`Тексты: некорректный translation в ${t.id}`);
+  const bodyLower = String(t.body).toLowerCase();
   for (const [tok, eid] of Object.entries(t.extra || {})) {
     if (eid && !BY_ID[eid]) fail(`Тексты: битая ссылка extra[${tok}]=${eid} в ${t.id}`);
+    // Подсветка ищется по токену в тексте: ключ вне body — мёртвая настройка.
+    if (!bodyLower.includes(String(tok).toLowerCase())) {
+      fail(`Тексты: ключ extra[${tok}] не встречается в тексте ${t.id}`);
+    }
   }
   if (!Array.isArray(t.questions) || !t.questions.length) fail(`Тексты: нет вопросов в ${t.id}`);
   for (let i = 0; i < (t.questions || []).length; i++) {
     const q = t.questions[i];
     if (!Array.isArray(q.options) || q.options.length < 2) fail(`Тексты: мало вариантов в ${t.id}[q${i}]`);
+    if (q.entryId !== undefined && !BY_ID[q.entryId]) {
+      fail(`Тексты: вопрос ${t.id}[q${i}] ссылается на несуществующую карточку ${q.entryId}`);
+    }
     if (!Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length) {
       fail(`Тексты: неверный correct=${q.correct} в ${t.id}[q${i}]`);
     }
@@ -142,6 +194,29 @@ for (const r of GRAMMAR_RULES) {
     }
   }
 }
+
+// 6. Источники корпуса: у w()/p() шестой аргумент — либо строка-тип/подсказка,
+// либо объект настроек, и тогда седьмого аргумента быть не должно: helpers.js
+// молча игнорирует хвостовую подсказку, и она теряется (так пропали подсказки
+// у восьми карточек темы basis).
+const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../js/data');
+for (const file of fs.readdirSync(DATA_DIR).filter((f) => /^vocab_.*\.js$/.test(f))) {
+  const src = fs.readFileSync(path.join(DATA_DIR, file), 'utf8');
+  src.split('\n').forEach((line, i) => {
+    if (!/^\s*(?:w|p)\(/.test(line)) return;
+    if (/\}\s*,\s*'/.test(line)) {
+      fail(`Источники: ${file}:${i + 1} — подсказка после объекта настроек игнорируется`);
+    }
+  });
+}
+
+// 7. Примеры: у каждой карточки должен быть немецкий пример с переводом.
+// Без него карточка не показывает контекст, а «Сборка фразы» теряет материал.
+const withoutExample = VOCAB.filter((e) => !e.ex || !e.ex.de || !e.ex.ru);
+for (const e of withoutExample.slice(0, 10)) {
+  fail(`Пример: ${e.id} — нет немецкого примера или перевода`);
+}
+if (withoutExample.length > 10) fail(`Пример: ещё ${withoutExample.length - 10} карточек без примера`);
 
 if (errors.length) {
   console.error(`Валидация не пройдена — ошибок: ${errors.length}`);

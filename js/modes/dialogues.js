@@ -4,6 +4,7 @@ import { markDone, isDone, getState, recordAnswer } from '../store.js';
 import { esc, speakBtn, bindSpeak, bindClickable, answerTextHTML } from '../ui/common.js';
 import { checkAnswer, shuffle } from '../answer.js';
 import { beep } from '../audio.js';
+import { bindDeepLinkButtons, deepLinkButtonHTML, syncHash } from '../ui/deep-link.js';
 
 const WHO = {
   rezeption: 'Регистратура', apotheker: 'Фармацевт', vermieter: 'Арендодатель',
@@ -18,6 +19,7 @@ export function renderDialogues(root, ctx) {
     ctx.cleanup?.();
     ctx.cleanup = null;
     root.onkeydown = null;
+    syncHash('dialogues');
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
@@ -39,11 +41,32 @@ export function renderDialogues(root, ctx) {
 
   function open(id) {
     const d = DIALOGUES.find((x) => x.id === id);
+    if (!d) return list();
+    syncHash('dialogues', d.id);
     let step = 0, correct = 0, answered = 0;
     let activeChoices = [];
     let lastShuffledStep = -1;
+    /** Реплика NPC, которую нужно озвучить после перерисовки. */
+    let pendingSpeak = '';
     const stream = [];
-    const userRole = d.lines.some((l) => l.who === 'arzt' || l.who === 'kollege' || l.who === 'pflege') ? 'Вы — пациент' : 'Вы — врач';
+
+    /**
+     * Прокручивает реплики NPC до следующего хода игрока. Без этого экран
+     * останавливался: после ответа показывалась фраза собеседника, но ни
+     * вариантов ответа, ни кнопки «Продолжить» для неё не было.
+     */
+    function advanceNpc() {
+      while (step < d.lines.length && d.lines[step].who !== 'ich') {
+        const npc = d.lines[step];
+        stream.push({ who: npc.who, de: npc.de, ru: npc.ru });
+        pendingSpeak = npc.de;
+        step++;
+      }
+    }
+    // Роль задаётся в данных сценария: по набору WHO её не определить
+    // (в сценариях пациента бывают и врач, и медсестра, и регистратура).
+    const userRole = d.role
+      || (d.lines.some((l) => l.who === 'arzt' || l.who === 'kollege' || l.who === 'pflege') ? 'Вы — пациент' : 'Вы — врач');
 
     ctx.cleanup = () => { root.onkeydown = null; };
 
@@ -70,7 +93,10 @@ export function renderDialogues(root, ctx) {
         ? `<button class="btn primary" id="dlgFinish">Завершить диалог</button>` : '';
 
       root.innerHTML = `<div class="section" style="max-width:760px;margin:0 auto">
-        <button class="btn sm ghost" id="backDlg">← Все диалоги</button>
+        <div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm ghost" id="backDlg">← Все диалоги</button>
+          ${deepLinkButtonHTML('Ссылка на диалог')}
+        </div>
         <div style="margin-top:14px"><div class="row"><span class="pill accent">${d.level}</span><span class="pill">${esc(userRole)}</span></div>
         <h1 style="margin-top:8px">${esc(d.title)}</h1>
         <p class="lead">${esc(d.situation)}</p></div>
@@ -83,11 +109,18 @@ export function renderDialogues(root, ctx) {
       </div>`;
       bindSpeak(root, ctx);
       root.querySelector('#backDlg').addEventListener('click', list);
+      bindDeepLinkButtons(root, ctx, 'dialogues', d.id);
 
       const currentLine = d.lines[step];
       // Не откладываем озвучку на setTimeout: на mobile это теряет user gesture.
       // ctx.autoSpeak сам поставит фразу в очередь до первого касания.
-      if (currentLine && currentLine.who !== 'ich') ctx.autoSpeak(currentLine.de, false);
+      if (pendingSpeak) {
+        const text = pendingSpeak;
+        pendingSpeak = '';
+        ctx.autoSpeak(text, false);
+      } else if (currentLine && currentLine.who !== 'ich') {
+        ctx.autoSpeak(currentLine.de, false);
+      }
 
       if (currentLine && currentLine.who === 'ich') {
         root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => choose(activeChoices[+b.dataset.ci])));
@@ -136,10 +169,7 @@ export function renderDialogues(root, ctx) {
       root.querySelectorAll('[data-ci], #freeBtn, #freeCheck, #freeInput').forEach((b) => { b.disabled = true; });
       root.querySelector('#dlgNext').addEventListener('click', () => {
         step++;
-        if (step < d.lines.length) {
-          const npc = d.lines[step];
-          if (npc.who !== 'ich') stream.push({ who: npc.who, de: npc.de, ru: npc.ru });
-        }
+        advanceNpc();
         render();
       });
       root.onkeydown = (e) => {
@@ -169,14 +199,9 @@ export function renderDialogues(root, ctx) {
       root.querySelector('#allBtn').addEventListener('click', list);
     }
 
-    // Первая реплика (обычно NPC)
-    const first = d.lines[0];
-    if (first.who !== 'ich') {
-      stream.push({ who: first.who, de: first.de, ru: first.ru });
-      step = 1;
-    } else {
-      step = 0;
-    }
+    // Вступительные реплики NPC показываем сразу и останавливаемся на ходе игрока.
+    step = 0;
+    advanceNpc();
     render();
   }
 

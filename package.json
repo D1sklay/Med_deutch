@@ -2,6 +2,7 @@
   "name": "deutsch-klinik",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Личный офлайн-тренажёр бытового и медицинского немецкого (A0–A2)",
   "scripts": {
@@ -9,7 +10,7 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
     "validate": "node scripts/validate.mjs",
-    "test": "node tests/unit.mjs && node tests/smoke.mjs && node scripts/validate.mjs"
+    "test": "node tests/unit.mjs && node tests/tts.mjs && node tests/smoke.mjs && node scripts/validate.mjs"
   },
   "devDependencies": {
     "linkedom": "^0.18.15"

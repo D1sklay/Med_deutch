@@ -1,8 +1,9 @@
 import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar, answerTextHTML } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
-import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, beep, stopSpeaking } from '../audio.js';
-import { recordAnswer, schedule, clearMistake, addMistake } from '../store.js';
+import { selectPrioritizedEntries } from '../exercises.js';
+import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, speechRecognitionContextError, beep, stopSpeaking } from '../audio.js';
+import { recordAnswer, schedule, clearMistake, addMistake, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 
 export function renderShadow(root, ctx) {
   root.onkeydown = null;
@@ -12,7 +13,12 @@ export function renderShadow(root, ctx) {
     ctx.cleanup?.();
     ctx.cleanup = null;
     const entries = currentEntries(ctx);
+    const saved = getActiveSession('shadow');
     const box = root.querySelector('#resultsMount');
+    const micSupported = speechRecognitionAvailable() && !speechRecognitionContextError();
+    const micBadge = micSupported
+      ? `<span class="pill">${icon('mic')} микрофон проверится при нажатии</span>`
+      : '<span class="pill warn">самопроверка без микрофона</span>';
     box.innerHTML = `<div class="card">
       <div class="row">
         <label class="small muted">Материал
@@ -23,7 +29,8 @@ export function renderShadow(root, ctx) {
           </select>
         </label>
         <button class="btn primary" id="startBtn" ${entries.length ? '' : 'disabled'}>${icon('play')} Начать (12 фраз)</button>
-        ${speechRecognitionAvailable() ? `<span class="pill ok">${icon('mic')} микрофон доступен</span>` : '<span class="pill warn">без микрофона — доступна самопроверка</span>'}
+        ${saved ? '<button class="btn sm ghost" id="resumeShadowBtn">Продолжить незавершённый раунд</button>' : ''}
+        ${micBadge}
       </div>
     </div>`;
     box.querySelector('#startBtn').addEventListener('click', () => {
@@ -36,7 +43,7 @@ export function renderShadow(root, ctx) {
           return;
         }
       }
-      const items = shuffle(pool).slice(0, 12).map((e) => {
+      const items = selectPrioritizedEntries(pool, 12).map((e) => {
         const useEx = src === 'example' || (src === 'mix' && e.ex && Math.random() < 0.5);
         const text = useEx && e.ex ? e.ex.de : e.de;
         return { text, ru: (useEx && e.ex) ? e.ex.ru : e.ru, entry: e };
@@ -44,6 +51,7 @@ export function renderShadow(root, ctx) {
       if (!items.length) { ctx.toast('Нет фраз по текущим фильтрам'); return; }
       start(root, ctx, items, renderShadow);
     });
+    box.querySelector('#resumeShadowBtn')?.addEventListener('click', () => start(root, ctx, [], renderShadow, { resume: true }));
   };
 
   root.innerHTML = `<div class="section">
@@ -57,9 +65,47 @@ export function renderShadow(root, ctx) {
   renderResults();
 }
 
-function start(root, ctx, items, backFn) {
-  let i = 0, done = 0, comparing = false, lastResult = null, selfRated = false, gen = 0;
-  const hasMic = speechRecognitionAvailable();
+function start(root, ctx, items, backFn, { resume = false } = {}) {
+  const sessionKey = 'shadow';
+  const saved = resume ? getActiveSession(sessionKey) : null;
+  const restored = saved?.kind === 'shadow' ? saved : null;
+  if (restored) {
+    // Если карточка удалена, снимок entry её не воскрешает: для элемента с
+    // entryId источник истины — только корпус, снимок нужен лишь старым сессиям.
+    items = restored.items.map((item) => ({
+      ...item,
+      entry: item.entryId ? ctx.getEntry(item.entryId) : item.entry,
+    })).filter((item) => item.text);
+    // Свою карточку могли удалить: из очереди выпадают и элементы, чьей карточки
+    // больше нет, — иначе ответ снова записывал бы прогресс по удалённому id.
+    items = items.filter((item) => item.entry ? item.text : !item.entryId);
+    if (!items.length) {
+      clearActiveSession(sessionKey);
+      ctx.toast?.('Незавершённая сессия устарела — начните новую');
+      return backFn(root, ctx);
+    }
+  }
+  if (!items.length) return;
+  let i = restored ? Math.min(restored.i, items.length) : 0;
+  let done = restored ? restored.done : 0;
+  let comparing = false, lastResult = null, selfRated = false, gen = 0;
+  const hasMic = speechRecognitionAvailable() && !speechRecognitionContextError();
+  /** Уход из режима: сначала гасим распознавание, чтобы микрофон не работал после смены экрана. */
+  const leave = () => {
+    ctx.cleanup?.();
+    ctx.cleanup = null;
+    backFn(root, ctx);
+  };
+
+  if (i >= items.length) { clearActiveSession(sessionKey); return leave(); }
+
+  function persist() {
+    saveActiveSession(sessionKey, {
+      kind: 'shadow', mode: 'shadow', title: 'Shadowing',
+      items: items.map((item) => ({ text: item.text, ru: item.ru, entryId: item.entry?.id || '', entry: item.entry })),
+      i, done,
+    });
+  }
 
   ctx.cleanup = () => {
     gen++;
@@ -90,9 +136,9 @@ function start(root, ctx, items, backFn) {
           ${speakBtn(item.text, ctx, { slow: true, label: `${icon('volume')} Медленно`, title: 'Медленно' })}
           ${speakBtn(item.text, ctx, { label: `${icon('volume')} Обычно`, title: 'Обычная скорость' })}
           <button class="btn primary" id="micBtn"${hasMic ? '' : ' disabled'}>${icon('mic')} ${hasMic ? 'Сказать' : 'Микрофон недоступен'}</button>
-          ${!hasMic ? '<button class="btn" id="selfCheckBtn">Оценить себя</button>' : ''}
+          <button class="btn ghost" id="selfCheckBtn">Оценить себя</button>
         </div>
-        <div id="micResult" style="margin-top:14px"></div>
+        <div id="micResult" style="margin-top:14px">${hasMic ? '<div class="tiny muted">Наличие речевого API не гарантирует работу микрофона — статус появится после запуска.</div>' : ''}</div>
         <div id="rateSlot" style="margin-top:16px"></div>
       </div>
       <div class="row small muted" style="justify-content:center;margin-top:10px">
@@ -101,9 +147,13 @@ function start(root, ctx, items, backFn) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
-    root.querySelector('#backShadow').addEventListener('click', () => backFn(root, ctx));
+    root.querySelector('#backShadow').addEventListener('click', leave);
     root.querySelector('#micBtn').addEventListener('click', () => listen(curGen));
-    root.querySelector('#selfCheckBtn')?.addEventListener('click', () => showRate());
+    root.querySelector('#selfCheckBtn')?.addEventListener('click', () => {
+      cancelRecognition();
+      comparing = false;
+      showRate();
+    });
     if (!hasMic) showRate();
     ctx.autoSpeak(item.text, true);
     root.onkeydown = (e) => {
@@ -112,6 +162,7 @@ function start(root, ctx, items, backFn) {
       if (e.key.toLowerCase() === 't') { e.preventDefault(); ctx.speak(item.text, true); }
       if (e.key.toLowerCase() === 'm' && hasMic && !comparing) { e.preventDefault(); listen(curGen); }
     };
+    persist();
   }
 
   function listen(curGen) {
@@ -124,8 +175,19 @@ function start(root, ctx, items, backFn) {
     const item = items[i];
     const box = root.querySelector('#micResult');
     if (!box) { comparing = false; return; }
-    box.innerHTML = '<div class="pill warn">Слушаю… скажите фразу</div>';
+    box.innerHTML = '<div class="pill warn" role="status">Слушаю… скажите фразу</div>';
     recognize({
+      timeout: ctx.recognitionTimeout,
+      onStatus: (status) => {
+        if (curGen !== gen || status.state === 'error') return;
+        const resBox = root.querySelector('#micResult');
+        if (!resBox) return;
+        if (status.state === 'listening') {
+          resBox.innerHTML = '<div class="pill ok" role="status">Микрофон включён — говорите</div>';
+        } else if (status.state === 'speaking') {
+          resBox.innerHTML = '<div class="pill" role="status">Слышу речь…</div>';
+        }
+      },
       onResult: (heard) => {
         if (curGen !== gen) return;
         settled = true;
@@ -148,7 +210,7 @@ function start(root, ctx, items, backFn) {
         settled = true;
         comparing = false;
         const resBox = root.querySelector('#micResult');
-        if (resBox) resBox.innerHTML = `<div class="small muted">${esc(msg)}</div>`;
+        if (resBox) resBox.innerHTML = `<div class="small" role="alert">${esc(msg)}</div><div class="tiny muted" style="margin-top:5px">Можно сразу оценить повторение вручную ниже.</div>`;
         showRate();
       },
       onEnd: () => {
@@ -156,7 +218,7 @@ function start(root, ctx, items, backFn) {
         comparing = false;
         if (!settled) {
           const resBox = root.querySelector('#micResult');
-          if (resBox) resBox.innerHTML = '<div class="small muted">Речь не распознана. Попробуйте сказать чётче или выберите оценку вручную ниже.</div>';
+          if (resBox) resBox.innerHTML = '<div class="small muted" role="status">Речь не распознана. Попробуйте сказать чётче или выберите оценку вручную ниже.</div>';
           showRate();
         }
       },
@@ -197,6 +259,7 @@ function start(root, ctx, items, backFn) {
   }
 
   function finish() {
+    clearActiveSession(sessionKey);
     ctx.cleanup = null;
     root.onkeydown = null;
     root.innerHTML = `<div class="section" style="max-width:560px;margin:0 auto">
@@ -211,8 +274,11 @@ function start(root, ctx, items, backFn) {
         </div>
       </div>
     </div>`;
-    root.querySelector('#againBtn').addEventListener('click', () => start(root, ctx, shuffle(items), backFn));
-    root.querySelector('#backBtn').addEventListener('click', () => backFn(root, ctx));
+    root.querySelector('#againBtn').addEventListener('click', () => {
+      ctx.cleanup?.();
+      start(root, ctx, shuffle(items), backFn);
+    });
+    root.querySelector('#backBtn').addEventListener('click', leave);
   }
 
   render();

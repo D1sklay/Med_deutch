@@ -34,7 +34,7 @@ npm run check        # синтаксис всех JS/MJS файлов
 npm run validate     # проверка учебного корпуса
 npm test             # модульные и DOM smoke-тесты + валидация корпуса
 npm run build        # собирает версионированную dist/
-npm run serve        # локальный просмотр собранной dist/
+npm start -- --dir dist   # локальный просмотр собранной dist/
 ```
 
 Откройте `http://localhost:8080`, зайдите в **Настройки → О приложении** и сверьте версию с `dist/index.html`. Для принудительного сброса кэша в браузере: DevTools → Application → Storage → Clear site data (или «Обновить» при удерживании Ctrl/Cmd+F5).

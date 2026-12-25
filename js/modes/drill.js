@@ -1,27 +1,132 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
-import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
+import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
-import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
+import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
+import { serializeQuestions, restoreQuestions } from '../session.js';
+import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
+import { analyzeBuildTokens, composeBuildWord, hasVerbEndings } from '../verb-endings.js';
+import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
+
+const formulaWordKey = (value) => String(value || '')
+  .replace(/[^A-Za-zÄÖÜäöüß]/g, '').toLowerCase();
+
+/** Общий класс для обозначения и самой формы спрягаемого глагола. */
+function grammarHintHTML(hint) {
+  if (!hint) return '';
+  const parts = String(hint.formula || '').split(' → ');
+  let verbIndex = Number.isInteger(hint.verbIndex) ? hint.verbIndex : -1;
+  const verbKey = formulaWordKey(hint.verb);
+  if (verbIndex >= 0 && verbKey && formulaWordKey(parts[verbIndex]) !== verbKey) {
+    verbIndex = -1;
+  }
+  if (verbIndex < 0 && verbKey) {
+    verbIndex = parts.findIndex((part) => formulaWordKey(part) === verbKey);
+  }
+  // Старые сохранённые подсказки не содержали метаданных. Если глагол
+  // назван в правиле, находим его в формуле без догадки по суффиксу.
+  if (verbIndex < 0 && !verbKey) {
+    const match = String(hint.rule || '').match(/([A-Za-zÄÖÜäöüß]+)\s+—\s+спрягаемый глагол/);
+    if (match) {
+      const key = formulaWordKey(match[1]);
+      verbIndex = parts.findIndex((part) => formulaWordKey(part) === key);
+    }
+  }
+  const formulaHTML = parts.map((part, index) => {
+    const content = answerTextHTML(part);
+    return index === verbIndex
+      ? `<span class="grammar-verb" data-grammar-verb>${content}</span>`
+      : content;
+  }).join(' → ');
+  let ruleHTML = answerTextHTML(hint.rule || '');
+  if (verbIndex >= 0) {
+    ruleHTML = ruleHTML.replace(/спрягаемый глагол/gi, (label) =>
+      `<span class="grammar-verb" data-grammar-verb>${label}</span>`);
+  }
+  return `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+    <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(hint.title)}</strong></div>
+    <div class="rule-hint__formula">${formulaHTML}</div>
+    <p class="rule-hint__text">${ruleHTML}</p>
+  </div>`;
+}
 
 /**
  * Универсальный движок упражнений: QCM, ввод, сборка фразы, диктант, спринт.
  */
 export function runDrill(root, ctx, cfg) {
   const {
-    questions, mode, title, subtitle = '',
+    mode, title, subtitle = '',
     scheduleSrs = false, timed = false, seconds = 60, icon: modeIcon = 'quiz',
     onFinish, onRestart, backLabel = 'К режиму',
   } = cfg;
+  const sessionKey = cfg.sessionKey || `drill:${mode || 'drill'}`;
+  const saved = cfg.resume ? getActiveSession(sessionKey) : null;
+  const restored = saved?.kind === 'drill' && saved.mode === mode ? saved : null;
+  const sourceQuestions = restored ? restored.questions : cfg.questions;
+  const questions = restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []);
 
-  let idx = 0, correct = 0, answered = 0, locked = false;
-  let mistakes = [];
-  let timeLeft = seconds, timer = null, endsAt = 0;
+  // Пустая выборка: показываем понятный экран с возвратом, а не пустой shell
+  // без кнопок (иначе после «Начать» нельзя было вернуться к лаунчеру).
+  if (!questions.length) {
+    // Восстанавливать нечего: вопросы отвалились (удалили свою карточку) —
+    // сохранённую сессию убираем, иначе «Продолжить» вела в этот же экран.
+    if (restored) clearActiveSession(sessionKey);
+    setEmptyState();
+    return;
+  }
+
+  function setEmptyState() {
+    root.innerHTML = `<div class="section"><div class="card" style="max-width:520px">
+      <h2>Нет вопросов для этой выборки</h2>
+      <p class="muted">Снимите часть фильтров или выберите другую тему — по текущим условиям нечего спрашивать.</p>
+      <div class="row"><button class="btn primary" id="emptyBackBtn">${esc(backLabel)}</button></div>
+    </div></div>`;
+    root.querySelector('#emptyBackBtn')?.addEventListener('click', () => {
+      if (cfg.onBack) cfg.onBack();
+      else ctx.go(mode || 'home');
+    });
+  }
+
+  let idx = restored ? Math.min(restored.idx, questions.length) : 0;
+  let correct = restored ? restored.correct : 0;
+  let answered = restored ? restored.answered : 0;
+  let locked = false;
+  // Ответ уже записан в статистику, но пользователь ушёл до кнопки «Дальше»:
+  // восстанавливаем тот же разбор, чтобы не терять объяснение и подсказку.
+  const restoredAnswer = restored?.locked && restored.lastAnswer
+    ? {
+      typed: String(restored.lastAnswer.typed || ''),
+      ok: Boolean(restored.lastAnswer.ok),
+      buildUsedIdx: Array.isArray(restored.buildUsedIdx) ? restored.buildUsedIdx : [],
+      buildEndings: Array.isArray(restored.buildEndings) ? restored.buildEndings : [],
+    }
+    : null;
+  // Старые сохранения (без lastAnswer) пропускают уже отвеченный вопрос.
+  if (restored?.locked && !restoredAnswer) idx++;
+  // Продолжение спринта идёт с уже набранными очками и остатком времени:
+  // такой результат нельзя сравнивать с честным рекордом за 60 секунд.
+  const resumedTimed = Boolean(restored?.timed);
+  let pendingRestore = restoredAnswer;
+  // Разбор уже отвеченного вопроса остаётся в lastAnswer, иначе persist()
+  // записывал null, и следующее восстановление считало вопрос неотвеченным
+  // (idx++ пропускал его, а сохранение оставалось locked без разбора).
+  let lastAnswer = restoredAnswer;
+  // Черновик «Сборки фразы», не доведённый до «Проверить»: выбранные слова и
+  // вписанные окончания тоже нужно вернуть, а не только для отвеченного вопроса.
+  const restoredDraft = restored && !restored.locked && Array.isArray(restored.buildUsedIdx) && restored.buildUsedIdx.length
+    ? { questionIndex: restored.idx, usedIdx: restored.buildUsedIdx, endings: restored.buildEndings || [] }
+    : null;
+  let mistakes = restored ? restored.mistakes : [];
+  let timeLeft = restored?.timed ? restored.timeLeft : seconds;
+  let timer = null, endsAt = 0, finished = false;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
+  let buildPunctuation = '', buildPunctuationSeparator = '';
+  // Разбор токенов на основу и окончание плюс то, что пользователь вписал сам.
+  let buildSplits = [], buildEndings = [];
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -29,25 +134,34 @@ export function runDrill(root, ctx, cfg) {
     if (fn) document.addEventListener('keydown', fn);
   }
   ctx.cleanup = () => {
+    if (!finished) persist();
     stopTimer();
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
     keyHandler = null;
   };
 
-  const total = questions.length;
-  if (!total) {
-    root.innerHTML = `<div class="section"><h1>${esc(title)}</h1><p class="lead">${esc(subtitle)}</p></div>
-      <div class="card center"><h3>Нет подходящих карточек</h3><p class="muted small">Измените фильтры выше или добавьте свои слова в словаре.</p></div>`;
-    return;
-  }
+  let total = questions.length;
+  if (idx >= total) return finish();
 
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
 
+  function persist() {
+    if (finished || cfg.persist === false) return;
+    if (timed && endsAt) timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    saveActiveSession(sessionKey, {
+      kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
+      idx, correct, answered, mistakes, locked, scheduleSrs, backLabel,
+      timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings,
+    });
+  }
+
   function finish() {
+    finished = true;
     stopTimer();
+    clearActiveSession(sessionKey);
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
-    if (timed) recordSprint(correct);
+    if (timed && !resumedTimed) recordSprint(correct);
     if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
     const pct = Math.round((correct / Math.max(1, timed ? answered : total)) * 100);
     root.innerHTML = `<div class="section">
@@ -57,7 +171,7 @@ export function runDrill(root, ctx, cfg) {
           <div>
             <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${total}`}</div>
             <div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div>
-            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}</div>
+            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}${resumedTimed ? ' · продолжение сессии: рекорд не обновляется' : ''}</div>
           </div>
           ${ringSVG(pct, 96, 8)}
         </div>
@@ -94,12 +208,33 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
     locked = false;
+    lastAnswer = null;
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
-    buildTokens = q.kind === 'build' ? [...q.tokens] : [];
+    const buildParts = q.kind === 'build' ? splitBuildText(q.answer) : null;
+    buildTokens = q.kind === 'build' ? normalizeBuildTokens(q.tokens, q.answer) : [];
+    buildPunctuation = buildParts?.punctuation || '';
+    buildPunctuationSeparator = buildParts?.separator || '';
+    buildSplits = q.kind === 'build' ? analyzeBuildTokens(buildTokens) : [];
     buildUsed = [];
     buildUsedIdx = [];
+    buildEndings = [];
+    if (pendingRestore && q.kind === 'build') {
+      // Возвращаем уже собранную фразу: разбор должен выглядеть так же, как
+      // до ухода из раздела.
+      buildUsedIdx = pendingRestore.buildUsedIdx
+        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
+      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+      buildEndings = buildUsedIdx.map((_, pos) => String(pendingRestore.buildEndings[pos] || ''));
+    } else if (restoredDraft && idx === restoredDraft.questionIndex && q.kind === 'build') {
+      // Недовведённая сборка: возвращаем черновик, чтобы «Продолжить» не
+      // начинало фразу с пустого слота.
+      buildUsedIdx = restoredDraft.usedIdx
+        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
+      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+      buildEndings = buildUsedIdx.map((_, pos) => String(restoredDraft.endings[pos] || ''));
+    }
 
     let body = '';
     if (isChoice) {
@@ -107,8 +242,13 @@ export function runDrill(root, ctx, cfg) {
         <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
-      body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span></div>
-        <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
+      body = `<div class="answer-slot build-slot" id="slot"></div>
+        <div class="tokens" id="tokens">${buildTokens.map((t, i) => {
+          const split = buildSplits[i];
+          return split
+            ? `<button class="token token--verb" data-ti="${i}" aria-label="${esc(split.stem)} — впишите окончание">${esc(split.stem)}<span class="token-ellipsis" aria-hidden="true">…</span></button>`
+            : `<button class="token" data-ti="${i}">${esc(t)}</button>`;
+        }).join('')}</div>
         <div class="row center" style="justify-content:center">
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
           <button class="btn primary" id="checkBtn">Проверить ↵</button>
@@ -131,7 +271,7 @@ export function runDrill(root, ctx, cfg) {
         ? 'Напишите то, что слышите…'
         : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
-        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}">
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${placeholder}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
         ${ruleHintBlock}`;
@@ -141,19 +281,27 @@ export function runDrill(root, ctx, cfg) {
       <div class="row between" style="margin-bottom:10px">
         <h1 class="page-head__title" style="font-size:20px">${icon(modeIcon, 'head-ico')}<span>${esc(title)}</span></h1>
         <div class="row">
-          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill">${idx + 1} / ${total}</span>`}
-          <span class="pill accent">${icon('check')} ${correct}</span>
+          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill" aria-label="Вопрос ${idx + 1} из ${total}">${idx + 1} / ${total}</span>`}
+          <span class="pill accent" aria-label="Верных ответов: ${correct}">${icon('check')} ${correct}</span>
         </div>
       </div>
       ${total <= 20 && !timed ? `<div class="dot-grid">${questions.map((_, i) =>
         `<span class="dot${i === idx ? ' now' : i < idx ? ' on' : ''}">${i + 1}</span>`).join('')}</div>` : ''}
-      ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100)}
-      <div class="card q-card" id="qCard" style="margin-top:16px">
+      ${cfg.note ? `<details class="q-note"${cfg.note.open ? ' open' : ''}>
+        <summary>${esc(cfg.note.title || 'Объяснение')}</summary>
+        <div class="q-note__body">${cfg.note.html || esc(cfg.note.text || '')}</div>
+      </details>` : ''}
+      ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100, `Вопрос ${idx + 1} из ${total}`)}
+      <div class="card q-card" id="qCard" style="margin-top:16px" tabindex="-1" aria-live="off">
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
+        ${cfg.showEntryCard && q.entry ? `<div class="q-hint-card" style="margin-bottom:14px">
+          <div class="small muted" style="margin-bottom:6px">Слово и пример — подсказка перед вопросом</div>
+          ${entryCardHTML(q.entry, ctx, { showTopic: false })}
+        </div>` : ''}
         <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
         ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
         ${body}
-        <div id="feedbackSlot"></div>
+        <div id="feedbackSlot" role="status" aria-live="polite"></div>
       </div>
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
@@ -163,6 +311,7 @@ export function runDrill(root, ctx, cfg) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
+    if (q.kind === 'build') renderSlot();
 
     if (q.speak) {
       // Диктант озвучивается всегда, остальные форматы — по autoSpeak.
@@ -185,6 +334,9 @@ export function runDrill(root, ctx, cfg) {
     document.activeElement?.blur?.();
     const autoFocus = root.querySelector('#answerInput');
     if (autoFocus && !('ontouchstart' in window)) autoFocus.focus();
+    // Вопрос с вариантами: фокус на карточке вопроса, чтобы скринридер прочитал
+    // новый вопрос, а стрелки/Tab вели себя предсказуемо.
+    if (isChoice) root.querySelector('#qCard')?.focus?.();
 
     if (isChoice) {
       root.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.opt)));
@@ -194,16 +346,19 @@ export function runDrill(root, ctx, cfg) {
         if (b.classList.contains('used')) return;
         buildUsed.push(buildTokens[i]);
         buildUsedIdx.push(i);
-        b.classList.add('used');
+        buildEndings.push('');
         renderSlot();
+        // Ставим курсор в поле окончания: так его можно вписать, не целясь мышью.
+        if (buildSplits[i]) root.querySelector(`[data-ending-pos="${buildUsed.length - 1}"]`)?.focus();
       }));
       root.querySelector('#clearSlot')?.addEventListener('click', () => {
         buildUsed = [];
         buildUsedIdx = [];
+        buildEndings = [];
         root.querySelectorAll('[data-ti]').forEach((b) => b.classList.remove('used'));
         renderSlot();
       });
-      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(buildUsed.join(' ')));
+      root.querySelector('#checkBtn')?.addEventListener('click', submitBuild);
     } else {
       root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
@@ -237,25 +392,115 @@ export function runDrill(root, ctx, cfg) {
         e.preventDefault(); next();
       }
     });
+
+    if (pendingRestore) {
+      const pending = pendingRestore;
+      pendingRestore = null;
+      // lastAnswer восстанавливаем до persist(): иначе сохранение теряло разбор
+      // и следующее «Продолжить» пропускало вопрос.
+      lastAnswer = { typed: pending.typed, ok: pending.ok };
+      const restoredPlural = q.kind === 'plural' && q.entry ? checkPluralAnswer(pending.typed, q.entry) : null;
+      renderAnswerState(pending.typed, pending.ok, restoredPlural);
+    }
+    persist();
   }
 
   function renderSlot() {
     const slot = root.querySelector('#slot');
     if (!slot) return;
-    slot.innerHTML = buildUsed.length
-      ? buildUsed.map((t, pos) => `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('')
-      : '<span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span>';
-    if (!locked) {
-      slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
-        if (locked) return;
-        const pos = +btn.dataset.slotPos;
-        const tokenIdx = buildUsedIdx[pos];
-        buildUsed.splice(pos, 1);
-        buildUsedIdx.splice(pos, 1);
-        root.querySelector(`[data-ti="${tokenIdx}"]`)?.classList.remove('used');
-        renderSlot();
-      }));
+    root.querySelectorAll('#tokens [data-ti]').forEach((b) => {
+      b.classList.toggle('used', buildUsedIdx.includes(+b.dataset.ti));
+    });
+    const wordsHTML = buildUsed.map((t, pos) => {
+      const split = buildSplits[buildUsedIdx[pos]];
+      if (!split) {
+        return `<button class="token" data-slot-pos="${pos}" title="Убрать слово"${locked ? ' disabled' : ''}>${esc(t)}</button>`;
+      }
+      const typed = String(buildEndings[pos] || '');
+      const mark = locked ? (typed.toLowerCase() === split.ending.toLowerCase() ? ' correct' : ' wrong') : '';
+      return `<span class="build-word">
+        <button class="token token--stem" data-slot-pos="${pos}" title="Убрать основу"${locked ? ' disabled' : ''}>${esc(split.stem)}</button>
+        <span class="ending-field${mark}">
+          <input class="ending-input" data-ending-pos="${pos}" type="text" value="${esc(typed)}"
+            placeholder="${'·'.repeat(split.ending.length)}" maxlength="${split.ending.length + 2}"
+            aria-label="Окончание глагола «${esc(split.stem)}»" autocomplete="off" autocorrect="off"
+            autocapitalize="off" spellcheck="false"${locked ? ' disabled' : ''}>
+          ${split.suffix ? `<span class="ending-suffix">${esc(split.suffix)}</span>` : ''}
+        </span>
+      </span>`;
+    }).join('');
+    const punctuationHTML = buildPunctuation
+      ? `<span class="build-punctuation" data-build-punctuation title="Конечный знак уже добавлен" aria-label="Конечный знак препинания: ${esc(buildPunctuation)}">${esc(buildPunctuation)}</span>`
+      : '';
+    const hints = [];
+    if (buildPunctuation) hints.push('конечный знак уже добавлен');
+    if (hasVerbEndings(buildSplits)) hints.push('глаголы ставятся без окончания — впишите его');
+    const hint = buildUsed.length
+      ? ''
+      : hints.length
+        ? `Соберите слова · ${hints.join(' · ')}`
+        : 'Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его';
+    slot.innerHTML = `${hint ? `<span class="small muted build-slot-hint">${hint}</span>` : ''}
+      <div class="build-answer-line">${wordsHTML}${punctuationHTML}</div>`;
+    if (locked) return;
+    slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
+      if (locked) return;
+      const pos = +btn.dataset.slotPos;
+      buildUsed.splice(pos, 1);
+      buildUsedIdx.splice(pos, 1);
+      buildEndings.splice(pos, 1);
+      renderSlot();
+    }));
+    slot.querySelectorAll('[data-ending-pos]').forEach((inp) => {
+      inp.addEventListener('input', () => { buildEndings[+inp.dataset.endingPos] = inp.value; });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitBuild();
+        }
+      });
+    });
+  }
+
+  /** Список вписанных окончаний, которые не совпадают с формой из ответа. */
+  function endingMismatches() {
+    return buildUsed
+      .map((_, pos) => {
+        const split = buildSplits[buildUsedIdx[pos]];
+        if (!split) return null;
+        const typedEnding = String(buildEndings[pos] || '').trim();
+        if (typedEnding.toLowerCase() === split.ending.toLowerCase()) return null;
+        return { typed: typedEnding, expected: `${split.stem}${split.ending}` };
+      })
+      .filter(Boolean);
+  }
+
+  /** Слово целиком: основа + вписанное окончание + пунктуация токена. */
+  function composeBuildAnswer() {
+    const words = buildUsed.map((token, pos) => {
+      const split = buildSplits[buildUsedIdx[pos]];
+      return split ? composeBuildWord(split, String(buildEndings[pos] || '').trim()) : token;
+    });
+    return composeBuildText(words, buildPunctuation, buildPunctuationSeparator);
+  }
+
+  /** Проверка сборки: сначала убеждаемся, что все окончания вписаны. */
+  function submitBuild() {
+    if (locked) return;
+    if (!buildUsed.length) {
+      ctx.toast('Добавьте хотя бы одно слово');
+      return;
     }
+    const missing = buildUsed
+      .map((_, pos) => pos)
+      .find((pos) => buildSplits[buildUsedIdx[pos]] && !String(buildEndings[pos] || '').trim());
+    if (missing !== undefined) {
+      ctx.toast('Впишите окончание глагола');
+      const input = root.querySelector(`[data-ending-pos="${missing}"]`);
+      input?.focus();
+      return;
+    }
+    submit(composeBuildAnswer());
   }
 
   function submit(typed) {
@@ -263,6 +508,10 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt && Date.now() >= endsAt) {
       timeLeft = 0;
       finish();
+      return;
+    }
+    if (q.kind === 'build' && !buildUsed.length) {
+      ctx.toast('Добавьте хотя бы одно слово');
       return;
     }
     if (!typed || !String(typed).trim()) {
@@ -277,26 +526,31 @@ export function runDrill(root, ctx, cfg) {
       ? pluralRes.ok
       : isChoice
         ? norm(typed) === norm(q.answer)
-        : checkAnswer(typed, q.answer).ok;
+        : checkAnswer(typed, q.answer).ok && !(q.kind === 'build' && endingMismatches().length);
 
     if (ok) {
       correct++;
       if (!timed) {
         recordAnswer(true);
         if (q.entryId) clearMistake(q.entryId);
-        if (scheduleSrs && q.entryId) {
-          const s = getCardState(q.entryId);
-          if (!s || s.state === 'new' || s.state === 'learning') schedule(q.entryId, 'good');
-        }
+        // Упражнения ставят полноценные оценки SRS: верный ответ = good,
+        // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
+        if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
+        // Грамматика: у вопроса есть правило, но может не быть карточки — журнал правил.
+        if (q.ruleId) clearGrammarMistake(q.ruleId, q.prompt);
       }
       beep('ok', ctx.getSettings().beep !== false);
     } else {
       if (!timed) {
         recordAnswer(false);
         if (q.entryId) addMistake(q.entryId, mode);
-        if (scheduleSrs && q.entryId) {
-          const s = getCardState(q.entryId);
-          if (s && s.state !== 'new') schedule(q.entryId, 'again');
+        if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
+        if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
+        // «До правильного ответа»: вопрос возвращается в конец очереди, пока
+        // пользователь не ответит верно. Ограничение — предел сохранения.
+        if (cfg.repeatUntilCorrect && questions.length < 200) {
+          questions.push(q);
+          total = questions.length;
         }
       }
       mistakes.push(q.entry
@@ -304,6 +558,21 @@ export function runDrill(root, ctx, cfg) {
         : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
       beep('bad', ctx.getSettings().beep !== false);
     }
+
+    // Сохраняем и ответ, и флаг locked: после возврата не будет двойного счёта,
+    // а экран разбора восстановится по lastAnswer.
+    lastAnswer = { typed: String(typed), ok };
+    renderAnswerState(String(typed), ok, pluralRes);
+    persist();
+  }
+
+  /** Единый вид «ответ уже дан»: подсветка, объяснение и кнопка «Дальше». */
+  function renderAnswerState(typed, ok, pluralRes = null) {
+    if (!locked) locked = true;
+    // В сборке слот перерисовывается в «отвеченном» виде: видно, какие
+    // окончания вписаны верно, какие нет.
+    if (q.kind === 'build') renderSlot();
+    const isPlural = q.kind === 'plural' && Boolean(q.entry);
 
     // Подсветка вариантов
     root.querySelectorAll('[data-opt]').forEach((b) => {
@@ -325,31 +594,49 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
+    const endingIssues = !ok && q.kind === 'build' ? endingMismatches() : [];
+    const endingHTML = endingIssues.length
+      ? `<div class="explain" style="color:var(--warn)">Окончание глагола: ${endingIssues
+        .map((issue) => `${issue.typed ? `вы вписали «${esc(issue.typed)}», ` : 'поле осталось пустым, '}нужно <strong>${esc(issue.expected)}</strong>`)
+        .join('; ')}</div>` : '';
     const explainText = q.explain || q.explanation || '';
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
-    const buildGrammarHintHTML = (!ok && q.kind === 'build' && q.grammarHint)
-      ? `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
-          <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(q.grammarHint.title)}</strong></div>
-          <div class="rule-hint__formula">${answerTextHTML(q.grammarHint.formula)}</div>
-          <p class="rule-hint__text">${answerTextHTML(q.grammarHint.rule)}</p>
-        </div>` : '';
+    const currentGrammarHint = q.kind === 'build'
+      ? grammarHintFor(q.answer, q.entry)
+      : q.grammarHint;
+    const buildGrammarHintHTML = (!ok && q.kind === 'build')
+      ? grammarHintHTML(currentGrammarHint)
+      : '';
     const exHTML = q.exDe
       ? `<div class="example"><div class="de">${answerTextHTML(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;
+    // Полоса прогресса не перерисовывается целиком: после ответа обновляем
+    // только её значение, иначе aria-valuenow остаётся на предыдущем вопросе.
+    const bar = root.querySelector('.progress');
+    if (bar) {
+      const w = Math.max(0, Math.min(100, Math.round(((idx + 1) / total) * 100)));
+      bar.setAttribute('aria-valuenow', String(w));
+      const fill = bar.querySelector('span');
+      if (fill) fill.style.width = `${w}%`;
+    }
     const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${diffHTML}` : correctAnswerHTML}
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
       ${buildGrammarHintHTML}
       ${exHTML}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;
     bindSpeak(root.querySelector('#feedbackSlot'), ctx);
-    root.querySelector('#nextBtn').addEventListener('click', next);
+    const nextBtn = root.querySelector('#nextBtn');
+    nextBtn.addEventListener('click', next);
+    // После ответа фокус уходит на «Дальше»: клавиатура и скринридер
+    // продолжают поток одним Enter, не разыскивая кнопку заново.
+    nextBtn.focus?.();
   }
 
   function next() {
@@ -360,7 +647,7 @@ export function runDrill(root, ctx, cfg) {
   }
 
   if (timed) {
-    endsAt = Date.now() + seconds * 1000;
+    endsAt = Date.now() + timeLeft * 1000;
     timer = setInterval(() => {
       timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       const v = root.querySelector('#timerVal');

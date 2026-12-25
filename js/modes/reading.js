@@ -5,7 +5,7 @@ import { norm } from '../answer.js';
 import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake } from '../store.js';
 import { esc, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
 
-function buildLookup(entries, text) {
+export function buildLookup(entries, text) {
   const map = {};
   const byId = new Map(entries.map((e) => [e.id, e]));
   for (const e of entries) {
@@ -33,16 +33,12 @@ function buildLookup(entries, text) {
       }
       return map[key] || null;
     },
-    matchQuestionEntry: (q) => {
-      const hay = `${q.q} ${q.options.join(' ')}`.toLowerCase();
-      for (const [tok, id] of Object.entries(text.extra || {})) {
-        if (id && hay.includes(tok)) {
-          const e = byId.get(id);
-          if (e) return e;
-        }
-      }
-      return null;
-    },
+    // Вопрос на понимание — про текст, а не про отдельную карточку. Раньше здесь
+    // угадывали слово по подстроке в формулировке и вопроса, и вариантов ответа:
+    // «Где болит?» цеплялось за случайное слово из подсветки, и в «Мои ошибки»
+    // попадала карточка, которую пользователь не путал. Теперь связь только явная:
+    // question.entryId в данных текста.
+    questionEntry: (q) => (q && typeof q.entryId === 'string' ? byId.get(q.entryId) || null : null),
   };
 }
 
@@ -85,7 +81,7 @@ export function renderReading(root, ctx) {
       qPicked = idx;
       const ok = idx === q.correct;
       recordAnswer(ok);
-      const matched = lookup.matchQuestionEntry(q);
+      const matched = lookup.questionEntry(q);
       qMistakeId = matched?.id || null;
       if (ok) {
         qCorrect++;

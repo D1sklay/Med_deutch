@@ -1,15 +1,18 @@
 // Service Worker: офлайн-кэш с проверкой свежести при каждой выкладке.
 // VERSION подставляется скриптом сборки (scripts/build.mjs) из хеша содержимого.
-const VERSION = 'v11';
-const CACHE = 'deutsch-klinik-' + VERSION;
+const VERSION = 'v13';
+// Кэши других приложений на том же origin (например, другого проекта на
+// GitHub Pages) не наши: удаляем только свои версии.
+const CACHE_PREFIX = 'deutsch-klinik-';
+const CACHE = CACHE_PREFIX + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
-  './js/app.js', './js/srs.js', './js/store.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js', './js/verb-forms.js',
+  './js/app.js', './js/srs.js', './js/store.js', './js/session.js', './js/build.js', './js/answer.js', './js/audio.js', './js/tts.js', './js/exercises.js', './js/plural.js', './js/verb-forms.js', './js/verb-endings.js',
   './js/data/helpers.js', './js/data/index.js', './js/data/verb-forms.js', './js/data/vocab_alltag.js', './js/data/vocab_klinik.js',
   './js/data/vocab_health_system.js',
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
-  './js/ui/common.js', './js/ui/icons.js', './js/ui/themes.js', './js/ui/select.js',
+  './js/ui/common.js', './js/ui/icons.js', './js/ui/themes.js', './js/ui/select.js', './js/ui/error-screen.js', './js/ui/deep-link.js',
   './js/modes/drill.js', './js/modes/dashboard.js', './js/modes/lessons.js', './js/modes/cards.js',
   './js/modes/drills.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
   './js/modes/reading.js', './js/modes/dictionary.js', './js/modes/settings.js',
@@ -26,7 +29,11 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+          .map((key) => caches.delete(key)),
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -37,13 +44,20 @@ self.addEventListener('message', (e) => {
 
 const putInCache = (req, resClone) => caches.open(CACHE).then((c) => c.put(req, resClone));
 
+// waitUntil бросает InvalidStateError, если событие уже завершилось: в
+// staleWhileRevalidate ответ уходит из кэша раньше, чем придёт сеть, и без
+// обёртки обновление кэша роняло бы промис ответа.
+const keepAlive = (e, promise) => {
+  try { e.waitUntil(promise); } catch (_) { /* событие завершено — не критично */ }
+};
+
 // Навигация, HTML и сам sw.js: сначала сеть (свежая версия сразу после деплоя),
 // при отсутствии сети — закэшированная копия.
 async function networkFirst(e) {
   try {
     const res = await fetch(e.request);
     if (res.ok) {
-      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
+      keepAlive(e, putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   } catch (_) {
@@ -64,7 +78,7 @@ async function staleWhileRevalidate(e) {
   const cached = (await caches.match(e.request)) || (await caches.match(e.request, { ignoreSearch: true }));
   const network = fetch(e.request).then((res) => {
     if (res.ok) {
-      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
+      keepAlive(e, putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   }).catch(() => null);

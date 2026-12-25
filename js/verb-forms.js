@@ -1,5 +1,5 @@
 import { icon } from './ui/icons.js';
-import { getVerbForms, findVerbFormsInText, VERB_PRONOUNS } from './data/verb-forms.js';
+import { getVerbForms, getVerbTranslation, findVerbFormsInText, VERB_PRONOUNS } from './data/verb-forms.js';
 
 // Локальный esc нужен здесь, чтобы не создавать цикл common.js ↔ verb-forms.js.
 const esc = (value) => String(value ?? '')
@@ -36,9 +36,40 @@ export function answerTextHTML(text) {
   return html + esc(raw.slice(cursor));
 }
 
-const formRows = (forms, type) => VERB_PRONOUNS.map((pronoun) =>
-  `<tr><th scope="row">${esc(pronoun)}</th><td>${esc(forms[type][pronoun] || '—')}</td></tr>`).join('');
+const baseForms = (forms) => forms?.separable && forms.base
+  ? getVerbForms(forms.base) || forms
+  : forms;
+
+/** Регулярная модель нужна только для сравнения, а не для генерации ответов. */
+const regularThirdForm = (forms) => {
+  const base = baseForms(forms);
+  const infinitive = base?.infinitive || '';
+  if (infinitive === 'sein' || !infinitive.endsWith('en')) return null;
+  const stem = infinitive.slice(0, -2);
+  return /[td]$/.test(stem) ? `${stem}et` : `${stem}t`;
+};
+
+/** True, если 3-е лицо имеет нестандартную форму, а не регулярное -t. */
+export function hasNonstandardThirdPerson(forms) {
+  const base = baseForms(forms);
+  const third = base?.present?.['er/sie/es'];
+  if (!third) return false;
+  if (base?.infinitive === 'sein') return true;
+  const regular = regularThirdForm(base);
+  return Boolean(regular && third !== regular);
+}
+
+const formRows = (forms, type) => VERB_PRONOUNS.map((pronoun) => {
+  const nonstandard = type === 'present' && pronoun === 'er/sie/es' && hasNonstandardThirdPerson(forms);
+  return `<tr${nonstandard ? ' class="nonstandard-third" data-nonstandard-third' : ''}><th scope="row">${esc(pronoun)}</th><td>${esc(forms[type][pronoun] || '—')}</td></tr>`;
+}).join('');
 const firstForm = (forms, type) => VERB_PRONOUNS.map((pronoun) => forms[type][pronoun]).find(Boolean) || '—';
+
+const thirdPersonHTML = (forms) => {
+  if (!hasNonstandardThirdPerson(forms)) return '';
+  const form = forms.present['er/sie/es'];
+  return `<div class="verb-forms-third" data-third-person><span>Präsens · 3-е лицо · er/sie/es:</span> <strong>${esc(form)}</strong> <span>нестандартная форма</span></div>`;
+};
 
 const modalHTML = (forms) => `<div class="verb-forms-backdrop" data-verb-forms-close></div>
   <div class="verb-forms-dialog card">
@@ -46,20 +77,30 @@ const modalHTML = (forms) => `<div class="verb-forms-backdrop" data-verb-forms-c
       <div>
         <div class="card-back-label">НЕПРАВИЛЬНЫЙ ГЛАГОЛ</div>
         <h2 id="verbFormsTitle">${esc(forms.infinitive)}</h2>
+        <div class="verb-forms-translation">Перевод: <strong>${esc(forms.ru || getVerbTranslation(forms.infinitive) || '—')}</strong></div>
       </div>
       <button type="button" class="icon-btn" data-verb-forms-close aria-label="Закрыть формы">${icon('cross')}</button>
     </div>
     <div class="verb-forms-principal">
       <span>Präteritum: <strong>${esc(firstForm(forms, 'preterite'))}</strong></span>
       <span>Partizip II: <strong>${esc(forms.participle)}</strong></span>
-      <span>Perfekt с <strong>${esc(forms.auxiliary)}</strong></span>
+      <span>${perfektLabel(forms)}</span>
     </div>
+    ${thirdPersonHTML(forms)}
     <div class="verb-forms-tables">
       <section><h3>Präsens</h3><table><tbody>${formRows(forms, 'present')}</tbody></table></section>
       <section><h3>Präteritum</h3><table><tbody>${formRows(forms, 'preterite')}</tbody></table></section>
     </div>
     ${forms.note ? `<div class="tip">${icon('info', 'tip-ico')} ${esc(forms.note)}</div>` : ''}
   </div>`;
+
+/** Perfekt показывает вспомогательный глагол; у ausziehen их два (ist / hat). */
+const perfektLabel = (forms) => {
+  const aux = String(forms.auxiliary || 'haben');
+  if (!aux.includes('/')) return `Perfekt с <strong>${esc(aux)}</strong>`;
+  const variants = aux.split('/').map((a) => `${a === 'sein' ? 'ist' : 'hat'} ${forms.participle}`);
+  return `Perfekt: <strong>${esc(variants.join(' / '))}</strong>`;
+};
 
 let activeModal = null;
 let activeDocument = null;
