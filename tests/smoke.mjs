@@ -564,6 +564,54 @@ await check('повтор сборки восстанавливается без
   resumedHost.remove();
 });
 
+await check('timed ошибка сохраняет прежний список ошибок', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null,
+  }, {
+    mode: 'sprint', title: 'Спринт', timed: true, seconds: 60, persist: false,
+    questions: [{ kind: 'choice', prompt: 'Выберите ответ', options: ['а', 'б'], answer: 'а' }],
+    onFinish: (value) => { result = value; },
+  });
+  host.querySelector('[data-opt="б"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(host.querySelector('#feedbackSlot .feedback.bad'));
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(result?.mistakes.length, 1, 'timed ошибка потерялась из списка');
+  host.remove();
+});
+
+await check('repeatUntilCorrect урока сохраняет оценку повторов', async () => {
+  const [{ runDrill }, store] = await Promise.all([
+    import('../js/modes/drill.js'), import('../js/store.js'),
+  ]);
+  store.resetAll();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null,
+  }, {
+    mode: 'lessons', title: 'Контроль', repeatUntilCorrect: true, persist: false,
+    questions: [{ kind: 'choice', prompt: 'Выберите ответ', options: ['а', 'б'], answer: 'а' }],
+    onFinish: (value) => { result = value; },
+  });
+  host.querySelector('[data-opt="б"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.querySelector('[data-opt="а"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(result?.correct, 1);
+  assert.equal(result?.answered, 2, 'повтор урока больше не считается отдельной попыткой');
+  assert.equal(result?.acc, 50);
+  assert.equal(result?.mistakes.length, 1);
+  store.resetAll();
+  host.remove();
+});
+
 await check('формы неправильного глагола открываются из карточки и ответа', async () => {
   const [{ runDrill }, { entryCardHTML }, { VOCAB }] = await Promise.all([
     import('../js/modes/drill.js'),

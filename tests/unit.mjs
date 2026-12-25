@@ -44,7 +44,7 @@ const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
-const { restoreQuestions, sanitizeSession } = await import('../js/session.js');
+const { restoreQuestions, sanitizeQuestion, sanitizeSession } = await import('../js/session.js');
 const { sanitizeBuildSelection, composeBuildSelection, evaluateBuild, splitBuildText } = await import('../js/build.js');
 const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzbau.js');
 const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
@@ -1323,6 +1323,17 @@ test('сохранённая сессия не дублирует карточк
   assert.equal(exported.version, 1);
   assert.ok(exported.settings && exported.stats && exported.srs, 'экспорт потерял блоки прогресса');
   store.resetAll();
+});
+
+test('служебные имена не используются как id карточек при восстановлении', () => {
+  for (const id of ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty', 'valueOf']) {
+    const clean = sanitizeQuestion({ kind: 'build', prompt: 'Вопрос', answer: 'Hallo Welt', tokens: ['Hallo', 'Welt'], entryId: id });
+    assert.equal(clean.entryId, '', `служебный id сохранён: ${id}`);
+    let lookupCalled = false;
+    const restored = restoreQuestions([{ kind: 'build', prompt: 'Вопрос', answer: 'Hallo Welt', tokens: ['Hallo', 'Welt'], entryId: id }], () => { lookupCalled = true; return getEntry(id); });
+    assert.equal(lookupCalled, false, `по служебному id выполнен lookup: ${id}`);
+    assert.equal(restored.length, 0, `вопрос с служебным id не должен восстанавливаться: ${id}`);
+  }
 });
 
 test('вписанные окончания сохраняются по позициям слов', () => {

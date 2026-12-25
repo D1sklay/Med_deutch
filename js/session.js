@@ -9,7 +9,10 @@ const stringArray = (value, max = 200) => Array.isArray(value)
 const FORBIDDEN_IDS = new Set(['__proto__', 'prototype', 'constructor']);
 const safeId = (value) => {
   const id = text(value, 300);
-  return id && !FORBIDDEN_IDS.has(id) ? id : '';
+  // Object.prototype тоже имеет собственные имена (toString, valueOf и др.).
+  // Они не должны попадать в lookup по обычному объекту BY_ID.
+  const prototypeName = Object.prototype.hasOwnProperty.call(Object.prototype, id);
+  return id && !FORBIDDEN_IDS.has(id) && !prototypeName ? id : '';
 };
 
 const hint = (value) => {
@@ -110,7 +113,15 @@ export function serializeQuestions(questions) {
 
 /** Восстанавливает связь вопроса с карточкой из текущего корпуса. */
 export function restoreQuestions(questions, getEntry) {
-  return serializeQuestions(questions).map((question) => {
+  const source = Array.isArray(questions) ? questions.slice(0, 200) : [];
+  // safeId также отклоняет имена prototype. Не теряем исходный битый id при
+  // санитизации: иначе guard ниже не увидел бы его и оставил бы вопрос без
+  // карточки вместо того, чтобы удалить привязанную к несуществующей карточке.
+  const validSource = source.filter((raw) => {
+    if (!isObject(raw)) return true;
+    return [raw.entryId, raw.entry?.id].every((id) => !id || Boolean(safeId(id)));
+  });
+  return serializeQuestions(validSource).map((question) => {
     const id = question.entryId || question.entry?.id;
     const currentEntry = id && typeof getEntry === 'function' ? getEntry(id) : null;
     // Вопрос привязан к карточке, которой больше нет (своё слово удалили или

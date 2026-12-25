@@ -640,6 +640,8 @@ export function runDrill(root, ctx, cfg) {
             total = questions.length;
           }
         }
+        // В timed-режиме локальный список ошибок по-прежнему пополняется,
+        // как и раньше; только повтор ошибки не должен этого делать.
         mistakes.push(q.entry
           ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
           : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
