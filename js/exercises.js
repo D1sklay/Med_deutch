@@ -1,19 +1,28 @@
-import { norm, shuffle } from './answer.js';
+import { norm, shuffle, shuffleDifferent } from './answer.js';
+import { pluralHintFor } from './plural.js';
+import { esc, deHTML } from './ui/common.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const uniq = (arr) => [...new Set(arr)];
 const cleanPromptWord = (s) => s.replace(/[.?!,;:„“"]+$/, '');
+const ruParts = (s) => String(s || '').split(/\s+\/\s+/).map((x) => norm(x)).filter(Boolean);
 
-function distractors(entry, pool, getAnswer, n = 3) {
+function distractors(entry, pool, getAnswer, n = 3, { avoidOverlap = false } = {}) {
   const target = norm(getAnswer(entry));
+  const targetParts = avoidOverlap ? new Set(ruParts(getAnswer(entry))) : null;
   const sameTopic = pool.filter((e) => e.id !== entry.id && e.topic === entry.topic && e.type === entry.type);
   const sameType = pool.filter((e) => e.id !== entry.id && e.type === entry.type);
   const source = shuffle(sameTopic.length >= n ? sameTopic : sameType.length >= n ? sameType : pool)
     .filter((e) => e.id !== entry.id);
   const out = [];
+  const outNorms = new Set();
   for (const e of source) {
     const val = getAnswer(e);
-    if (val && norm(val) !== target && !out.includes(val)) out.push(val);
+    const nv = norm(val);
+    if (!val || !nv || nv === target || outNorms.has(nv)) continue;
+    if (targetParts && ruParts(val).some((p) => targetParts.has(p))) continue;
+    out.push(val);
+    outNorms.add(nv);
     if (out.length >= n) break;
   }
   return out;
@@ -23,41 +32,55 @@ export function entryText(entry) {
   return entry.de;
 }
 
+export function canAskArticle(e) {
+  return Boolean(e && e.type === 'noun' && !e.pluralOnly && ['der', 'die', 'das'].includes(e.article));
+}
+
+export function canAskPlural(e) {
+  return Boolean(e && e.type === 'noun' && !e.pluralOnly && e.plural && e.plural !== '-');
+}
+
 export function makeChoice(entry, format, pool) {
-  let answer, prompt, sub = '', explain, speak = entry.de;
+  let answer, prompt, sub = '', explain, speak = entry.de, opts;
   const getters = {
     de_ru: (e) => e.ru,
     ru_de: (e) => e.de,
     article: (e) => e.article,
-    plural: (e) => (e.plural && e.plural !== '-' ? `die ${e.plural}` : null),
+    plural: (e) => canAskPlural(e) ? `die ${e.plural}` : null,
     listen: (e) => e.ru,
   };
   const getAns = getters[format] || getters.ru_de;
-  const distractPool = format === 'article'
-    ? pool.filter((e) => e.type === 'noun')
-    : format === 'plural'
-      ? pool.filter((e) => e.type === 'noun' && e.plural && e.plural !== '-')
-      : pool;
   answer = getAns(entry);
   if (!answer) return null;
 
-  const opts = shuffle([answer, ...distractors(entry, distractPool, getAns, 3)]);
-  if (opts.length < 2) return null;
+  if (format === 'article') {
+    if (!canAskArticle(entry)) return null;
+    opts = shuffle(['der', 'die', 'das']);
+  } else {
+    const distractPool = format === 'plural'
+      ? pool.filter(canAskPlural)
+      : pool;
+    opts = shuffle([
+      answer,
+      ...distractors(entry, distractPool, getAns, 3, { avoidOverlap: format === 'de_ru' || format === 'listen' }),
+    ]);
+    if (opts.length < 2) return null;
+  }
 
+  const pluralNote = canAskPlural(entry) ? `, мн. die ${entry.plural}` : '';
   switch (format) {
     case 'de_ru':
       prompt = `Что значит: ${entry.de}`;
-      sub = entry.tip ? '' : '';
       explain = `${entry.de} — ${entry.ru}${entry.ex ? ` · ${entry.ex.de}` : ''}`;
       break;
     case 'ru_de':
       prompt = `Как по-немецки: ${entry.ru}`;
-      explain = `${entry.ru} → ${entry.de}${entry.plural ? ` (мн. die ${entry.plural})` : ''}`;
+      explain = `${entry.ru} → ${entry.de}${pluralNote}`;
       break;
     case 'article':
       prompt = `Артикль: ${entry.stem || entry.de}`;
       sub = entry.ru;
-      explain = `${entry.article} ${entry.stem} (${entry.ru})${entry.plural ? `, мн. die ${entry.plural}` : ''}`;
+      explain = `${entry.article} ${entry.stem} (${entry.ru})${pluralNote}`;
       break;
     case 'plural':
       prompt = `Множественное число: ${entry.article} ${entry.stem}`;
@@ -81,30 +104,55 @@ export function makeChoice(entry, format, pool) {
 }
 
 export function makeTyping(entry, { direction = 'ru_de', withHint = false } = {}) {
-  const source = direction === 'de_ru' ? entry.de : entry.ru;
-  const answer = direction === 'de_ru' ? entry.ru : entry.de;
+  const dir = direction === 'de_ru' ? 'de_ru' : 'ru_de';
+  const source = dir === 'de_ru' ? entry.de : entry.ru;
+  const answer = dir === 'de_ru' ? entry.ru : entry.de;
   return {
     kind: 'type',
-    prompt: direction === 'de_ru' ? `Переведите на русский: ${source}` : `Напишите по-немецки: ${source}`,
+    lang: dir === 'de_ru' ? 'ru' : 'de',
+    prompt: dir === 'de_ru' ? `Переведите на русский: ${source}` : `Напишите по-немецки: ${source}`,
     sub: entry.tip || '',
     answer,
     explain: `${entry.de} — ${entry.ru}`,
-    speak: direction === 'ru_de' && entry.type === 'phrase' ? null : entry.de,
+    speak: dir === 'ru_de' && entry.type === 'phrase' ? null : entry.de,
     entryId: entry.id,
     hintWord: withHint ? answer.split(' ')[0] : null,
     entry,
   };
 }
 
+export function makePluralTyping(entry) {
+  if (!canAskPlural(entry)) return null;
+  const ruleHint = pluralHintFor(entry);
+  return {
+    kind: 'plural',
+    lang: 'de',
+    prompt: `Множественное число: ${entry.article} ${entry.stem}`,
+    promptHTML: `Множественное число: ${deHTML(entry)}`,
+    sub: `${entry.ru} · можно вводить с «die» или без`,
+    answer: `die ${entry.plural}`,
+    speak: entry.de,
+    speakAnswer: `die ${entry.plural}`,
+    explain: `${entry.article} ${entry.stem} → die ${entry.plural} · ${ruleHint.title}`,
+    exDe: entry.ex?.de || '',
+    exRu: entry.ex?.ru || '',
+    entryId: entry.id,
+    mistakeLabel: `${entry.article} ${entry.stem} → die ${entry.plural}`,
+    ruleHint,
+    entry,
+  };
+}
+
 export function makeDictation(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length <= 10 && Math.random() < 0.45)
-    ? entry.ex.de : entry.de;
+  const useEx = Boolean(entry.ex?.de && entry.ex.de.split(' ').length <= 10 && Math.random() < 0.45);
+  const text = useEx ? entry.ex.de : entry.de;
+  const translation = useEx ? entry.ex.ru : entry.ru;
   return {
     kind: 'type',
     prompt: 'Диктант: слушайте и запишите фразу по-немецки',
-    sub: 'Опечатки и раскладка ae/ä, oe/ö, ue/ü, ss/ß прощаются',
+    sub: translation,
     answer: text,
-    explain: `${text} — ${entry.ru}`,
+    explain: `${text} — ${translation}`,
     speak: text,
     entryId: entry.id,
     dictation: true,
@@ -112,15 +160,23 @@ export function makeDictation(entry) {
   };
 }
 
+export function buildTextFor(entry) {
+  return (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+}
+
+export function canAskBuild(entry) {
+  return Boolean(entry && buildTextFor(entry).split(/\s+/).filter(Boolean).length >= 3);
+}
+
 export function makeBuild(entry) {
-  const text = (entry.ex?.de && entry.ex.de.split(' ').length >= 4) ? entry.ex.de : entry.de;
+  const text = buildTextFor(entry);
   const words = text.split(/\s+/).filter(Boolean);
-  if (words.length < 3) return makeTyping(entry);
+  if (words.length < 3) return null;
   return {
     kind: 'build',
     prompt: 'Соберите немецкую фразу из слов',
     sub: entry.ex?.de === text ? entry.ex.ru : entry.ru,
-    tokens: shuffle(words),
+    tokens: shuffleDifferent(words),
     answer: text,
     explain: `${text}${entry.ex?.de === text ? ` — ${entry.ex.ru}` : ` — ${entry.ru}`}`,
     speak: text,
@@ -135,6 +191,7 @@ const ONES = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben'
 const TENS = ['', '', 'zwanzig', 'dreißig', 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'];
 const ORD = ['erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste', 'siebte', 'achte', 'neunte', 'zehnte', 'elfte', 'zwölfte', 'dreizehnte', 'vierzehnte', 'fünfzehnte', 'sechzehnte', 'siebzehnte', 'achtzehnte', 'neunzehnte', 'zwanzigste', 'einundzwanzigste', 'zweiundzwanzigste', 'dreiundzwanzigste', 'vierundzwanzigste', 'fünfundzwanzigste', 'sechsundzwanzigste', 'siebenundzwanzigste', 'achtundzwanzigste', 'neunundzwanzigste', 'dreißigste', 'einunddreißigste'];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 export function numberToGerman(n) {
   if (n < 20) return ONES[n];
@@ -158,6 +215,12 @@ function timePhrase(h, m) {
   if (m === 15) return `Es ist Viertel nach ${ONES[hour]}`;
   if (m === 45) return `Es ist Viertel vor ${ONES[next]}`;
   return `Es ist ${ONES[m]} nach ${ONES[hour]}`;
+}
+
+function randomValidDate() {
+  const month = Math.floor(Math.random() * 12);
+  const day = 1 + Math.floor(Math.random() * DAYS_IN_MONTH[month]);
+  return { day, month, text: `Der ${day}. ${MONTHS[month]}` };
 }
 
 export function makeNumberDrill(kind) {
@@ -192,14 +255,11 @@ export function makeNumberDrill(kind) {
     };
   }
   if (kind === 'date') {
-    const day = 1 + Math.floor(Math.random() * 31);
-    const month = Math.floor(Math.random() * 12);
-    const ans = `Der ${day}. ${MONTHS[month]}`;
+    const { day, month, text: ans } = randomValidDate();
     const wrong = new Set();
     while (wrong.size < 3) {
-      const d = 1 + Math.floor(Math.random() * 31), mo = Math.floor(Math.random() * 12);
-      const c = `Der ${d}. ${MONTHS[mo]}`;
-      if (c !== ans) wrong.add(c);
+      const cand = randomValidDate().text;
+      if (cand !== ans) wrong.add(cand);
     }
     return {
       kind: 'choice', prompt: `Как по-немецки дата ${String(day).padStart(2, '0')}.${String(month + 1).padStart(2, '0')}?`,
@@ -237,20 +297,38 @@ export function makeNumberQuestion() {
 export function buildQuestions(mode, entries, count = 12, opts = {}) {
   const pool = (opts.pool || entries).filter(Boolean);
   if (!pool.length) return [];
-  const chosen = shuffle(pool).slice(0, count);
+
+  let eligible = pool;
+  if (mode === 'article') {
+    eligible = pool.filter(canAskArticle);
+  } else if (mode === 'plural') {
+    eligible = pool.filter(canAskPlural);
+  } else if (mode === 'build') {
+    eligible = pool.filter(canAskBuild);
+  } else if (mode === 'quiz' && opts.formats?.length) {
+    if (opts.formats.every((f) => f === 'article')) eligible = pool.filter(canAskArticle);
+    else if (opts.formats.every((f) => f === 'plural')) eligible = pool.filter(canAskPlural);
+  }
+  if (!eligible.length) return [];
+
+  const chosen = shuffle(eligible).slice(0, count);
   const qs = [];
   for (const e of chosen) {
     let q = null;
     if (mode === 'quiz') {
+      const nounFormats = ['ru_de', 'de_ru'];
+      if (canAskArticle(e)) nounFormats.push('article');
+      if (canAskPlural(e)) nounFormats.push('plural');
       const formats = opts.formats?.length
         ? opts.formats
-        : (e.type === 'noun' ? ['ru_de', 'de_ru', 'article', 'plural'] : ['ru_de', 'de_ru']);
-      q = makeChoice(e, pick(formats), pool);
-    } else if (mode === 'typing') q = makeTyping(e, { withHint: opts.showHints });
+        : (e.type === 'noun' ? nounFormats : ['ru_de', 'de_ru']);
+      const fmt = pick(formats);
+      q = fmt === 'plural' ? makePluralTyping(e) : makeChoice(e, fmt, pool);
+    } else if (mode === 'typing') q = makeTyping(e, { direction: opts.direction || 'ru_de', withHint: opts.showHints });
     else if (mode === 'dictation') q = makeDictation(e);
     else if (mode === 'build') q = makeBuild(e);
-    else if (mode === 'article') q = e.type === 'noun' ? makeChoice(e, 'article', pool) : null;
-    else if (mode === 'plural') q = e.type === 'noun' && e.plural && e.plural !== '-' ? makeChoice(e, 'plural', pool) : null;
+    else if (mode === 'article') q = canAskArticle(e) ? makeChoice(e, 'article', pool) : null;
+    else if (mode === 'plural') q = makePluralTyping(e);
     else if (mode === 'sprint') q = makeChoice(e, pick(['ru_de', 'de_ru']), pool);
     if (q) qs.push(q);
   }

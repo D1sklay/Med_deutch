@@ -58,7 +58,7 @@ export const TEXTS = [
     ruTitle: 'Выписной эпикриз (отрывок)',
     body: 'Aufnahme am 20.12.2026. Diagnose: Pneumonie rechts. Anamnese: Herr K., 58 Jahre, Fieber bis 39,2 Grad, Husten und Atemnot seit vier Tagen. Befund: Auskultation rechts basal abgeschwächt, CRP deutlich erhöht. Therapie: Antibiotikum 1-0-1, Infusion, Bettruhe. Verlauf: komplikationslos, Temperaturen normalisiert. Entlassung am 24.12.2026. Kontrolle beim Hausarzt in sieben Tagen.',
     translation: 'Госпитализация 20.12.2026. Диагноз: пневмония справа. Анамнез: господин К., 58 лет, температура до 39,2, кашель и одышка четыре дня. Заключение: аускультация справа внизу ослаблена, СРБ заметно повышено. Лечение: антибиотик 1-0-1, капельница, постельный режим. Динамика: без осложнений, температура нормализовалась. Выписка 24.12.2026. Контроль у терапевта через семь дней.',
-    extra: { 'abgeschwächt': null, 'deutlich': null, ' basal': null, 'normalisiert': null, 'jahre': null, 'grad': null, 'seit': 'klinik_anamnese__seit', 'beim': null, 'herr': null },
+    extra: { 'abgeschwächt': null, 'deutlich': null, 'basal': null, 'normalisiert': null, 'jahre': null, 'grad': null, 'seit': 'klinik_anamnese__seit', 'beim': null, 'herr': null },
     questions: [
       { q: 'Какой диагноз?', options: ['Бронхит', 'Пневмония справа', 'Астма'], correct: 1 },
       { q: 'Какой был ход лечения?', options: ['Без осложнений', 'С осложнениями', 'Лечение не проводилось'], correct: 0 },

@@ -84,6 +84,29 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
+await check('множественное число: ввод ответа и скрытая подсказка со сценарием', () => {
+  go('plural');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-opt]'), null, 'вопросы мн. числа не должны быть с выбором');
+  assert.ok(view.querySelector('#answerInput'), 'должно быть поле ввода');
+  const hintBox = view.querySelector('#ruleHintBox');
+  const hintBtn = view.querySelector('#ruleHintBtn');
+  assert.ok(hintBtn && hintBox, 'нет кнопки или плашки подсказки правила');
+  assert.equal(hintBox.hidden, true, 'подсказка не должна показываться сразу');
+  click('#ruleHintBtn');
+  assert.equal(hintBox.hidden, false, 'подсказка не открылась по клику');
+  assert.ok(hintBox.textContent.trim().length > 10, 'пустой текст сценария в подсказке');
+  click('#ruleHintBtn');
+  assert.equal(hintBox.hidden, true, 'подсказка не скрылась повторным кликом');
+  click('#ruleHintBtn');
+  const inp = view.querySelector('#answerInput');
+  inp.value = 'falsch';
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи после ввода');
+  click('#nextBtn');
+  assert.equal(view.querySelector('#ruleHintBox')?.hidden, true, 'на следующем вопросе подсказка должна снова быть скрыта');
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {
@@ -212,12 +235,10 @@ await check('иконки единого набора и без эмодзи в 
 });
 await check('цвета тем и артиклей согласованы', () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
-  const blocks = [css.slice(0, css.indexOf('html[data-theme="ward"]'))];
-  for (const name of ['ward', 'archive', 'paper']) {
-    const i = css.indexOf(`html[data-theme="${name}"]`);
-    assert.ok(i >= 0, `нет темы ${name}`);
-    blocks.push(css.slice(i, css.indexOf('\n}', i)));
-  }
+  const paperIdx = css.indexOf('html[data-theme="paper"]');
+  assert.ok(paperIdx >= 0, 'нет светлой темы paper');
+  assert.ok(!css.includes('html[data-theme="ward"]') && !css.includes('html[data-theme="archive"]'), 'лишние темы должны быть удалены из CSS');
+  const blocks = [css.slice(0, paperIdx), css.slice(paperIdx, css.indexOf('\n}', paperIdx))];
   for (const blk of blocks) {
     for (const token of ['--bg', '--accent', '--der', '--die', '--das', '--ok-bg', '--bad-bg', '--warn-bg']) {
       assert.match(blk, new RegExp(`${token}\\s*:`), `нет токена ${token}`);
@@ -229,19 +250,22 @@ await check('цвета тем и артиклей согласованы', () =
 });
 
 console.log('6. Интерфейс: темы, фильтры и мобильная озвучка');
-await check('четыре темы и переключение без перезагрузки', async () => {
+await check('две темы (светлая и тёмная) и переключение без перезагрузки', async () => {
   const { THEMES, resolveTheme } = await import(path.join(ROOT, 'js/ui/themes.js'));
-  assert.equal(THEMES.length, 4);
-  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна магниться на Бумагу');
+  assert.equal(THEMES.length, 2);
+  assert.deepEqual(THEMES.map((t) => t.id), ['night', 'paper']);
+  assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна мапиться на Бумагу');
+  assert.equal(resolveTheme('ward').id, 'paper', 'старая тема ward должна мапиться на светлую Бумагу');
+  assert.equal(resolveTheme('archive').id, 'night', 'старая тема archive должна мапиться на тёмную Ночную смену');
   assert.equal(resolveTheme('неизвестная').id, 'night');
   go('settings');
-  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 4, 'в настройках не 4 темы');
-  click('[data-pick-theme="ward"]');
-  assert.equal(document.documentElement.dataset.theme, 'ward');
-  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f0f5fa');
-  click('[data-pick-theme="archive"]');
-  assert.equal(document.documentElement.dataset.theme, 'archive');
+  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 2, 'в настройках должно быть ровно 2 темы');
+  click('[data-pick-theme="paper"]');
+  assert.equal(document.documentElement.dataset.theme, 'paper');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f4f2ec');
   click('[data-pick-theme="night"]');
+  assert.equal(document.documentElement.dataset.theme, 'night');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#0b1220');
 });
 await check('смена select в фильтрах не перерисовывает панель фильтров', () => {
   go('dictionary');
@@ -316,7 +340,169 @@ await check('собственные списки с одной стрелкой 
   assert.equal(tMenu.hidden, true);
 });
 
-console.log('7. Корпус словаря');
+console.log('7. Регрессии и доступность (a11y, hash, pendingTileId, plural reading, 1 mistake)');
+await check('некорректный location.hash не роняет приложение', () => {
+  for (const bad of ['#"', '#<script>', '#nonexistent-mode']) {
+    location.hash = bad;
+    window.dispatchEvent(new window.Event('hashchange'));
+    assert.ok(view.innerHTML.trim().length > 100, `пустой экран на ${bad}`);
+  }
+});
+await check('дашборд → «Следующий урок» и «Следующий диалог» через pendingTileId + клавиатурная доступность', () => {
+  go('home');
+  click('#nextLessonBtn');
+  assert.equal(location.hash, '#lessons');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backLessons'), 'урок не открылся сразу через pendingTileId');
+  go('home');
+  click('#nextLessonBtn2');
+  assert.equal(location.hash, '#lessons');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backLessons'), 'урок не открылся из карточки «Следующий урок пути»');
+  go('home');
+  click('#nextDlgBtn');
+  assert.equal(location.hash, '#dialogues');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#backDlg'), 'диалог не открылся сразу через pendingTileId');
+  go('lessons');
+  const tile = view.querySelector('.lesson-tile');
+  assert.equal(tile.getAttribute('tabindex'), '0');
+  assert.equal(tile.getAttribute('role'), 'button');
+  const ev = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'key', { value: 'Enter' });
+  tile.dispatchEvent(ev);
+  assert.ok(view.querySelector('#backLessons'), 'Enter на плитке урока не открыл урок');
+});
+await check('разбор ошибок работает даже при одной ошибке', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  go('mistakes');
+  click('#startBtn');
+  assert.ok(view.querySelector('[data-opt], #answerInput'), 'сессия из 1 ошибки не сгенерировала вопрос');
+  store.resetAll();
+});
+await check('чтение: клик по форме мн. числа открывает глоссу словаря', async () => {
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const byId = new Map(VOCAB.map((e) => [e.id, e]));
+  // Находим текст, в теле которого встречается форма множественного числа (не указанная явно в extra)
+  const tWithPlural = TEXTS.find((t) => t.body.includes('Schmerzen') || t.body.includes('Tabletten') || t.body.includes('Ärzte'));
+  assert.ok(tWithPlural, 'не найден текст с формой мн. числа');
+  go('reading');
+  const tile = view.querySelector(`.read-tile[data-id="${tWithPlural.id}"]`);
+  assert.ok(tile, 'плитка текста не найдена');
+  click(`.read-tile[data-id="${tWithPlural.id}"]`);
+  const hit = view.querySelector('[data-gloss]');
+  assert.ok(hit, 'нет кликабельных слов в тексте');
+  assert.equal(hit.getAttribute('tabindex'), '0');
+  // Проверяем, что в DOM есть подчёркнутая форма мн. числа из словаря
+  const hitWords = [...view.querySelectorAll('[data-gloss]')].map((el) => el.textContent.replace(/[^a-zA-ZäöüßÄÖÜ]/g, '').toLowerCase());
+  const expectedPlurals = [...byId.values()].filter((e) => e.plural && e.plural !== '-').map((e) => e.plural.toLowerCase());
+  assert.ok(hitWords.some((w) => expectedPlurals.includes(w)), 'формы мн. числа не индексируются в чтении');
+});
+await check('настройки: label for, SVG-иконки без стрелок-эмодзи, обновление dropdown при voiceschanged и очистка', () => {
+  const synth = window.speechSynthesis;
+  let registered = null;
+  const origAdd = synth.addEventListener;
+  const origRem = synth.removeEventListener;
+  let removed = false;
+  synth.addEventListener = (ev, fn) => { if (ev === 'voiceschanged') registered = fn; };
+  synth.removeEventListener = (ev, fn) => { if (ev === 'voiceschanged' && fn === registered) removed = true; };
+  try {
+    go('settings');
+    assert.ok(view.querySelector('label[for="voiceSel"]'), 'нет label for="voiceSel"');
+    assert.ok(view.querySelector('label[for="newPerSession"]'), 'нет label for="newPerSession"');
+    assert.ok(view.querySelector('#exportBtn svg.icon'), 'экспорт без SVG-иконки');
+    assert.ok(view.querySelector('#importBtn svg.icon'), 'импорт без SVG-иконки');
+    assert.ok(!view.querySelector('#exportBtn').textContent.includes('⬇'), 'стрелка-эмодзи осталась в экспорте');
+    assert.ok(!view.querySelector('#importBtn').textContent.includes('⬆'), 'стрелка-эмодзи осталась в импорте');
+    assert.equal(typeof registered, 'function', 'обработчик voiceschanged не подписан');
+    const origVoices = synth.getVoices;
+    synth.getVoices = () => [{ name: 'Anna DE', lang: 'de-DE', voiceURI: 'anna-de', localService: true }];
+    registered();
+    const menuOpts = [...view.querySelector('#voiceSel').closest('.dropdown').querySelectorAll('.dropdown-opt')];
+    assert.ok(menuOpts.some((o) => o.textContent.includes('Anna DE')), 'кастомный dropdown голосов не обновился после voiceschanged');
+    synth.getVoices = origVoices;
+    go('home');
+    assert.equal(removed, true, 'обработчик voiceschanged не отписан при уходе из настроек');
+  } finally {
+    synth.addEventListener = origAdd;
+    synth.removeEventListener = origRem;
+  }
+});
+await check('чтение: Enter на кликабельном слове при отвеченном вопросе не перескакивает вопрос', async () => {
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const t = TEXTS.find((x) => x.questions.length >= 2 && x.body.includes('Tabletten'));
+  go('reading');
+  click(`.read-tile[data-id="${t.id}"]`);
+  click('[data-qo]');
+  assert.ok(view.querySelector('#qNext'), 'вопрос должен быть отвечен');
+  const qTitleBefore = view.querySelector('.card h3')?.textContent;
+  const hit = view.querySelector('[data-gloss]');
+  const ev = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'key', { value: 'Enter' });
+  hit.dispatchEvent(ev);
+  assert.ok(view.querySelector('#qNext'), 'Enter на слове не должен перескакивать вопрос');
+  assert.equal(view.querySelector('.card h3')?.textContent, qTitleBefore);
+});
+await check('карточки: Enter на кнопке бокового меню вне #view не переворачивает карточку', () => {
+  go('cards');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-rate]'), null);
+  const navBtn = document.querySelector('[data-nav="home"]');
+  const origActive = Object.getOwnPropertyDescriptor(document, 'activeElement');
+  Object.defineProperty(document, 'activeElement', { value: navBtn, configurable: true });
+  try {
+    key('Enter');
+    assert.equal(view.querySelector('[data-rate]'), null, 'Enter на кнопке навигации не должен переворачивать карточку');
+  } finally {
+    if (origActive) Object.defineProperty(document, 'activeElement', origActive);
+    else delete document.activeElement;
+  }
+});
+await check('drill мн. числа: неверный ответ даёт предупреждение и не засчитывается как верный', () => {
+  go('plural');
+  click('#startBtn');
+  const promptText = view.querySelector('.q-prompt')?.textContent || '';
+  const inp = view.querySelector('#answerInput');
+  inp.value = 'falsch';
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.bad'), `неверный ответ на «${promptText}» должен дать feedback.bad`);
+});
+await check('shadowing: тихий onEnd без onResult/onError показывает ручную оценку', async () => {
+  const w = window;
+  const origSR = w.SpeechRecognition;
+  const origW = w.webkitSpeechRecognition;
+  class SilentSR {
+    start() { setTimeout(() => this.onend?.(), 0); }
+    abort() {}
+  }
+  w.SpeechRecognition = SilentSR;
+  try {
+    go('shadow');
+    click('#startBtn');
+    click('#micBtn');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(view.querySelector('[data-sr="good"]'), 'после тихого onEnd должны появиться кнопки ручной оценки');
+  } finally {
+    if (origSR === undefined) delete w.SpeechRecognition; else w.SpeechRecognition = origSR;
+    if (origW === undefined) delete w.webkitSpeechRecognition; else w.webkitSpeechRecognition = origW;
+  }
+});
+await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cache.put) и least-privilege права', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  const maskable = manifest.icons.find((i) => i.purpose === 'maskable');
+  assert.ok(maskable && maskable.src === './icons/icon-maskable-512.png', 'нет отдельной maskable иконки');
+  assert.ok(fs.existsSync(path.join(ROOT, maskable.src)), 'файл maskable иконки отсутствует');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes('e.waitUntil(putInCache('), 'cache.put не обёрнут в event.waitUntil');
+  const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
+  assert.match(wf, /test:[\s\S]*permissions:\s*\n\s*contents:\s*read/, 'job test должен иметь минимальные права contents: read');
+  assert.match(wf, /deploy:[\s\S]*pages:\s*write[\s\S]*id-token:\s*write/, 'job deploy должен иметь pages: write и id-token: write');
+});
+
+console.log('8. Корпус словаря');
 await check('новые темы и уникальность id', async () => {
   const { VOCAB, BY_ID, TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
   assert.ok(VOCAB.length >= 1000, `мало карточек: ${VOCAB.length}`);
@@ -362,7 +548,7 @@ await check('Service Worker обновляет кэш и уведомляет к
   const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
   assert.ok(app.includes('controllerchange') && app.includes("updateViaCache: 'none'"));
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
-  assert.ok(wf.includes('branches: [main]') && wf.includes('node scripts/build.mjs') && wf.includes('actions/deploy-pages'));
+  assert.ok(wf.includes('branches: [main]') && wf.includes('npm ci') && wf.includes('npm run build') && wf.includes('npm test') && wf.includes('actions/deploy-pages'));
 });
 
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
