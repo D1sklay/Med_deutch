@@ -1,6 +1,6 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
-import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession } from '../store.js';
+import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
@@ -506,20 +506,16 @@ export function runDrill(root, ctx, cfg) {
       if (!timed) {
         recordAnswer(true);
         if (q.entryId) clearMistake(q.entryId);
-        if (scheduleSrs && q.entryId) {
-          const s = getCardState(q.entryId);
-          if (!s || s.state === 'new' || s.state === 'learning') schedule(q.entryId, 'good');
-        }
+        // Упражнения ставят полноценные оценки SRS: верный ответ = good,
+        // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
+        if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
       }
       beep('ok', ctx.getSettings().beep !== false);
     } else {
       if (!timed) {
         recordAnswer(false);
         if (q.entryId) addMistake(q.entryId, mode);
-        if (scheduleSrs && q.entryId) {
-          const s = getCardState(q.entryId);
-          if (s && s.state !== 'new') schedule(q.entryId, 'again');
-        }
+        if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
       }
       mistakes.push(q.entry
         ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }

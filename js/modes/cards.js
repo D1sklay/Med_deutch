@@ -202,7 +202,10 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
     if (!flipped) return;
     const ok = key !== 'again';
     const entryId = current.entry.id;
-    schedule(entryId, key, flipNow ? { now: flipNow, rng: () => flipSeed } : {});
+    // Интервал считается от нажатия оценки, а не от переворота карточки:
+    // если пользователь думал над ответом несколько минут, они не «съедаются».
+    // Seed переворота сохраняет совпадение с подписью интервала на кнопке.
+    schedule(entryId, key, { now: Date.now(), rng: flipNow ? () => flipSeed : Math.random });
     flipNow = 0;
     flipSeed = 0;
     recordAnswer(ok);

@@ -1134,6 +1134,75 @@ await check('shadowing: тихий onEnd без onResult/onError показыв�
     if (origW === undefined) delete w.webkitSpeechRecognition; else w.webkitSpeechRecognition = origW;
   }
 });
+await check('упражнение ставит оценки SRS: верный ответ продвигает, ошибка отправляет в переучивание', async () => {
+  const { runDrill } = await import(path.join(ROOT, 'js/modes/drill.js'));
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const DAY = 86400000;
+  const entry = VOCAB.find((e) => e.de === 'der Kopf');
+  const reviewState = () => ({
+    state: 'review', step: 1, interval: 10, ease: 2.5,
+    due: Date.now() - DAY, reps: 5, lapses: 0, last: Date.now() - 10 * DAY,
+  });
+  const runOne = (typed) => {
+    store.resetAll();
+    store.getState().srs[entry.id] = reviewState();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    runDrill(host, {
+      getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+      toast: () => {}, getEntry: (id) => VOCAB.find((e) => e.id === id) || null,
+    }, {
+      mode: 'typing', title: 't', persist: false, scheduleSrs: true,
+      questions: [{ kind: 'type', prompt: 'Перевод', answer: entry.de, entryId: entry.id, entry }],
+    });
+    host.querySelector('#answerInput').value = typed;
+    host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+    const state = store.getCardState(entry.id);
+    host.remove();
+    return state;
+  };
+
+  const good = runOne(entry.de);
+  assert.equal(good.state, 'review', `верный ответ изменил состояние на ${good.state}`);
+  assert.ok(good.interval > 10, `интервал не вырос: ${good.interval}`);
+
+  const bad = runOne('falsch');
+  assert.equal(bad.state, 'relearning', `ошибка не отправила карточку в переучивание: ${bad.state}`);
+  assert.ok(bad.lapses >= 1, 'ошибка не учтена как lapse');
+  store.resetAll();
+});
+await check('интервал карточки считается от момента оценки, а не от переворота', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const DAY = 86400000;
+  store.resetAll();
+  const entry = VOCAB.find((e) => e.de === 'der Kopf');
+  store.getState().srs[entry.id] = {
+    state: 'review', step: 1, interval: 10, ease: 2.5,
+    due: Date.now() - DAY, reps: 5, lapses: 0, last: Date.now() - 10 * DAY,
+  };
+  go('cards');
+  click('#startBtn');
+  click('#flashcard');
+  const session = store.getActiveSession('cards');
+  const currentId = session?.queue?.[session.i];
+  assert.ok(currentId, 'не удалось определить текущую карточку');
+  const realNow = Date.now;
+  const ratedAt = realNow.call(Date) + 5 * 60 * 1000;
+  try {
+    Date.now = () => ratedAt;
+    click('[data-rate="good"]');
+  } finally {
+    Date.now = realNow;
+  }
+  const state = store.getCardState(currentId);
+  assert.ok(state, 'карточка не оценена');
+  const daysFromRating = (state.due - ratedAt) / DAY;
+  assert.ok(daysFromRating >= state.interval - 0.001, `due посчитан от переворота: ${daysFromRating.toFixed(2)} дн вместо ${state.interval}`);
+  store.resetAll();
+  go('home');
+});
 await check('shadowing: уход из режима останавливает распознавание', async () => {
   const w = window;
   const origSR = w.SpeechRecognition;
