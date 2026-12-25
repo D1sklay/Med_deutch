@@ -1344,6 +1344,25 @@ await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cac
   const maskable = manifest.icons.find((i) => i.purpose === 'maskable');
   assert.ok(maskable && maskable.src === './icons/icon-maskable-512.png', 'нет отдельной maskable иконки');
   assert.ok(fs.existsSync(path.join(ROOT, maskable.src)), 'файл maskable иконки отсутствует');
+  // Манифест: стабильный id, переопределение режима отображения, ярлыки на разделы
+  assert.equal(manifest.id, './', 'у манифеста нет стабильного id');
+  assert.deepEqual(manifest.display_override, ['standalone', 'minimal-ui']);
+  assert.equal(manifest.start_url, './index.html');
+  assert.ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length >= 3, 'нет ярлыков в манифесте');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  const navModes = new Set([...appSrc.matchAll(/\['([a-z]+)', '[a-z]+', '/g)].map((m) => m[1]));
+  assert.ok(navModes.size > 10, 'не удалось разобрать навигацию');
+  for (const sc of manifest.shortcuts) {
+    assert.ok(sc.name && sc.url, 'у ярлыка нет имени или адреса');
+    assert.match(sc.url, /^\.\/index\.html#[a-z]+$/, `ярлык ведёт не в раздел: ${sc.url}`);
+    const mode = sc.url.split('#')[1];
+    assert.ok(navModes.has(mode), `ярлык на неизвестный раздел ${mode}`);
+  }
+  for (const icon of manifest.icons) {
+    if (icon.src.startsWith('data:')) continue;
+    assert.ok(fs.existsSync(path.join(ROOT, icon.src)), `нет файла иконки ${icon.src}`);
+  }
+  assert.ok(manifest.categories.includes('education'), 'в категориях нет education');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(sw.includes('e.waitUntil(putInCache('), 'cache.put не обёрнут в event.waitUntil');
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');

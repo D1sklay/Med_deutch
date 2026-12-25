@@ -4,11 +4,37 @@
   "description": "Личный офлайн-тренажёр бытового и медицинского немецкого с нуля (A0–A2)",
   "lang": "ru",
   "start_url": "./index.html",
+  "id": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "background_color": "#0b1220",
   "theme_color": "#0b1220",
   "orientation": "any",
+  "categories": [
+    "education",
+    "medical"
+  ],
+  "shortcuts": [
+    {
+      "name": "Карточки SRS",
+      "short_name": "Карточки",
+      "url": "./index.html#cards"
+    },
+    {
+      "name": "Мои ошибки",
+      "short_name": "Ошибки",
+      "url": "./index.html#mistakes"
+    },
+    {
+      "name": "Грамматика",
+      "short_name": "Грамматика",
+      "url": "./index.html#grammar"
+    }
+  ],
   "icons": [
     {
       "src": "./icons/icon-192.png",
