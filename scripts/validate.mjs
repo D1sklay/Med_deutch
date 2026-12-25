@@ -200,6 +200,14 @@ for (const file of fs.readdirSync(DATA_DIR).filter((f) => /^vocab_.*\.js$/.test(
   });
 }
 
+// 7. Примеры: у каждой карточки должен быть немецкий пример с переводом.
+// Без него карточка не показывает контекст, а «Сборка фразы» теряет материал.
+const withoutExample = VOCAB.filter((e) => !e.ex || !e.ex.de || !e.ex.ru);
+for (const e of withoutExample.slice(0, 10)) {
+  fail(`Пример: ${e.id} — нет немецкого примера или перевода`);
+}
+if (withoutExample.length > 10) fail(`Пример: ещё ${withoutExample.length - 10} карточек без примера`);
+
 if (errors.length) {
   console.error(`Валидация не пройдена — ошибок: ${errors.length}`);
   for (const e of errors) console.error('  ✕', e);
