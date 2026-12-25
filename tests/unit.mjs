@@ -445,6 +445,17 @@ test('все правила грамматики выдают валидные �
       const q = r.gen();
       assert.ok(q.prompt && q.answer, `пустой вопрос в ${r.id}`);
       if (q.options) assert.ok(q.options.includes(q.answer), `нет ответа в вариантах ${r.id}`);
+      // Каждый вопрос знает своё правило (журнал ошибок), а entryId — только настоящая карточка
+      assert.equal(q.ruleId, r.id, `вопрос без ruleId в ${r.id}`);
+      assert.equal(q.ruleTitle, r.title);
+      if (q.entryId) assert.ok(BY_ID[q.entryId], `entryId вне корпуса в ${r.id}: ${q.entryId}`);
+    }
+  }
+  // Вопросы о форме глагола и порядке слов не принадлежат ни одному слову
+  for (const id of ['g_sein', 'g_haben', 'g_negation', 'g_modals', 'g_perfekt', 'g_bleiben']) {
+    const rule = GRAMMAR_RULES.find((r) => r.id === id);
+    for (let i = 0; i < 20; i++) {
+      assert.equal(rule.gen().entryId, undefined, `у ${id} появился выдуманный entryId`);
     }
   }
   const akk = GRAMMAR_RULES.find((r) => r.id === 'g_akkusativ');

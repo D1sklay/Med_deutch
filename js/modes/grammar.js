@@ -7,19 +7,12 @@ import { formatSpan } from '../srs.js';
 
 const grammarSessionKey = (title) => `drill:grammar:${title}`;
 
-/**
- * Вопрос грамматики всегда несёт правило: благодаря этому промах уходит в журнал
- * правил (у вопроса о форме глагола карточки в словаре нет), а вопрос, построенный
- * на слове корпуса, дополнительно несёт entryId и двигает SRS этого слова.
- */
-const ruleQuestion = (rule) => {
-  const q = rule.gen?.();
-  return q ? { ...q, ruleId: rule.id, ruleTitle: rule.title } : null;
-};
-const ruleQuestions = (rule, n = 10) => Array.from({ length: n }, () => ruleQuestion(rule)).filter(Boolean);
+// Правило проставляет каждый вопрос само (js/data/grammar.js): ruleId нужен для
+// журнала ошибок, entryId — для SRS слова, если вопрос построен на карточке.
+const ruleQuestions = (rule, n = 10) => Array.from({ length: n }, () => rule.gen?.()).filter(Boolean);
 const mixedQuestions = (n = 10) => Array.from({ length: n }, () => {
   const r = GRAMMAR_RULES[Math.floor(Math.random() * GRAMMAR_RULES.length)];
-  return ruleQuestion(r);
+  return r.gen?.();
 }).filter(Boolean);
 const journalQuestions = (entries) => entries.flatMap(([ruleId, rec]) => (rec.items || []).map((q) => ({
   ...q,
