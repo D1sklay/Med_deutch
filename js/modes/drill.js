@@ -7,8 +7,51 @@ import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/com
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
 import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
+import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
+
+const formulaWordKey = (value) => String(value || '')
+  .replace(/[^A-Za-zÄÖÜäöüß]/g, '').toLowerCase();
+
+/** Общий класс для обозначения и самой формы спрягаемого глагола. */
+function grammarHintHTML(hint) {
+  if (!hint) return '';
+  const parts = String(hint.formula || '').split(' → ');
+  let verbIndex = Number.isInteger(hint.verbIndex) ? hint.verbIndex : -1;
+  const verbKey = formulaWordKey(hint.verb);
+  if (verbIndex >= 0 && verbKey && formulaWordKey(parts[verbIndex]) !== verbKey) {
+    verbIndex = -1;
+  }
+  if (verbIndex < 0 && verbKey) {
+    verbIndex = parts.findIndex((part) => formulaWordKey(part) === verbKey);
+  }
+  // Старые сохранённые подсказки не содержали метаданных. Если глагол
+  // назван в правиле, находим его в формуле без догадки по суффиксу.
+  if (verbIndex < 0 && !verbKey) {
+    const match = String(hint.rule || '').match(/([A-Za-zÄÖÜäöüß]+)\s+—\s+спрягаемый глагол/);
+    if (match) {
+      const key = formulaWordKey(match[1]);
+      verbIndex = parts.findIndex((part) => formulaWordKey(part) === key);
+    }
+  }
+  const formulaHTML = parts.map((part, index) => {
+    const content = answerTextHTML(part);
+    return index === verbIndex
+      ? `<span class="grammar-verb" data-grammar-verb>${content}</span>`
+      : content;
+  }).join(' → ');
+  let ruleHTML = answerTextHTML(hint.rule || '');
+  if (verbIndex >= 0) {
+    ruleHTML = ruleHTML.replace(/спрягаемый глагол/gi, (label) =>
+      `<span class="grammar-verb" data-grammar-verb>${label}</span>`);
+  }
+  return `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+    <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(hint.title)}</strong></div>
+    <div class="rule-hint__formula">${formulaHTML}</div>
+    <p class="rule-hint__text">${ruleHTML}</p>
+  </div>`;
+}
 
 /**
  * Универсальный движок упражнений: QCM, ввод, сборка фразы, диктант, спринт.
@@ -377,12 +420,12 @@ export function runDrill(root, ctx, cfg) {
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
-    const buildGrammarHintHTML = (!ok && q.kind === 'build' && q.grammarHint)
-      ? `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
-          <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(q.grammarHint.title)}</strong></div>
-          <div class="rule-hint__formula">${answerTextHTML(q.grammarHint.formula)}</div>
-          <p class="rule-hint__text">${answerTextHTML(q.grammarHint.rule)}</p>
-        </div>` : '';
+    const currentGrammarHint = q.kind === 'build' && q.entry
+      ? grammarHintFor(q.answer, q.entry) || q.grammarHint
+      : q.grammarHint;
+    const buildGrammarHintHTML = (!ok && q.kind === 'build')
+      ? grammarHintHTML(currentGrammarHint)
+      : '';
     const exHTML = q.exDe
       ? `<div class="example"><div class="de">${answerTextHTML(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;

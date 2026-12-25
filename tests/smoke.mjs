@@ -207,6 +207,11 @@ await check('сборка фразы: грамматическая подска�
   assert.match(wrongHint.textContent, /Ich — подлежащее/);
   assert.match(wrongHint.textContent, /2-е место/);
   assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+  const highlighted = wrongHint.querySelectorAll('[data-grammar-verb]');
+  assert.equal(highlighted.length, 2, 'не подсвечены обозначение и сам глагол');
+  assert.equal(highlighted[0].textContent, 'verstehe');
+  assert.equal(highlighted[1].textContent, 'спрягаемый глагол');
+  assert.equal(highlighted[0].getAttribute('class'), highlighted[1].getAttribute('class'), 'подсветка использует разные стили');
 
   host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка появилась до ответа');

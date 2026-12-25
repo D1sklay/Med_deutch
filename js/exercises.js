@@ -187,6 +187,15 @@ const SUBORDINATE_CONJUNCTION = /(?:^|[,;])\s*(weil|dass|ob|wenn|obwohl|so dass|
 const cleanToken = (word) => word.replace(/[.?!,;:„“"…]+$/g, '');
 const hintFormula = (words) => words.map(cleanToken).filter(Boolean).join(' → ');
 
+const grammarHint = (title, formula, rule, tokens = null, verbIndex = -1) => {
+  const hint = { title, formula, rule };
+  if (tokens && verbIndex >= 0 && tokens[verbIndex]) {
+    hint.verb = tokens[verbIndex];
+    hint.verbIndex = verbIndex;
+  }
+  return hint;
+};
+
 /**
  * Контекстная подсказка для "Сборки фразы". Не пытаемся угадать все немецкие
  * конструкции: для известных паттернов даём конкретный разбор, а для остальных
@@ -246,7 +255,7 @@ export function grammarHintFor(text, entry = null) {
     } else {
       rule += ' Остальные члены предложения следуют после глагола; сверьте их порядок с правильным ответом.';
     }
-    return { title: 'Порядок слов в утверждении', formula, rule };
+    return grammarHint('Порядок слов в утверждении', formula, rule, tokens, 1);
   }
 
   // Для существительного из карточки можно безопасно определить подлежащее
@@ -262,7 +271,7 @@ export function grammarHintFor(text, entry = null) {
       } else {
         rule += ' Далее следуют дополнения и другие члены предложения.';
       }
-      return { title: 'Порядок слов в утверждении', formula, rule };
+      return grammarHint('Порядок слов в утверждении', formula, rule, tokens, 2);
     }
   }
 
