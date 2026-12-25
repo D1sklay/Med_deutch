@@ -22,3 +22,8 @@ export function resolveTheme(id) {
 }
 
 export const themeIcon = (id) => (resolveTheme(id).mode === 'light' ? 'sun' : 'moon');
+
+/** Возвращает id другой темы для мгновенного переключения. */
+export function nextThemeId(id) {
+  return resolveTheme(id).id === 'night' ? 'paper' : 'night';
+}

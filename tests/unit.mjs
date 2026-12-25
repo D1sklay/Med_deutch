@@ -36,7 +36,7 @@ const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
 const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
-const { THEMES, resolveTheme, DEFAULT_THEME } = await import('../js/ui/themes.js');
+const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
@@ -427,7 +427,7 @@ test('в диалогах ok: true распределён по разным ин
 });
 
 console.log('8. themes.js — ровно две исходные темы и миграция старых значений');
-test('остаются night и paper; ward/light → paper, archive → night', () => {
+test('остаются night и paper; ward/light → paper, archive → night; мгновенное переключение nextThemeId', () => {
   assert.equal(THEMES.length, 2);
   assert.equal(DEFAULT_THEME, 'night');
   assert.equal(resolveTheme('night').id, 'night');
@@ -436,6 +436,11 @@ test('остаются night и paper; ward/light → paper, archive → night',
   assert.equal(resolveTheme('ward').id, 'paper');
   assert.equal(resolveTheme('archive').id, 'night');
   assert.equal(resolveTheme('unknown').id, 'night');
+  assert.equal(nextThemeId('night'), 'paper');
+  assert.equal(nextThemeId('paper'), 'night');
+  assert.equal(nextThemeId('light'), 'night');
+  assert.equal(nextThemeId('ward'), 'night');
+  assert.equal(nextThemeId('archive'), 'paper');
 });
 
 console.log('9. Дополнительные регрессии (краевые случаи ответа, мн. числа, миграции, грамматики)');

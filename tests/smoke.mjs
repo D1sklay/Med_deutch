@@ -250,22 +250,36 @@ await check('цвета тем и артиклей согласованы', () =
 });
 
 console.log('6. Интерфейс: темы, фильтры и мобильная озвучка');
-await check('две темы (светлая и тёмная) и переключение без перезагрузки', async () => {
-  const { THEMES, resolveTheme } = await import(path.join(ROOT, 'js/ui/themes.js'));
+await check('две темы (светлая и тёмная): нет блока в настройках, мгновенное переключение кнопкой в шапке', async () => {
+  const { THEMES, resolveTheme, nextThemeId } = await import(path.join(ROOT, 'js/ui/themes.js'));
   assert.equal(THEMES.length, 2);
   assert.deepEqual(THEMES.map((t) => t.id), ['night', 'paper']);
   assert.equal(resolveTheme('light').id, 'paper', 'старая светлая тема должна мапиться на Бумагу');
   assert.equal(resolveTheme('ward').id, 'paper', 'старая тема ward должна мапиться на светлую Бумагу');
   assert.equal(resolveTheme('archive').id, 'night', 'старая тема archive должна мапиться на тёмную Ночную смену');
   assert.equal(resolveTheme('неизвестная').id, 'night');
+  assert.equal(nextThemeId('night'), 'paper');
+  assert.equal(nextThemeId('paper'), 'night');
+  // В настройках блока выбора темы быть не должно
   go('settings');
-  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 2, 'в настройках должно быть ровно 2 темы');
-  click('[data-pick-theme="paper"]');
-  assert.equal(document.documentElement.dataset.theme, 'paper');
-  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f4f2ec');
-  click('[data-pick-theme="night"]');
+  assert.equal(view.querySelectorAll('[data-pick-theme]').length, 0, 'в настройках не должно быть плиток выбора темы');
+  assert.ok(!view.textContent.includes('Тема оформления'), 'блок «Тема оформления» должен быть удалён из настроек');
+  assert.equal(document.getElementById('themePopover'), null, 'поповер темы должен быть удалён');
+  // Мгновенное переключение по одному клику на #themeBtn без перезагрузки и без поповера
+  const themeBtn = document.getElementById('themeBtn');
+  assert.ok(themeBtn, 'кнопка переключения темы не найдена');
   assert.equal(document.documentElement.dataset.theme, 'night');
+  assert.ok(themeBtn.innerHTML.includes('M20.5 14.3'), 'в тёмной теме должна отображаться иконка луны');
+  click('#themeBtn', document);
+  assert.equal(document.documentElement.dataset.theme, 'paper', 'первый клик должен сразу включить светлую тему paper');
+  assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f4f2ec');
+  assert.ok(themeBtn.innerHTML.includes('M12 2.5v2'), 'в светлой теме должна отображаться иконка солнца');
+  assert.match(themeBtn.title, /Бумага/);
+  click('#themeBtn', document);
+  assert.equal(document.documentElement.dataset.theme, 'night', 'повторный клик должен сразу вернуть тёмную тему night');
   assert.equal(document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#0b1220');
+  assert.ok(themeBtn.innerHTML.includes('M20.5 14.3'), 'после возврата должна снова отображаться иконка луны');
+  assert.match(themeBtn.title, /Ночная смена/);
 });
 await check('смена select в фильтрах не перерисовывает панель фильтров', () => {
   go('dictionary');
