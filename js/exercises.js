@@ -566,10 +566,15 @@ export function selectPrioritizedEntries(entries, count, favoriteIds = null) {
 
 /** Собирает список вопросов для тренировочной сессии */
 export function buildQuestions(mode, entries, count = 12, opts = {}) {
-  const pool = (opts.pool || entries).filter(Boolean);
+  // Целевые карточки берутся только из entries, а opts.pool — это источник
+  // дистракторов (например, весь корпус). Иначе «Мои ошибки» с полным
+  // корпусом в pool спрашивал случайные слова вместо очереди ошибок.
+  const targets = (entries || []).filter(Boolean);
+  if (!targets.length) return [];
+  const pool = (Array.isArray(opts.pool) && opts.pool.length ? opts.pool : targets).filter(Boolean);
   if (!pool.length) return [];
 
-  let eligible = pool;
+  let eligible = targets;
   if (mode === 'article') {
     eligible = pool.filter(canAskArticle);
   } else if (mode === 'plural') {

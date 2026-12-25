@@ -482,6 +482,27 @@ test('разбор всех фраз корпуса восстанавливае
   assert.ok(checked > 100, `слишком мало глаголов распознано: ${checked}`);
 });
 
+test('opts.pool даёт только дистракторы, цели берутся из entries', () => {
+  const mistakes = ['der Kopf', 'das Fieber', 'die Hand'].map((de) => VOCAB.find((e) => e.de === de)).filter(Boolean);
+  assert.equal(mistakes.length, 3);
+  for (let i = 0; i < 25; i++) {
+    const qs = buildQuestions('quiz', mistakes, mistakes.length, { pool: VOCAB });
+    assert.ok(qs.length, 'вопросы не сгенерированы');
+    for (const q of qs) {
+      assert.ok(mistakes.some((m) => m.id === q.entryId), `вопрос не из очереди ошибок: ${q.entryId}`);
+    }
+  }
+  // Одна ошибка: цель тоже должна остаться своей, а дистракторы — со стороны.
+  const one = [mistakes[0]];
+  for (let i = 0; i < 25; i++) {
+    const qs = buildQuestions('quiz', one, 1, { pool: VOCAB });
+    for (const q of qs) assert.equal(q.entryId, one[0].id, 'единственная ошибка подменена корпусом');
+  }
+  // Без opts.pool цели — это же и пул дистракторов.
+  const plain = buildQuestions('quiz', mistakes, 2);
+  assert.ok(plain.every((q) => mistakes.some((m) => m.id === q.entryId)));
+});
+
 console.log('6. plural.js — сценарии мн. числа и строгая проверка ввода');
 test('pluralHintFor распознаёт все сценарии образования мн. числа', () => {
   const find = (de) => VOCAB.find((e) => e.de === de);
