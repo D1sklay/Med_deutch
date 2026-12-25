@@ -221,6 +221,15 @@ const VERIFIED_FINITE_FORMS = new Set([
 const KNOWN_NOUN_SUBJECTS = new Set(VOCAB
   .filter((entry) => entry.type === 'noun' && ['der', 'die', 'das'].includes(entry.article) && entry.stem)
   .map((entry) => `${entry.article} ${entry.stem}`.toLowerCase()));
+const KNOWN_NOUN_STEMS = new Set(VOCAB
+  .filter((entry) => entry.type === 'noun' && entry.stem)
+  .map((entry) => entry.stem.toLowerCase()));
+const POSSESSIVE_DETERMINERS = new Set([
+  'mein', 'meine', 'dein', 'deine', 'kein', 'keine',
+  'unser', 'unsere', 'euer', 'eure',
+]);
+const isKnownNounSubject = (article, noun) => KNOWN_NOUN_SUBJECTS.has(`${article} ${noun}`)
+  || (POSSESSIVE_DETERMINERS.has(article) && KNOWN_NOUN_STEMS.has(noun));
 const finiteFormsCache = new Map();
 const isFiniteVerbMatch = (match) => {
   const infinitive = typeof match.verb === 'string' ? match.verb : match.verb?.infinitive;
@@ -405,19 +414,23 @@ export function grammarHintFor(text, entry = null) {
     return grammarHint('Порядок слов в утверждении', formula, rule, tokens, 1);
   }
 
-  // Для существительного из карточки подлежащая группа состоит из артикля и
-  // существительного. Это вторая синтаксическая позиция, но не 2-е слово.
+  // Подлежащая группа состоит из определителя и существительного. Это вторая
+  // синтаксическая позиция, но не 2-е слово; определитель берём только из
+  // карточки или из точного fallback по словарю.
   const entrySubjectWords = entry?.article && entry?.stem
     ? `${entry.article} ${entry.stem}`.split(/\s+/)
     : null;
-  const corpusSubject = !entrySubjectWords && KNOWN_NOUN_SUBJECTS.has(`${lower[0]} ${lower[1]}`)
+  const entrySubjectMatches = entrySubjectWords
+    && lower[0] === entrySubjectWords[0]?.toLowerCase()
+    && lower[1] === entrySubjectWords[1]?.toLowerCase();
+  const corpusSubject = !entrySubjectMatches && isKnownNounSubject(lower[0], lower[1])
     ? words.slice(0, 2)
     : null;
-  const subjectWords = entrySubjectWords || corpusSubject;
+  const subjectWords = entrySubjectMatches ? entrySubjectWords : corpusSubject;
   const hasLaterNounSubject = subjectWords && tokens.slice(3).some((_, offset) => {
     const index = offset + 3;
     return index + 1 < tokens.length
-      && KNOWN_NOUN_SUBJECTS.has(`${lower[index]} ${lower[index + 1]}`);
+      && isKnownNounSubject(lower[index], lower[index + 1]);
   });
   if (subjectWords && !hasLaterNounSubject) {
     if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
@@ -428,7 +441,7 @@ export function grammarHintFor(text, entry = null) {
       const simpleClause = !hasFollowingCoordination(lower, 3);
       let rule = `${subjectWords.join(' ')} — подлежащая группа; ${verb} — спрягаемый глагол после неё.`;
       rule += simpleClause
-        ? ' Это вторая синтаксическая позиция главного предложения; артикль и существительное образуют одну группу, поэтому счёт слов здесь другой.'
+        ? ' Это вторая синтаксическая позиция главного предложения; определитель и существительное образуют одну группу, поэтому счёт слов здесь другой.'
         : ' В составной фразе номер слова нужно проверять отдельно для каждой части.';
       if (MODAL_FORMS.has(lower[2])) {
         rule += ' Модальный глагол остаётся спрягаемым; инфинитив основного глагола уходит в конец.';

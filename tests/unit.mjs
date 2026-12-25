@@ -575,6 +575,11 @@ test('grammarHintFor распознаёт регулярные и коротки
   const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.');
   assert.equal(nounHint.verb, 'untersucht');
   assert.equal(nounHint.verbIndex, 2);
+  for (const text of ['Mein Name ist ...', 'Meine Schwester ist Krankenschwester.']) {
+    assert.equal(grammarHintFor(text).verb, 'ist', text);
+    assert.equal(grammarHintFor(text).verbIndex, 2, text);
+  }
+  assert.equal(grammarHintFor('Mein Unbekannt ist hier.').verb, undefined);
   for (const text of ['Den Patienten untersucht der Arzt.', 'Die Frau sieht der Arzt.']) {
     assert.equal(grammarHintFor(text).verb, undefined, `вынесенная группа не объявлена подлежащим: ${text}`);
   }
