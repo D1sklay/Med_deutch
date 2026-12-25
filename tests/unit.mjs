@@ -38,6 +38,7 @@ const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, make
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
 const { getVerbForms, getVerbTranslation, findVerbFormsInText } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
+const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
@@ -428,6 +429,46 @@ test('неправильные глаголы распознаются во вс
   assert.match(html, /data-verb-forms="können"/);
   assert.match(html, /data-verb-forms="gehen"/);
   assert.ok(!answerTextHTML('Ich arbeite').includes('data-verb-forms'));
+});
+
+console.log('5c. verb-endings.js — окончания глаголов в сборке фразы');
+test('окончание отделяется у глаголов корпуса, пунктуация остаётся при слове', () => {
+  assert.deepEqual(splitVerbEnding('geht'), { stem: 'geh', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('arbeitet'), { stem: 'arbeit', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('verstehe'), { stem: 'versteh', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('arbeite,'), { stem: 'arbeit', ending: 'e', suffix: ',' });
+  assert.deepEqual(splitVerbEnding('trinken.'), { stem: 'trink', ending: 'en', suffix: '.' });
+});
+test('служебные слова, существительные и неправильные формы не трогаем', () => {
+  for (const word of ['ist', 'hat', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'nimmt', 'gibt', 'fährt', 'kann']) {
+    assert.equal(splitVerbEnding(word), null, `слово ошибочно принято за глагол: ${word}`);
+  }
+  assert.equal(splitVerbEnding(''), null);
+  assert.equal(splitVerbEnding(null), null);
+});
+test('слово собирается обратно из основы, окончания и пунктуации', () => {
+  const split = splitVerbEnding('arbeite,');
+  assert.equal(composeBuildWord(split, 'e'), 'arbeite,');
+  assert.equal(composeBuildWord(split, ''), 'arbeit,');
+  assert.equal(composeBuildWord(null, 'e'), '');
+  assert.equal(hasVerbEndings(analyzeBuildTokens(['Ich', 'verstehe', 'nicht'])), true);
+  assert.equal(hasVerbEndings(analyzeBuildTokens(['Guten', 'Tag'])), false);
+});
+test('разбор всех фраз корпуса восстанавливает каждое слово без потерь', () => {
+  let checked = 0;
+  for (const entry of VOCAB) {
+    for (const phrase of [entry.de, entry.ex?.de].filter(Boolean)) {
+      for (const token of String(phrase).split(/\s+/)) {
+        const split = splitVerbEnding(token);
+        if (!split) continue;
+        assert.equal(composeBuildWord(split, split.ending), token, `разбор не восстанавливает слово: ${token}`);
+        assert.ok(split.stem.length >= 3, `слишком короткая основа: ${token}`);
+        assert.ok(split.ending.length >= 1, `пустое окончание: ${token}`);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 100, `слишком мало глаголов распознано: ${checked}`);
 });
 
 console.log('6. plural.js — сценарии мн. числа и строгая проверка ввода');
