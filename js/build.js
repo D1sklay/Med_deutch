@@ -106,3 +106,142 @@ export function normalizeBuildTokens(tokens, answer) {
   }
   return normalized ? result : [...source];
 }
+
+/**
+ * Безопасно возвращает черновик сборки после загрузки localStorage.
+ *
+ * Индекс и окончание — одна пара: нельзя сначала удалить повреждённый индекс,
+ * а затем взять окончание по новому (сдвинутому) номеру позиции. Повторный
+ * индекс также отбрасывается, потому что одна плитка не может использоваться
+ * дважды в одном ответе.
+ */
+export function sanitizeBuildSelection(usedIdx, endings = [], tokenCount = 0) {
+  const sourceIndices = Array.isArray(usedIdx) ? usedIdx : [];
+  const sourceEndings = Array.isArray(endings) ? endings : [];
+  const limit = Number.isInteger(tokenCount) && tokenCount >= 0 ? tokenCount : 0;
+  const seen = new Set();
+  const cleanIndices = [];
+  const cleanEndings = [];
+  for (let pos = 0; pos < sourceIndices.length; pos++) {
+    const tokenIndex = sourceIndices[pos];
+    if (!Number.isInteger(tokenIndex) || tokenIndex < 0 || tokenIndex >= limit || seen.has(tokenIndex)) continue;
+    seen.add(tokenIndex);
+    cleanIndices.push(tokenIndex);
+    cleanEndings.push(String(sourceEndings[pos] ?? '').slice(0, 32));
+  }
+  return { usedIdx: cleanIndices, endings: cleanEndings };
+}
+
+/** Собирает текст из уже выбранных плиток, не завися от DOM. */
+export function composeBuildSelection({
+  tokens = [], usedIdx = [], endings = [], splits = [], punctuation = '', separator = '',
+} = {}) {
+  const sourceTokens = Array.isArray(tokens) ? tokens : [];
+  const sourceIndices = Array.isArray(usedIdx) ? usedIdx : [];
+  const sourceEndings = Array.isArray(endings) ? endings : [];
+  const sourceSplits = Array.isArray(splits) ? splits : [];
+  const words = sourceIndices.map((tokenIndex, pos) => {
+    const token = sourceTokens[tokenIndex];
+    if (typeof token !== 'string') return '';
+    const split = sourceSplits[tokenIndex];
+    return split
+      ? `${split.stem}${String(sourceEndings[pos] ?? '').trim()}${split.suffix || ''}`
+      : token;
+  });
+  return composeBuildText(words, punctuation, separator);
+}
+
+/**
+ * Проверяет сборку по плиткам, а не только по нормализованной строке.
+ *
+ * `checkAnswer()` намеренно прощает одну опечатку в длинном слове. Для
+ * «Сборки фразы» этого недостаточно: плитки уже дают написание, а задача —
+ * именно порядок и окончание. Поэтому здесь сравниваются последовательность
+ * исходных токенов, их использование и вписанные окончания. `splits` — результат
+ * analyzeBuildTokens(tokens), чтобы не дублировать грамматический разбор.
+ *
+ * score — процент позиций, где одновременно совпали токен и окончание. Он является
+ * обратной связью, а не заменой бинарной отметки «Верно» в общей статистике.
+ */
+export function evaluateBuild({
+  answer = '', tokens = [], usedIdx = [], endings = [], splits = [], punctuation = '', separator = '',
+} = {}) {
+  const sourceTokens = Array.isArray(tokens) ? tokens : [];
+  const sourceIndices = Array.isArray(usedIdx) ? usedIdx : [];
+  const sourceEndings = Array.isArray(endings) ? endings : [];
+  const sourceSplits = Array.isArray(splits) ? splits : [];
+  const expected = splitBuildText(answer).words;
+  const selected = sourceIndices.map((tokenIndex, pos) => ({
+    tokenIndex,
+    pos,
+    token: Number.isInteger(tokenIndex) ? sourceTokens[tokenIndex] : undefined,
+    split: Number.isInteger(tokenIndex) ? sourceSplits[tokenIndex] : null,
+    ending: String(sourceEndings[pos] ?? '').trim(),
+  }));
+  const orderIssues = [];
+  const endingIssues = [];
+  const seen = new Set();
+  let correctPositions = 0;
+
+  for (const item of selected) {
+    if (!Number.isInteger(item.tokenIndex) || item.tokenIndex < 0 || item.tokenIndex >= sourceTokens.length) {
+      orderIssues.push({ type: 'invalid', position: item.pos, tokenIndex: item.tokenIndex });
+      continue;
+    }
+    if (seen.has(item.tokenIndex)) {
+      orderIssues.push({ type: 'duplicate', position: item.pos, tokenIndex: item.tokenIndex });
+    }
+    seen.add(item.tokenIndex);
+  }
+
+  const length = Math.max(expected.length, selected.length);
+  for (let pos = 0; pos < length; pos++) {
+    const expectedToken = expected[pos];
+    const item = selected[pos];
+    if (expectedToken === undefined) {
+      if (item?.token !== undefined) orderIssues.push({ type: 'extra', position: pos, actual: item.token });
+      continue;
+    }
+    if (!item || item.token === undefined) {
+      orderIssues.push({ type: 'missing', position: pos, expected: expectedToken });
+      continue;
+    }
+    if (item.token !== expectedToken) {
+      orderIssues.push({ type: 'order', position: pos, expected: expectedToken, actual: item.token });
+      continue;
+    }
+
+    const split = item.split;
+    const endingOK = !split || item.ending.toLowerCase() === String(split.ending || '').toLowerCase();
+    if (!endingOK) {
+      endingIssues.push({
+        type: 'ending', position: pos, tokenIndex: item.tokenIndex,
+        typed: item.ending, expected: `${split.stem}${split.ending}${split.suffix || ''}`,
+      });
+    }
+    if (endingOK && !orderIssues.some((issue) => issue.position === pos && issue.type === 'duplicate')) {
+      correctPositions++;
+    }
+  }
+
+  const complete = expected.length > 0
+    && selected.length === expected.length
+    && selected.every((item) => Number.isInteger(item.tokenIndex)
+      && item.tokenIndex >= 0 && item.tokenIndex < sourceTokens.length)
+    && seen.size === selected.length;
+  const ok = complete && orderIssues.length === 0 && endingIssues.length === 0
+    && correctPositions === expected.length;
+  return {
+    ok,
+    complete,
+    score: expected.length ? Math.round((correctPositions / expected.length) * 100) : 0,
+    correctPositions,
+    totalPositions: expected.length,
+    typed: composeBuildSelection({
+      tokens: sourceTokens, usedIdx: sourceIndices, endings: sourceEndings, splits: sourceSplits,
+      punctuation, separator,
+    }),
+    orderIssues,
+    endingIssues,
+  };
+}

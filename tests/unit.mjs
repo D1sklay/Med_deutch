@@ -45,6 +45,7 @@ const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
 const { restoreQuestions } = await import('../js/session.js');
+const { sanitizeBuildSelection, composeBuildSelection, evaluateBuild } = await import('../js/build.js');
 
 setKnownWords(VOCAB);
 
@@ -554,6 +555,49 @@ test('buildQuestions генерирует валидные вопросы по �
     assert.ok(nq.prompt && nq.answer, 'пустой вопрос в makeNumberQuestion');
   }
   assert.equal(shuffleDifferent(['der', 'die', 'das']).length, 3);
+});
+test('build.js — строгая оценка порядка, окончаний и восстановление пары индексов', () => {
+  const answer = 'Ich verstehe nicht.';
+  const tokens = ['nicht', 'verstehe', 'Ich'];
+  const splits = analyzeBuildTokens(tokens);
+  const correct = evaluateBuild({
+    answer, tokens, usedIdx: [2, 1, 0], endings: ['', 'e', ''], splits, punctuation: '.',
+  });
+  assert.equal(correct.ok, true, 'правильная сборка не принята');
+  assert.equal(correct.score, 100);
+  assert.equal(correct.typed, answer);
+  assert.equal(composeBuildSelection({ tokens, usedIdx: [2, 1, 0], endings: ['', 'e', ''], splits, punctuation: '.' }), answer);
+
+  const wrongOrder = evaluateBuild({
+    answer, tokens, usedIdx: [1, 2, 0], endings: ['e', '', ''], splits, punctuation: '.',
+  });
+  assert.equal(wrongOrder.ok, false, 'перестановка слов принята из-за допуска опечатки');
+  assert.ok(wrongOrder.orderIssues.some((issue) => issue.type === 'order'));
+  assert.ok(wrongOrder.score < 100);
+
+  const wrongEnding = evaluateBuild({
+    answer, tokens, usedIdx: [2, 1, 0], endings: ['', 'st', ''], splits, punctuation: '.',
+  });
+  assert.equal(wrongEnding.ok, false, 'неверное окончание принята');
+  assert.equal(wrongEnding.endingIssues[0].expected, 'verstehe');
+
+  const incomplete = evaluateBuild({ answer, tokens, usedIdx: [2, 1], endings: ['', 'e'], splits });
+  assert.equal(incomplete.ok, false);
+  assert.ok(incomplete.orderIssues.some((issue) => issue.type === 'missing'));
+  const duplicate = evaluateBuild({ answer, tokens, usedIdx: [2, 1, 1], endings: ['', 'e', ''], splits });
+  assert.equal(duplicate.ok, false, 'одна плитка использована дважды');
+  assert.ok(duplicate.orderIssues.some((issue) => issue.type === 'duplicate'));
+
+  const restored = sanitizeBuildSelection([99, 2, 2, 1], ['bad', 'e', 'wrong', 'st'], 3);
+  assert.deepEqual(restored.usedIdx, [2, 1], 'повреждённый или повторный индекс не отброшен');
+  assert.deepEqual(restored.endings, ['e', 'st'], 'окончание сдвинулось относительно индекса');
+
+  const punctuation = evaluateBuild({
+    answer: 'Was? Ist das?', tokens: ['das', 'Was?', 'Ist'],
+    usedIdx: [1, 2, 0], endings: [], splits: [null, null, null], punctuation: '?',
+  });
+  assert.equal(punctuation.ok, true, 'внутренняя пунктуация или конечный знак потеряны');
+  assert.equal(punctuation.typed, 'Was? Ist das?');
 });
 test('все правила грамматики выдают валидные вопросы; Akkusativ и слабое склонение грамматически корректны', () => {
   assert.equal(GRAMMAR_RULES.length, 11);

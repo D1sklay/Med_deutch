@@ -6,8 +6,11 @@ import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
-import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
-import { analyzeBuildTokens, composeBuildWord, hasVerbEndings } from '../verb-endings.js';
+import {
+  splitBuildText, normalizeBuildTokens, sanitizeBuildSelection,
+  composeBuildSelection, evaluateBuild,
+} from '../build.js';
+import { analyzeBuildTokens, hasVerbEndings } from '../verb-endings.js';
 import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
@@ -127,6 +130,7 @@ export function runDrill(root, ctx, cfg) {
   let buildPunctuation = '', buildPunctuationSeparator = '';
   // Разбор токенов на основу и окончание плюс то, что пользователь вписал сам.
   let buildSplits = [], buildEndings = [];
+  let buildEvaluation = null;
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -204,6 +208,20 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
+  /** Возвращает пару «индекс плитки — окончание» без сдвига позиций. */
+  function restoreBuildDraft(source) {
+    if (!source || q?.kind !== 'build') return;
+    const clean = sanitizeBuildSelection(source.usedIdx, source.endings, buildTokens.length);
+    buildUsedIdx = clean.usedIdx;
+    buildEndings = clean.endings;
+    buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+    buildEvaluation = evaluateBuild({
+      answer: q.answer, tokens: buildTokens, usedIdx: buildUsedIdx,
+      endings: buildEndings, splits: buildSplits,
+      punctuation: buildPunctuation, separator: buildPunctuationSeparator,
+    });
+  }
+
   function show() {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
@@ -220,20 +238,15 @@ export function runDrill(root, ctx, cfg) {
     buildUsed = [];
     buildUsedIdx = [];
     buildEndings = [];
+    buildEvaluation = null;
     if (pendingRestore && q.kind === 'build') {
       // Возвращаем уже собранную фразу: разбор должен выглядеть так же, как
       // до ухода из раздела.
-      buildUsedIdx = pendingRestore.buildUsedIdx
-        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
-      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
-      buildEndings = buildUsedIdx.map((_, pos) => String(pendingRestore.buildEndings[pos] || ''));
+      restoreBuildDraft(pendingRestore);
     } else if (restoredDraft && idx === restoredDraft.questionIndex && q.kind === 'build') {
       // Недовведённая сборка: возвращаем черновик, чтобы «Продолжить» не
       // начинало фразу с пустого слота.
-      buildUsedIdx = restoredDraft.usedIdx
-        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
-      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
-      buildEndings = buildUsedIdx.map((_, pos) => String(restoredDraft.endings[pos] || ''));
+      restoreBuildDraft(restoredDraft);
     }
 
     let body = '';
@@ -462,26 +475,20 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
-  /** Список вписанных окончаний, которые не совпадают с формой из ответа. */
-  function endingMismatches() {
-    return buildUsed
-      .map((_, pos) => {
-        const split = buildSplits[buildUsedIdx[pos]];
-        if (!split) return null;
-        const typedEnding = String(buildEndings[pos] || '').trim();
-        if (typedEnding.toLowerCase() === split.ending.toLowerCase()) return null;
-        return { typed: typedEnding, expected: `${split.stem}${split.ending}` };
-      })
-      .filter(Boolean);
+  function currentBuildEvaluation() {
+    return evaluateBuild({
+      answer: q.answer, tokens: buildTokens, usedIdx: buildUsedIdx,
+      endings: buildEndings, splits: buildSplits,
+      punctuation: buildPunctuation, separator: buildPunctuationSeparator,
+    });
   }
 
   /** Слово целиком: основа + вписанное окончание + пунктуация токена. */
   function composeBuildAnswer() {
-    const words = buildUsed.map((token, pos) => {
-      const split = buildSplits[buildUsedIdx[pos]];
-      return split ? composeBuildWord(split, String(buildEndings[pos] || '').trim()) : token;
+    return composeBuildSelection({
+      tokens: buildTokens, usedIdx: buildUsedIdx, endings: buildEndings, splits: buildSplits,
+      punctuation: buildPunctuation, separator: buildPunctuationSeparator,
     });
-    return composeBuildText(words, buildPunctuation, buildPunctuationSeparator);
   }
 
   /** Проверка сборки: сначала убеждаемся, что все окончания вписаны. */
@@ -500,10 +507,11 @@ export function runDrill(root, ctx, cfg) {
       input?.focus();
       return;
     }
-    submit(composeBuildAnswer());
+    buildEvaluation = currentBuildEvaluation();
+    submit(composeBuildAnswer(), buildEvaluation);
   }
 
-  function submit(typed) {
+  function submit(typed, buildResult = null) {
     if (locked) return;
     if (timed && endsAt && Date.now() >= endsAt) {
       timeLeft = 0;
@@ -518,6 +526,10 @@ export function runDrill(root, ctx, cfg) {
       ctx.toast('Введите ответ или выберите вариант');
       return;
     }
+    if (q.kind === 'build' && !buildResult) {
+      buildResult = currentBuildEvaluation();
+      buildEvaluation = buildResult;
+    }
     locked = true;
     answered++;
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
@@ -526,7 +538,9 @@ export function runDrill(root, ctx, cfg) {
       ? pluralRes.ok
       : isChoice
         ? norm(typed) === norm(q.answer)
-        : checkAnswer(typed, q.answer).ok && !(q.kind === 'build' && endingMismatches().length);
+        : buildResult
+          ? buildResult.ok
+          : checkAnswer(typed, q.answer).ok;
 
     if (ok) {
       correct++;
@@ -594,11 +608,24 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
-    const endingIssues = !ok && q.kind === 'build' ? endingMismatches() : [];
+    const buildResult = q.kind === 'build' ? (buildEvaluation || currentBuildEvaluation()) : null;
+    const endingIssues = !ok && buildResult ? buildResult.endingIssues : [];
     const endingHTML = endingIssues.length
       ? `<div class="explain" style="color:var(--warn)">Окончание глагола: ${endingIssues
         .map((issue) => `${issue.typed ? `вы вписали «${esc(issue.typed)}», ` : 'поле осталось пустым, '}нужно <strong>${esc(issue.expected)}</strong>`)
         .join('; ')}</div>` : '';
+    const orderIssues = !ok && buildResult ? buildResult.orderIssues : [];
+    const orderHTML = orderIssues.length
+      ? `<div class="explain" style="color:var(--warn)">Порядок слов: ${orderIssues.map((issue) => {
+        if (issue.type === 'missing') return `не хватает «${esc(issue.expected)}»`;
+        if (issue.type === 'extra') return `лишнее слово «${esc(issue.actual)}»`;
+        if (issue.type === 'duplicate') return 'одна плитка использована повторно';
+        if (issue.type === 'invalid') return 'черновик содержит некорректную плитку';
+        return `позиция ${issue.position + 1}: вместо «${esc(issue.actual)}» нужно «${esc(issue.expected)}»`;
+      }).join('; ')}</div>` : '';
+    const buildScoreHTML = buildResult
+      ? `<div class="explain build-score" data-build-score>Позиций верно: ${buildResult.correctPositions} / ${buildResult.totalPositions} (${buildResult.score}%). Полный ответ засчитывается только при 100%.</div>`
+      : '';
     const explainText = q.explain || q.explanation || '';
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
@@ -625,7 +652,8 @@ export function runDrill(root, ctx, cfg) {
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${orderHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
+      ${buildScoreHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
       ${buildGrammarHintHTML}
       ${exHTML}

@@ -400,6 +400,8 @@ await check('сборка фразы: грамматическая подска�
   assert.match(wrongHint.textContent, /Ich — подлежащее/);
   assert.match(wrongHint.textContent, /2-е место/);
   assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+  assert.match(feedback.textContent, /Порядок слов:/, 'нет пояснения о переставленных словах');
+  assert.match(feedback.textContent, /data-build-score|Позиций верно:/, 'нет обратной связи по оценке позиций');
   const highlighted = wrongHint.querySelectorAll('[data-grammar-verb]');
   assert.equal(highlighted.length, 2, 'не подсвечены обозначение и сам глагол');
   assert.equal(highlighted[0].textContent, 'verstehe');

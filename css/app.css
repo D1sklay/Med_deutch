@@ -685,6 +685,7 @@ select:focus, input:focus, textarea:focus {
 .answer-slot .token:hover:not(:disabled) { border-color: var(--bad-line); opacity: .82; }
 .answer-slot.build-slot { flex-direction: column; gap: 7px; }
 .build-slot-hint { max-width: 100%; text-align: center; }
+.build-score { font-variant-numeric: tabular-nums; }
 .build-answer-line {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
   gap: 6px; max-width: 100%; min-width: 0;
