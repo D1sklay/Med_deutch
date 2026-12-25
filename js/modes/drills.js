@@ -1,5 +1,5 @@
 import { buildQuestions, makeNumberDrill, canAskArticle, canAskPlural } from '../exercises.js';
-import { getState, clearMistake, getSettings, getActiveSession, getGrammarMistakes } from '../store.js';
+import { getState, clearAllMistakes, clearMistakeAndQueue, getSettings, getActiveSession, getGrammarMistakes } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { esc, filtersHTML, bindFilters, currentEntries, entryWordHTML, speakBtn, bindSpeak } from '../ui/common.js';
 import { runDrill } from './drill.js';
@@ -227,12 +227,14 @@ export function renderDrillLauncher(root, ctx, mode) {
 
     box.querySelector('#clearMistakes')?.addEventListener('click', () => {
       if (!confirm('Очистить всю очередь ошибок? Это действие нельзя отменить.')) return;
-      Object.keys(st.mistakes).forEach((id) => clearMistake(id));
+      // Очистка инвалидирует сохранённую тренировку по очереди: иначе
+      // «Продолжить» снова открывала бы удалённые вопросы.
+      clearAllMistakes();
       ctx.toast('Очередь ошибок очищена');
       renderResults();
     });
     box.querySelectorAll('[data-clear-id]').forEach((b) => b.addEventListener('click', () => {
-      clearMistake(b.dataset.clearId);
+      clearMistakeAndQueue(b.dataset.clearId);
       renderResults();
     }));
   };

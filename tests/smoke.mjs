@@ -1462,6 +1462,35 @@ await check('повреждённая своя карточка не роняе�
   store.resetAll();
   go('home');
 });
+await check('очистка очередей инвалидирует сохранённые тренировки', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  const entry = Object.values(BY_ID)[0];
+  const question = { kind: 'choice', prompt: entry.de, answer: entry.de, options: [entry.de, entry.ru] };
+  store.addMistake(entry.id, 'quiz');
+  store.saveActiveSession('drill:mistakes', {
+    kind: 'drill', mode: 'mistakes', title: 'Мои ошибки', subtitle: '', questions: [{ ...question, entryId: entry.id }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: true,
+    backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60, buildUsedIdx: [], buildEndings: [],
+  });
+  go('mistakes');
+  click('#clearMistakes');
+  assert.equal(store.getActiveSession('drill:mistakes'), null, 'сессия по очищенной очереди осталась');
+  assert.equal(Object.keys(store.getState().mistakes).length, 0, 'очередь ошибок не очищена');
+
+  store.addGrammarMistake('artikel', 'Артикли', { prompt: '___ Tag ist schön', options: ['Der', 'Die', 'Das'], answer: 'Der' });
+  store.saveActiveSession('drill:grammar:Артикли', {
+    kind: 'drill', mode: 'grammar', title: 'Грамматика', subtitle: '',
+    questions: [{ kind: 'choice', prompt: '___ Tag ist schön', answer: 'Der', options: ['Der', 'Die', 'Das'], ruleId: 'artikel', ruleTitle: 'Артикли' }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: false,
+    backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60, buildUsedIdx: [], buildEndings: [],
+  });
+  store.clearGrammarJournal();
+  assert.equal(store.getActiveSession('drill:grammar:Артикли'), null, 'сессия разбора правила пережила очистку журнала');
+  store.resetAll();
+  go('home');
+});
 await check('после продолжения неверный ответ по правилу снова попадает в журнал', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   store.resetAll();

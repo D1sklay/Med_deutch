@@ -438,6 +438,25 @@ export function saveActiveSession(key, session) {
   return save();
 }
 
+/**
+ * Удаляет сохранённые тренировки, которые перестали соответствовать данным:
+ * очищенная очередь ошибок или изменившийся список карточек.
+ */
+export function clearSessions(predicate) {
+  if (!state.activeSessions || typeof predicate !== 'function') return false;
+  let changed = false;
+  for (const key of Object.keys(state.activeSessions)) {
+    let drop = false;
+    try { drop = predicate(key, state.activeSessions[key]); } catch (_) { drop = false; }
+    if (drop) {
+      delete state.activeSessions[key];
+      changed = true;
+    }
+  }
+  if (changed) save();
+  return changed;
+}
+
 export function getActiveSession(key) {
   return state.activeSessions && Object.prototype.hasOwnProperty.call(state.activeSessions, key)
     ? state.activeSessions[key]
@@ -562,9 +581,28 @@ export function clearGrammarMistake(ruleId, prompt) {
 
 export const getGrammarMistakes = () => state.grammarMistakes;
 
+const MISTAKES_SESSION_KEY = 'drill:mistakes';
+const GRAMMAR_SESSION_PREFIX = 'drill:grammar:';
+
+/** Полная очистка очереди ошибок вместе с сохранённой тренировкой по ней. */
+export function clearAllMistakes() {
+  state.mistakes = {};
+  save();
+  clearSessions((key) => key === MISTAKES_SESSION_KEY);
+}
+
+/** Убрать одну карточку из очереди ошибок: сохранённая очередь уже другая. */
+export function clearMistakeAndQueue(id) {
+  clearMistake(id);
+  clearSessions((key) => key === MISTAKES_SESSION_KEY);
+}
+
 export function clearGrammarJournal() {
   state.grammarMistakes = {};
   save();
+  // Журнал правил — источник вопросов для «Разбора ошибок»: после очистки
+  // сохранённые тренировки по правилам открывали бы уже удалённые вопросы.
+  clearSessions((key) => key.startsWith(GRAMMAR_SESSION_PREFIX));
 }
 
 export function recordAnswer(ok) {
