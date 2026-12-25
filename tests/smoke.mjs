@@ -663,6 +663,23 @@ await check('грамматика: журнал ошибок виден в сп�
   store.resetAll();
   go('home');
 });
+await check('«Мои ошибки»: журнал грамматики подключён ссылкой, а не смешан со словами', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.addMistake('basis__hallo', 'quiz');
+  store.addGrammarMistake('g_modals', 'Модальные глаголы', {
+    prompt: '___ ich Sie untersuchen?', options: ['Darf', 'Darfst'], answer: 'Darf', speak: 'Darf ich Sie untersuchen?',
+  });
+  go('mistakes');
+  assert.ok(view.innerHTML.includes('Очередь ошибок: 1'), 'в очередь слов попал лишний элемент');
+  assert.ok(view.querySelector('#grammarJournalBtn'), 'нет ссылки на журнал грамматики');
+  click('#grammarJournalBtn');
+  assert.equal(location.hash, '#grammar', 'ссылка не ведёт в раздел грамматики');
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('#grammarJournal'), 'журнал не открылся');
+  store.resetAll();
+  go('home');
+});
 await check('грамматика: генератор правил', () => {
   go('grammar');
   click('[data-rule]');
