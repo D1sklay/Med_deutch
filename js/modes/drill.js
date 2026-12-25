@@ -326,6 +326,12 @@ export function runDrill(root, ctx, cfg) {
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
     const explainText = q.explain || q.explanation || '';
+    const buildGrammarHintHTML = (!ok && q.kind === 'build' && q.grammarHint)
+      ? `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+          <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(q.grammarHint.title)}</strong></div>
+          <div class="rule-hint__formula">${esc(q.grammarHint.formula)}</div>
+          <p class="rule-hint__text">${esc(q.grammarHint.rule)}</p>
+        </div>` : '';
     const exHTML = q.exDe
       ? `<div class="example"><div class="de">${esc(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;
@@ -335,6 +341,7 @@ export function runDrill(root, ctx, cfg) {
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
       ${!ok ? `<div class="explain">Правильный ответ: <strong>${esc(q.answer)}</strong></div>${warnHTML}${diffHTML}` : ''}
       ${explainText ? `<div class="explain">${esc(explainText)}</div>` : ''}
+      ${buildGrammarHintHTML}
       ${exHTML}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>
     </div>`;

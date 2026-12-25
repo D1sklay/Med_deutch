@@ -107,6 +107,56 @@ await check('множественное число: ввод ответа и с�
   assert.equal(view.querySelector('#ruleHintBox')?.hidden, true, 'на следующем вопросе подсказка должна снова быть скрыта');
 });
 
+await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
+  const [{ runDrill }, { grammarHintFor }] = await Promise.all([
+    import('../js/modes/drill.js'),
+    import('../js/exercises.js'),
+  ]);
+  const answer = 'Ich verstehe nicht';
+  const hint = grammarHintFor(answer);
+  const questions = [
+    {
+      kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,
+      tokens: ['verstehe', 'nicht', 'Ich'], grammarHint: hint,
+    },
+    {
+      kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,
+      tokens: ['Ich', 'verstehe', 'nicht'], grammarHint: hint,
+    },
+  ];
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  runDrill(host, {
+    getSettings: () => ({ beep: false }),
+    autoSpeak: () => false, speak: () => true, toast: () => {}, getEntry: () => null,
+  }, { mode: 'build', title: 'Сборка фразы', questions });
+
+  const chooseAll = () => {
+    for (const token of [...host.querySelectorAll('#tokens [data-ti]')]) {
+      token.dispatchEvent(new window.Event('click', { bubbles: true }));
+    }
+  };
+  chooseAll();
+  host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const feedback = host.querySelector('#feedbackSlot .feedback.bad');
+  assert.ok(feedback, 'ошибка сборки не показала блок обратной связи');
+  const wrongHint = feedback.querySelector('#buildGrammarHint');
+  assert.ok(wrongHint, 'после ошибки нет грамматической подсказки');
+  assert.equal(wrongHint.querySelector('.rule-hint__formula').textContent, 'Ich → verstehe → nicht');
+  assert.match(wrongHint.textContent, /Ich — подлежащее/);
+  assert.match(wrongHint.textContent, /2-е место/);
+  assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка появилась до ответа');
+  chooseAll();
+  host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильная сборка не засчитана');
+  assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка показалась после правильного ответа');
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.remove();
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {

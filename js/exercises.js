@@ -168,6 +168,111 @@ export function canAskBuild(entry) {
   return Boolean(entry && buildTextFor(entry).split(/\s+/).filter(Boolean).length >= 3);
 }
 
+const SUBJECT_PRONOUNS = new Set(['ich', 'du', 'er', 'sie', 'es', 'wir', 'ihr']);
+const MODAL_FORMS = new Set([
+  'kann', 'kannst', 'können', 'könnt', 'muss', 'musst', 'müssen', 'müsst',
+  'darf', 'darfst', 'dürfen', 'dürft', 'soll', 'sollst', 'sollen', 'sollt',
+  'will', 'willst', 'wollen', 'wollt', 'möchte', 'möchtest', 'möchten',
+]);
+const QUESTION_WORDS = new Set([
+  'wer', 'was', 'wo', 'woher', 'wann', 'warum', 'wie', 'welcher', 'welche',
+  'welches', 'welchen', 'wessen', 'wie viel',
+]);
+// Союз распознаём только в начале реплики или после знака препинания.
+// Иначе «als Arzt», «während des Einstichs» и «noch nicht da» будут
+// ошибочно приняты за придаточные предложения.
+const SUBORDINATE_CONJUNCTION = /(?:^|[,;])\s*(weil|dass|ob|wenn|obwohl|so dass|damit|indem|falls|bevor|nachdem|sobald|da)\b/i;
+const cleanToken = (word) => word.replace(/[.?!,;:„“"…]+$/g, '');
+const hintFormula = (words) => words.map(cleanToken).filter(Boolean).join(' → ');
+
+/**
+ * Контекстная подсказка для "Сборки фразы". Не пытаемся угадать все немецкие
+ * конструкции: для известных паттернов даём конкретный разбор, а для остальных
+ * оставляем осторожное правило главного предложения.
+ */
+export function grammarHintFor(text, entry = null) {
+  const raw = String(text ?? '').trim();
+  const words = raw.split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const tokens = words.map(cleanToken).filter(Boolean);
+  const lower = tokens.map((word) => word.toLowerCase());
+  const formula = hintFormula(words);
+  const isQuestion = /\?\s*$/.test(raw);
+
+  if (isQuestion) {
+    const questionPhrase = lower[0] === 'wie' && lower[1] === 'viel';
+    const startsWithQuestionWord = QUESTION_WORDS.has(lower[0]) || questionPhrase;
+    const modalFirst = MODAL_FORMS.has(lower[0]);
+    let rule;
+    if (startsWithQuestionWord) {
+      rule = 'Вопросительное слово или фраза стоит на 1-м месте, спрягаемый глагол — на 2-м месте, а подлежащее следует после глагола.';
+    } else if (modalFirst) {
+      rule = `Модальный глагол «${tokens[0]}» стоит на 1-м месте в вопросе, подлежащее — на 2-м. Основной глагол в инфинитиве, если он есть, уходит в конец.`;
+    } else {
+      rule = 'В вопросе без вопросительного слова спрягаемый глагол стоит на 1-м месте, а подлежащее — на 2-м. Сверьте также конец фразы: инфинитив основного глагола может стоять там.';
+    }
+    return { title: 'Порядок слов в вопросе', formula, rule };
+  }
+
+  const conjunction = raw.match(SUBORDINATE_CONJUNCTION);
+  if (conjunction) {
+    return {
+      title: 'Порядок слов в придаточном предложении',
+      formula,
+      rule: `После союза «${conjunction[1]}» спрягаемый глагол уходит в конец придаточного предложения. Сверьте, какая группа слов стоит перед ним.`,
+    };
+  }
+
+  // Простое утверждение с местоименным подлежащим: Ich verstehe nicht,
+  // Ich lerne Deutsch, Ich habe keinen Termin и аналогичные фразы.
+  if (SUBJECT_PRONOUNS.has(lower[0]) && tokens.length >= 3) {
+    const subject = tokens[0];
+    const verb = tokens[1];
+    const rest = tokens.slice(2);
+    let rule = `${subject} — подлежащее (1-е место), ${verb} — спрягаемый глагол (2-е место).`;
+    if (MODAL_FORMS.has(lower[1])) {
+      rule += ' Модальный глагол остаётся на 2-м месте; инфинитив основного глагола, если он есть, уходит в конец.';
+    }
+    const nichtIndex = rest.findIndex((word) => word.toLowerCase() === 'nicht');
+    if (nichtIndex === rest.length - 1 && nichtIndex >= 0) {
+      const before = rest.slice(0, nichtIndex);
+      rule += before.length
+        ? ` «nicht» отрицает действие глагола и стоит после ${before.join(' ')}.`
+        : ' «nicht» отрицает глагол и стоит сразу после него.';
+    } else if (rest.some((word) => /^kein(e|en|em|er|es)?$/i.test(word))) {
+      rule += ' Форма «kein/keine/keinen» стоит перед существительным; не путайте её с «nicht».';
+    } else {
+      rule += ' Остальные члены предложения следуют после глагола; сверьте их порядок с правильным ответом.';
+    }
+    return { title: 'Порядок слов в утверждении', formula, rule };
+  }
+
+  // Для существительного из карточки можно безопасно определить подлежащее
+  // и глагол, даже если подлежащее состоит из двух слов (der Arzt, die Apotheke).
+  if (entry?.article && entry?.stem) {
+    const subjectWords = `${entry.article} ${entry.stem}`.split(/\s+/);
+    if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
+      && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4) {
+      const verb = tokens[2];
+      let rule = `${subjectWords.join(' ')} — подлежащее; ${verb} — спрягаемый глагол на 2-м месте (вторая синтаксическая позиция).`;
+      if (MODAL_FORMS.has(lower[2])) {
+        rule += ' Модальный глагол стоит на 2-м месте; инфинитив основного глагола уходит в конец.';
+      } else {
+        rule += ' Далее следуют дополнения и другие члены предложения.';
+      }
+      return { title: 'Порядок слов в утверждении', formula, rule };
+    }
+  }
+
+  // Не выдумываем разбор для сложных конструкций: даём безопасную памятьную
+  // подсказку и явно отмечаем, когда правило главного предложения не подходит.
+  return {
+    title: 'Как разобрать порядок слов',
+    formula,
+    rule: 'Разберите фразу по группам: подлежащее, спрягаемый глагол и остальные члены. В главном утверждении глагол стоит на 2-м месте; в вопросе и придаточном предложении порядок может быть другим.',
+  };
+}
+
 export function makeBuild(entry) {
   const text = buildTextFor(entry);
   const words = text.split(/\s+/).filter(Boolean);
@@ -181,6 +286,7 @@ export function makeBuild(entry) {
     explain: `${text}${entry.ex?.de === text ? ` — ${entry.ex.ru}` : ` — ${entry.ru}`}`,
     speak: text,
     entryId: entry.id,
+    grammarHint: grammarHintFor(text, entry),
     entry,
   };
 }

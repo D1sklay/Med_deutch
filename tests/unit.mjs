@@ -34,7 +34,7 @@ const { norm, levenshtein, checkAnswer, expectedVariants, shuffleDifferent, setK
 const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summarize } = await import('../js/srs.js');
 const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural } = await import('../js/exercises.js');
+const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
@@ -313,6 +313,26 @@ test('buildQuestions генерирует валидные вопросы по �
   assert.equal(b.kind, 'build');
   assert.ok(Array.isArray(b.tokens) && b.tokens.length >= 3);
   assert.notEqual(b.tokens.join(' '), b.answer);
+  // Контекстная грамматическая подсказка для сборки фразы.
+  const negationEntry = VOCAB.find((e) => e.id === 'basis__ich_verstehe_nicht');
+  const negationBuild = makeBuild(negationEntry);
+  assert.equal(negationBuild.answer, 'Ich verstehe nicht');
+  assert.equal(negationBuild.grammarHint.formula, 'Ich → verstehe → nicht');
+  assert.match(negationBuild.grammarHint.rule, /Ich — подлежащее/);
+  assert.match(negationBuild.grammarHint.rule, /2-е место/);
+  assert.match(negationBuild.grammarHint.rule, /nicht/);
+  const questionEntry = VOCAB.find((e) => e.id === 'basis__koennen_sie_das_wiederholen');
+  assert.match(makeBuild(questionEntry).grammarHint.title, /вопросе/);
+  // «als», «da» и «während» бывают предлогами/обстоятельствами, а не союзами.
+  for (const text of [
+    'Ich arbeite als Arzt.',
+    'Das Ergebnis ist noch nicht da',
+    'Bitte halten Sie während des Einstichs mit der Nadel still.',
+  ]) {
+    assert.notEqual(grammarHintFor(text).title, 'Порядок слов в придаточном предложении', text);
+  }
+  assert.match(grammarHintFor('Da er einen Blutverdünner nimmt, blutet die Wunde länger.').title, /придаточном/);
+  assert.ok(buildQuestions('build', VOCAB, 100, {}).every((q) => q.grammarHint?.title && q.grammarHint?.rule));
   // Сессия из 1 ошибки с общим пулом работает (детерминированно для форматов выбора и артикля)
   const singleMistakeChoice = buildQuestions('quiz', [sample[0]], 1, { pool: VOCAB, formats: ['ru_de'] });
   assert.equal(singleMistakeChoice.length, 1);
