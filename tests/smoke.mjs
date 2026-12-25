@@ -1605,6 +1605,25 @@ await check('продолжение сборки фразы возвращает
   store.resetAll();
   go('home');
 });
+await check('карточки: после выпадения карточки из очереди индекс пересчитывается', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { VOCAB, BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  const [first, second, third] = VOCAB;
+  store.saveActiveSession('cards', {
+    kind: 'cards', mode: 'cards', title: 'Повторение',
+    queue: ['нет_такой_карточки', second.id, third.id], i: 1, done: 1,
+    sessionCorrect: 1, sessionMax: 3, direction: 'de_ru', currentDirection: 'de_ru', flipped: false, requeued: {},
+  });
+  go('cards');
+  click('#resumeBtn');
+  const shown = view.textContent || '';
+  assert.ok(shown.includes(second.de), `после сдвига показана не та карточка: ожидали «${second.de}»`);
+  assert.ok(!shown.includes(third.de), 'вместо второй карточки открылась третья');
+  assert.ok(BY_ID[first.id], 'корпус не должен меняться');
+  store.resetAll();
+  go('home');
+});
 await check('карточки: устаревшая сессия очищается, а не оставляет пустой экран', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   store.resetAll();

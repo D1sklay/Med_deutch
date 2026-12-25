@@ -97,13 +97,25 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
   };
 
   if (restored) {
-    queue = restored.queue.map((id) => ctx.getEntry(id)).filter(Boolean);
+    // Часть карточек могла исчезнуть (удалили своё слово, импорт заменил
+    // корпус). Индекс пересчитываем по числу выживших до текущей позиции, иначе
+    // после фильтрации открывалась не та карточка.
+    const survivors = [];
+    let newIndex = 0;
+    restored.queue.forEach((id, position) => {
+      const cardEntry = ctx.getEntry(id);
+      if (!cardEntry) return;
+      if (position < restored.i) newIndex++;
+      survivors.push(cardEntry);
+    });
+    queue = survivors;
     if (!queue.length) return dropStaleSession();
-    i = Math.min(restored.i, queue.length);
+    i = Math.min(newIndex, queue.length);
     if (i >= queue.length) { clearActiveSession(sessionKey); return renderCards(root, ctx); }
     sessionCorrect = restored.sessionCorrect;
     done = restored.done;
-    sessionMax = restored.sessionMax;
+    // Знаменатель прогресса не должен превышать фактическую очередь.
+    sessionMax = Math.min(Math.max(restored.sessionMax || 0, queue.length), queue.length);
     flipped = restored.flipped;
     flipNow = restored.flipNow;
     flipSeed = restored.flipSeed;
