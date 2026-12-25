@@ -40,7 +40,7 @@ add('gehen', ['gehe', 'gehst', 'geht', 'gehen', 'geht', 'gehen'], past('ging', '
 add('fahren', ['fahre', 'fährst', 'fährt', 'fahren', 'fahrt', 'fahren'], past('fuhr', 'fuhren'), 'gefahren', 'sein', 'При движении обычно Perfekt с sein; при управлении транспортным средством возможен haben.');
 add('steigen', ['steige', 'steigst', 'steigt', 'steigen', 'steigt', 'steigen'], past('stieg', 'stiegen'), 'gestiegen', 'sein');
 add('kommen', ['komme', 'kommst', 'kommt', 'kommen', 'kommt', 'kommen'], past('kam', 'kamen'), 'gekommen', 'sein');
-add('bleiben', ['bliebe', 'bleibst', 'bleibt', 'bleiben', 'bleibt', 'bleiben'], past('blieb', 'blieben'), 'geblieben', 'sein');
+add('bleiben', ['bleibe', 'bleibst', 'bleibt', 'bleiben', 'bleibt', 'bleiben'], past('blieb', 'blieben'), 'geblieben', 'sein');
 add('essen', ['esse', 'isst', 'isst', 'essen', 'esst', 'essen'], past('aß', 'aßen', 'aßt', 'aßt'), 'gegessen');
 add('trinken', ['trinke', 'trinkst', 'trinkt', 'trinken', 'trinkt', 'trinken'], past('trank', 'tranken'), 'getrunken');
 add('helfen', ['helfe', 'hilfst', 'hilft', 'helfen', 'helft', 'helfen'], past('half', 'halfen'), 'geholfen');

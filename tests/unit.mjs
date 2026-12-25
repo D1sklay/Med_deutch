@@ -36,7 +36,7 @@ const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
 const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
-const { getVerbForms, getVerbTranslation, findVerbFormsInText } = await import('../js/data/verb-forms.js');
+const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
 const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
@@ -591,6 +591,19 @@ test('неправильные глаголы распознаются во вс
   assert.equal(getVerbForms('geschehen').present['er/sie/es'], 'geschieht');
   assert.equal(getVerbForms('geschehen').present.ich, null);
   assert.equal(getVerbForms('arbeiten'), null);
+
+  // 1-е лицо единственного числа образуется от основы инфинитива (кроме
+  // модальных): так ловится опечатка вроде «bliebe» вместо «bleibe».
+  const MODAL_VERBS = new Set(['können', 'müssen', 'dürfen', 'sollen', 'wollen', 'wissen', 'tun']);
+  for (const verb of IRREGULAR_VERBS) {
+    const ich = verb.present['ich'];
+    const du = verb.present['du'] || '';
+    if (!ich || MODAL_VERBS.has(verb.infinitive)) continue;
+    const stem = verb.infinitive.replace(/en$/, '');
+    if (!du.startsWith(stem)) continue;
+    assert.ok([`${stem}e`, verb.infinitive.replace(/n$/, '') + 'e'].includes(ich),
+      `${verb.infinitive}: форма ich «${ich}» не от основы инфинитива`);
+  }
 
   const verbsIn = (text) => findVerbFormsInText(text).map((match) => match.verb.infinitive);
   assert.deepEqual(verbsIn('Ich kann gehen'), ['können', 'gehen']);
