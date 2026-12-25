@@ -1432,6 +1432,64 @@ await check('карточки продолжаются с открытого о�
   store.resetAll();
 });
 
+await check('deep links: #lessons/<id> и #dialogues/<id> открывают нужную плитку', async () => {
+  const { LESSONS } = await import(path.join(ROOT, 'js/data/lessons.js'));
+  const { DIALOGUES } = await import(path.join(ROOT, 'js/data/dialogues.js'));
+  const lesson = LESSONS[2];
+  location.hash = `#lessons/${lesson.id}`;
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.innerHTML.includes(lesson.title), `урок ${lesson.id} не открылся по ссылке`);
+  assert.equal(location.hash, `#lessons/${lesson.id}`, 'хэш deep link не сохранился');
+
+  go('dialogues');
+  const dlg = DIALOGUES[1];
+  location.hash = `#dialogues/${dlg.id}`;
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.innerHTML.includes(dlg.title), `диалог ${dlg.id} не открылся по ссылке`);
+
+  // Неизвестный id — обычный список, без падения и без экрана ошибки
+  location.hash = '#lessons/nope-42';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('.lesson-tile'), 'при неизвестном id не показан список уроков');
+  assert.equal(view.querySelector('#retryMode'), null, 'показан экран ошибки');
+
+  // Мусор в хэше не ломает маршрутизацию, а режим без deep link работает как раньше
+  location.hash = '#lessons/__proto__';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.ok(view.querySelector('.lesson-tile'), 'небезопасный id не отфильтрован');
+  location.hash = '#cards/whatever';
+  window.dispatchEvent(new window.Event('hashchange'));
+  assert.equal(location.hash, '#cards/whatever');
+  go('home');
+});
+await check('deep link: копирование ссылки обновляет адрес и не перезапускает урок', async () => {
+  const { parseDeepId, deepLinkURL } = await import(path.join(ROOT, 'js/ui/deep-link.js'));
+  assert.equal(parseDeepId('#lessons/l07', 'lessons'), 'l07');
+  assert.equal(parseDeepId('#dialogues/d03', 'dialogues'), 'd03');
+  assert.equal(parseDeepId('#lessons/l07', 'cards'), '', 'deep link разрешён не для того режима');
+  assert.equal(parseDeepId('#lessons', 'lessons'), '');
+  assert.equal(parseDeepId('#lessons/../etc', 'lessons'), '');
+  assert.equal(parseDeepId('', 'lessons'), '');
+  assert.ok(deepLinkURL('lessons', 'l07').endsWith('#lessons/l07'));
+
+  const { LESSONS } = await import(path.join(ROOT, 'js/data/lessons.js'));
+  const lesson = LESSONS[0];
+  go('lessons');
+  click(`.lesson-tile[data-id="${lesson.id}"]`);
+  assert.ok(view.innerHTML.includes(lesson.title), 'урок не открылся кликом');
+  const toasts = [];
+  const { copyDeepLink: copy } = await import(path.join(ROOT, 'js/ui/deep-link.js'));
+  const url = await copy({ toast: (m) => toasts.push(m) }, 'lessons', lesson.id);
+  assert.ok(url.endsWith(`#lessons/${lesson.id}`), 'неверный адрес ссылки');
+  assert.ok(toasts.length === 1 && toasts[0].includes('#lessons/'), 'ссылка не показана пользователю');
+  // кнопка «Ссылка» в шапке урока обновляет адрес и не перезапускает раздел
+  const btn = view.querySelector('[data-deep-link]');
+  assert.ok(btn, 'в уроке нет кнопки ссылки');
+  btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(location.hash, `#lessons/${lesson.id}`, 'кнопка не обновила адрес');
+  assert.ok(view.innerHTML.includes(lesson.title), 'раздел перерисовался и потерял урок');
+  go('home');
+});
 await check('урок, грамматика и shadowing тоже восстанавливаются', async () => {
   const store = await import('../js/store.js');
   store.resetAll();

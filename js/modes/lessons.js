@@ -4,6 +4,7 @@ import { markDone, isDone, getState, enrollCard, addMistake, clearMistake, getAc
 import { buildQuestions } from '../exercises.js';
 import { esc, entryCardHTML, bindSpeak, bindClickable, progressBar } from '../ui/common.js';
 import { runDrill } from './drill.js';
+import { bindDeepLinkButtons, deepLinkButtonHTML } from '../ui/deep-link.js';
 
 const pluralLessons = (n) => {
   const m10 = n % 10, m100 = n % 100;
@@ -63,7 +64,10 @@ export function renderLessons(root, ctx) {
     const saved = getActiveSession(sessionKey);
     let resumeLessonRequested = false;
     root.innerHTML = `<div class="section" style="max-width:760px;margin:0 auto">
-      <button class="btn sm ghost" id="backLessons">← Все уроки</button>
+      <div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn sm ghost" id="backLessons">← Все уроки</button>
+        ${deepLinkButtonHTML('Ссылка на урок')}
+      </div>
       <div style="margin-top:14px">
         <div class="row"><span class="pill accent">${l.level}</span><span class="pill">${esc(l.track === 'klinik' ? 'Клиника' : l.track === 'alltag' ? 'Быт' : 'Фундамент')}</span></div>
         <h1 style="margin-top:10px">${esc(l.title)}</h1>
@@ -83,6 +87,7 @@ export function renderLessons(root, ctx) {
     </div>`;
     bindSpeak(root, ctx);
     root.querySelector('#backLessons').addEventListener('click', list);
+    bindDeepLinkButtons(root, ctx, 'lessons', l.id);
     root.querySelector('#checkLesson').addEventListener('click', () => {
       if (!entries.length) {
         markDone('doneLessons', l.id);

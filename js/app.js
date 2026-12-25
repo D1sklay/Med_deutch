@@ -3,6 +3,7 @@ import { icon } from './ui/icons.js';
 import { nextThemeId, resolveTheme, themeIcon } from './ui/themes.js';
 import { enhanceSelects, cleanupSelects } from './ui/select.js';
 import { withRenderGuard, renderModeError, modeTitle } from './ui/error-screen.js';
+import { parseDeepId } from './ui/deep-link.js';
 import { cleanupFilters } from './ui/common.js';
 import { primeSpeech, cancelRecognition, getTTSStatus } from './audio.js';
 import { LESSONS } from './data/lessons.js';
@@ -151,12 +152,14 @@ const ctx = {
     worker.postMessage({ type: 'SKIP_WAITING' });
     return true;
   },
-  go: (mode) => {
+  go: (mode, id) => {
     stopSpeaking();
     cancelRecognition();
     const safeMode = VALID_MODES.has(mode) ? mode : 'home';
-    if (location.hash === `#${safeMode}`) render();
-    else location.hash = `#${safeMode}`;
+    // Второй аргумент даёт deep link: #lessons/l07, #dialogues/d03.
+    const target = id ? `#${safeMode}/${id}` : `#${safeMode}`;
+    if (location.hash === target) render();
+    else location.hash = target;
   },
   rerender: () => render(),
   applyTheme: () => {
@@ -282,7 +285,8 @@ function updateBadges() {
 }
 
 function currentMode() {
-  const m = (location.hash || '#home').slice(1);
+  // Хэш может нести deep link (#lessons/l07): режим — часть до слэша.
+  const m = (location.hash || '#home').slice(1).split('/')[0];
   return VALID_MODES.has(m) ? m : 'home';
 }
 
@@ -297,7 +301,14 @@ function render() {
   view.onkeydown = null;
   const mode = currentMode();
   ctx.mode = mode;
-  if (mode !== 'lessons' && mode !== 'dialogues') ctx.pendingTileId = null;
+  if (mode === 'lessons' || mode === 'dialogues') {
+    // Deep link открывает конкретную плитку. Если id в хэше нет, не трогаем
+    // pendingTileId: так работают переходы с дашборда («Продолжить урок»).
+    const deepId = parseDeepId(location.hash, mode);
+    if (deepId) ctx.pendingTileId = deepId;
+  } else {
+    ctx.pendingTileId = null;
+  }
   if (!modeFilters.has(mode)) modeFilters.set(mode, defaultFilter());
   ctx.filter = modeFilters.get(mode);
   updateSpeechStatus();

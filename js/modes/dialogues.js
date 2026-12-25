@@ -4,6 +4,7 @@ import { markDone, isDone, getState, recordAnswer } from '../store.js';
 import { esc, speakBtn, bindSpeak, bindClickable, answerTextHTML } from '../ui/common.js';
 import { checkAnswer, shuffle } from '../answer.js';
 import { beep } from '../audio.js';
+import { bindDeepLinkButtons, deepLinkButtonHTML } from '../ui/deep-link.js';
 
 const WHO = {
   rezeption: 'Регистратура', apotheker: 'Фармацевт', vermieter: 'Арендодатель',
@@ -89,7 +90,10 @@ export function renderDialogues(root, ctx) {
         ? `<button class="btn primary" id="dlgFinish">Завершить диалог</button>` : '';
 
       root.innerHTML = `<div class="section" style="max-width:760px;margin:0 auto">
-        <button class="btn sm ghost" id="backDlg">← Все диалоги</button>
+        <div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm ghost" id="backDlg">← Все диалоги</button>
+          ${deepLinkButtonHTML('Ссылка на диалог')}
+        </div>
         <div style="margin-top:14px"><div class="row"><span class="pill accent">${d.level}</span><span class="pill">${esc(userRole)}</span></div>
         <h1 style="margin-top:8px">${esc(d.title)}</h1>
         <p class="lead">${esc(d.situation)}</p></div>
@@ -102,6 +106,7 @@ export function renderDialogues(root, ctx) {
       </div>`;
       bindSpeak(root, ctx);
       root.querySelector('#backDlg').addEventListener('click', list);
+      bindDeepLinkButtons(root, ctx, 'dialogues', d.id);
 
       const currentLine = d.lines[step];
       // Не откладываем озвучку на setTimeout: на mobile это теряет user gesture.
