@@ -504,6 +504,30 @@ await check('формы глагола явно показывают неста�
   closeVerbForms();
 });
 
+await check('формы глагола: Perfekt показывает верный вспомогательный глагол', async () => {
+  const [{ openVerbForms, closeVerbForms }, { getVerbForms }] = await Promise.all([
+    import('../js/verb-forms.js'),
+    import('../js/data/verb-forms.js'),
+  ]);
+  // stehen / liegen / sitzen — состояния без движения, Perfekt с haben.
+  for (const [verb, participle] of [['stehen', 'gestanden'], ['liegen', 'gelegen'], ['sitzen', 'gesessen']]) {
+    assert.equal(getVerbForms(verb).auxiliary, 'haben', `${verb}: неверный вспомогательный глагол`);
+    openVerbForms(verb);
+    const principal = document.querySelector('.verb-forms-principal')?.textContent || '';
+    assert.match(principal, new RegExp(`Perfekt с haben`), `${verb}: в окне форм нет «Perfekt с haben»`);
+    assert.match(principal, new RegExp(participle), `${verb}: причастие не показано`);
+    closeVerbForms();
+  }
+  // ausziehen двойной: переезд — ist ausgezogen, снятая одежда — hat ausgezogen.
+  const aus = getVerbForms('ausziehen');
+  assert.match(aus.auxiliary, /sein\/haben/, 'ausziehen: потерян двойной вспомогательный глагол');
+  openVerbForms('ausziehen');
+  const principal = document.querySelector('.verb-forms-principal')?.textContent || '';
+  assert.match(principal, /ist ausgezogen/, 'ausziehen: нет варианта с sein');
+  assert.match(principal, /hat ausgezogen/, 'ausziehen: нет варианта с haben');
+  closeVerbForms();
+});
+
 console.log('3. Карточки: направления и клавиатура');
 await check('нет чужих обработчиков клавиш перед карточками', () => { go('cards'); assert.ok(view.querySelector('#startBtn')); key('1'); });
 const setSelect = (sel, value) => {

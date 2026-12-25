@@ -84,7 +84,7 @@ const modalHTML = (forms) => `<div class="verb-forms-backdrop" data-verb-forms-c
     <div class="verb-forms-principal">
       <span>Präteritum: <strong>${esc(firstForm(forms, 'preterite'))}</strong></span>
       <span>Partizip II: <strong>${esc(forms.participle)}</strong></span>
-      <span>Perfekt с <strong>${esc(forms.auxiliary)}</strong></span>
+      <span>${perfektLabel(forms)}</span>
     </div>
     ${thirdPersonHTML(forms)}
     <div class="verb-forms-tables">
@@ -93,6 +93,14 @@ const modalHTML = (forms) => `<div class="verb-forms-backdrop" data-verb-forms-c
     </div>
     ${forms.note ? `<div class="tip">${icon('info', 'tip-ico')} ${esc(forms.note)}</div>` : ''}
   </div>`;
+
+/** Perfekt показывает вспомогательный глагол; у ausziehen их два (ist / hat). */
+const perfektLabel = (forms) => {
+  const aux = String(forms.auxiliary || 'haben');
+  if (!aux.includes('/')) return `Perfekt с <strong>${esc(aux)}</strong>`;
+  const variants = aux.split('/').map((a) => `${a === 'sein' ? 'ist' : 'hat'} ${forms.participle}`);
+  return `Perfekt: <strong>${esc(variants.join(' / '))}</strong>`;
+};
 
 let activeModal = null;
 let activeDocument = null;

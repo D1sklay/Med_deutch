@@ -24,9 +24,11 @@ const PERSON_ENDINGS = Object.freeze({
   present: {
     ich: ['e'],
     du: ['st', 'est'],
-    'er/sie/es': ['t', 'et'],
+    // Сначала -et: у основ на -t/-d (bittet, arbeitet) окончание именно -et,
+    // иначе «bittet» распадается на «bitte» + «t» и сборка даёт «bitteet».
+    'er/sie/es': ['et', 't'],
     wir: ['en', 'n'],
-    ihr: ['t', 'et'],
+    ihr: ['et', 't'],
     'sie/Sie': ['en', 'n'],
   },
   // В прошедшем времени основа уже содержит -t- (hatt-, wurd-, konnt-),

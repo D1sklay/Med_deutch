@@ -70,9 +70,11 @@ add('ziehen', ['ziehe', 'ziehst', 'zieht', 'ziehen', 'zieht', 'ziehen'], past('z
 add('halten', ['halte', 'hältst', 'hält', 'halten', 'haltet', 'halten'], past('hielt', 'hielten', 'hieltst', 'hieltet'), 'gehalten');
 add('verlieren', ['verliere', 'verlierst', 'verliert', 'verlieren', 'verliert', 'verlieren'], past('verlor', 'verloren'), 'verloren');
 add('vergessen', ['vergesse', 'vergisst', 'vergisst', 'vergessen', 'vergesst', 'vergessen'], past('vergaß', 'vergaßen', 'vergaßest', 'vergaßt'), 'vergessen');
-add('stehen', ['stehe', 'stehst', 'steht', 'stehen', 'steht', 'stehen'], past('stand', 'standen', 'standest', 'standet'), 'gestanden', 'sein');
-add('liegen', ['liege', 'liegst', 'liegt', 'liegen', 'liegt', 'liegen'], past('lag', 'lagen'), 'gelegen', 'sein');
-add('sitzen', ['sitze', 'sitzt', 'sitzt', 'sitzen', 'sitzt', 'sitzen'], past('saß', 'saßen', 'saßt', 'saßt'), 'gesessen', 'sein');
+// stehen / liegen / sitzen — состояния без движения: Perfekt с haben
+// (hat gestanden, hat gelegen, hat gesessen), хотя смысл «нахождения» сбивает.
+add('stehen', ['stehe', 'stehst', 'steht', 'stehen', 'steht', 'stehen'], past('stand', 'standen', 'standest', 'standet'), 'gestanden');
+add('liegen', ['liege', 'liegst', 'liegt', 'liegen', 'liegt', 'liegen'], past('lag', 'lagen'), 'gelegen');
+add('sitzen', ['sitze', 'sitzt', 'sitzt', 'sitzen', 'sitzt', 'sitzen'], past('saß', 'saßen', 'saßt', 'saßt'), 'gesessen');
 add('lassen', ['lasse', 'lässt', 'lässt', 'lassen', 'lasst', 'lassen'], past('ließ', 'ließen', 'ließest', 'ließt'), 'gelassen');
 add('schlafen', ['schlafe', 'schläfst', 'schläft', 'schlafen', 'schlaft', 'schlafen'], past('schlief', 'schliefen'), 'geschlafen');
 add('messen', ['messe', 'misst', 'misst', 'messen', 'messt', 'messen'], past('maß', 'maßen', 'maßest', 'maßt'), 'gemessen');
@@ -117,7 +119,8 @@ addSeparable('aufschreiben', 'schreiben', 'auf', 'aufgeschrieben');
 addSeparable('einsehen', 'sehen', 'ein', 'eingesehen');
 addSeparable('durchfahren', 'fahren', 'durch', 'durchgefahren', 'sein');
 addSeparable('ausschließen', 'schließen', 'aus', 'ausgeschlossen');
-addSeparable('ausziehen', 'ziehen', 'aus', 'ausgezogen');
+// ausziehen двойной: переезд — ist ausgezogen, снятая одежда — hat ausgezogen.
+addSeparable('ausziehen', 'ziehen', 'aus', 'ausgezogen', 'sein/haben');
 addSeparable('wehtun', 'tun', 'weh', 'wehgetan');
 addSeparable('leidtun', 'tun', 'leid', 'leidgetan');
 

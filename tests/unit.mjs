@@ -648,6 +648,10 @@ test('окончание отделяется у глаголов корпуса
   assert.deepEqual(splitVerbEnding('gibt'), { stem: 'gib', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('fährt'), { stem: 'fähr', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('nimmt'), { stem: 'nimm', ending: 't', suffix: '' });
+  // Основа на -t: окончание -et, иначе «bittet» → «bitte» + «t» и сборка даёт «bitteet».
+  assert.deepEqual(splitVerbEnding('bittet'), { stem: 'bitt', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('Der Patient bittet um Hilfe.'.split(' ')[2]), { stem: 'bitt', ending: 'et', suffix: '' });
+  assert.deepEqual(splitVerbEnding('antwortet'), { stem: 'antwort', ending: 'et', suffix: '' });
   assert.deepEqual(splitVerbEnding('hatte'), { stem: 'hatt', ending: 'e', suffix: '' });
   assert.deepEqual(splitVerbEnding('hatten'), { stem: 'hatt', ending: 'en', suffix: '' });
   assert.deepEqual(splitVerbEnding('wurde'), { stem: 'wurd', ending: 'e', suffix: '' });
