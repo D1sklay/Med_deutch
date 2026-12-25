@@ -432,7 +432,10 @@ export function grammarHintFor(text, entry = null) {
     return index + 1 < tokens.length
       && isKnownNounSubject(lower[index], lower[index + 1]);
   });
-  if (subjectWords && !hasLaterNounSubject) {
+  // После вынесенного дополнения подлежащее часто стоит сразу после глагола:
+  // «Das Ticket können Sie …», «Die Drainage entfernen wir …».
+  const hasImmediateSubjectPronoun = subjectWords && SUBJECT_PRONOUNS.has(lower[3]);
+  if (subjectWords && !hasLaterNounSubject && !hasImmediateSubjectPronoun) {
     if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
       && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4
       && verifiedVerbAt(2) && !/^[A-ZÄÖÜ]/.test(words[2] || '')

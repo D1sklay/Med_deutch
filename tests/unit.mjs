@@ -580,7 +580,12 @@ test('grammarHintFor распознаёт регулярные и коротки
     assert.equal(grammarHintFor(text).verbIndex, 2, text);
   }
   assert.equal(grammarHintFor('Mein Unbekannt ist hier.').verb, undefined);
-  for (const text of ['Den Patienten untersucht der Arzt.', 'Die Frau sieht der Arzt.']) {
+  for (const text of [
+    'Den Patienten untersucht der Arzt.',
+    'Die Frau sieht der Arzt.',
+    'Das Ticket können Sie am Automaten kaufen.',
+    'Die Drainage entfernen wir morgen.',
+  ]) {
     assert.equal(grammarHintFor(text).verb, undefined, `вынесенная группа не объявлена подлежащим: ${text}`);
   }
 });
