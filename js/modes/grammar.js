@@ -52,11 +52,11 @@ export function renderGrammar(root, ctx) {
     bindSpeak(root, ctx);
     root.querySelectorAll('[data-rule]').forEach((b) => b.addEventListener('click', () => {
       const r = GRAMMAR_RULES.find((x) => x.id === b.dataset.rule);
-      if (r) startGen(() => ruleQuestions(r), r.title);
+      if (r) startGen(() => ruleQuestions(r), r.title, false, r);
     }));
     root.querySelectorAll('[data-resume-rule]').forEach((b) => b.addEventListener('click', () => {
       const r = GRAMMAR_RULES.find((x) => x.id === b.dataset.resumeRule);
-      if (r) startGen(() => ruleQuestions(r), r.title, true);
+      if (r) startGen(() => ruleQuestions(r), r.title, true, r);
     }));
     root.querySelector('#resumeAllRules')?.addEventListener('click', () => {
       startGen(() => mixedQuestions(), 'Грамматика · смешанно', true);
@@ -111,13 +111,19 @@ export function renderGrammar(root, ctx) {
     </div>`;
   }
 
-  function startGen(makeQs, title, resume = false) {
+  // Письменное объяснение правила держим под рукой и во время тренировки:
+  // свёрнутый блок можно открыть, не выходя из упражнения.
+  function startGen(makeQs, title, resume = false, rule = null) {
+    const note = rule
+      ? { title: `Правило: ${rule.title}`, html: `${answerTextHTML(rule.rule)}${rule.examples?.length ? `<div class="q-note__examples">${rule.examples.slice(0, 3).map(([de, ru]) => `<div><strong>${answerTextHTML(de)}</strong> — ${esc(ru)}</div>`).join('')}</div>` : ''}` }
+      : null;
     const run = () => runDrill(root, ctx, {
       questions: makeQs(),
       mode: 'grammar',
       sessionKey: grammarSessionKey(title),
       resume,
       title,
+      note,
       subtitle: 'Выберите правильную форму — объяснение появится после ответа',
       scheduleSrs: true,
       backLabel: 'К правилам',

@@ -545,12 +545,79 @@ await check('клавиши Пробел / Enter / 1–4 работают в с�
 });
 
 console.log('4. Остальные сценарии');
-await check('уроки: открытие и проверка', () => {
+await check('уроки: знакомство со словом и примером, затем вопрос с подсказкой', () => {
   go('lessons');
   click('.lesson-tile');
-  click('#checkLesson');
-  assert.ok(view.querySelector('[data-opt]'));
+  assert.ok(view.querySelector('#startLesson'), 'нет кнопки «Начать урок»');
+  click('#startLesson');
+  // Шаг 1: слово с переводом и примером — вопросов здесь быть не должно.
+  assert.ok(view.textContent.includes('Знакомство'), 'не показан шаг знакомства');
+  assert.ok(view.querySelector('.word-de'), 'в знакомстве нет немецкого слова');
+  assert.ok(view.querySelector('.word-ru'), 'в знакомстве нет перевода');
+  assert.ok(view.querySelector('.example .de'), 'в знакомстве нет примера');
+  assert.ok(!view.querySelector('[data-opt]'), 'вопрос показан до знакомства со словом');
+  let steps = 0;
+  while (view.querySelector('#nextWord')) {
+    click('#nextWord');
+    assert.ok(++steps < 60, 'знакомство не заканчивается');
+  }
+  // Шаг 2: вопрос по каждому слову, но с карточкой-подсказкой перед вопросом.
+  assert.ok(view.querySelector('[data-opt]'), 'после знакомства нет вопроса');
+  assert.ok(view.querySelector('.q-hint-card'), 'перед вопросом нет подсказки со словом');
+  assert.ok(view.querySelector('.q-hint-card .example'), 'в подсказке нет примера');
 });
+await check('урок: контроль без подсказок повторяет вопрос до верного ответа', async () => {
+  const { LESSONS } = await import(path.join(ROOT, 'js/data/lessons.js'));
+  const { getEntry } = await import(path.join(ROOT, 'js/data/index.js'));
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  const lesson = LESSONS[0];
+  const entries = lesson.items.map((id) => getEntry(id)).filter(Boolean);
+  go('lessons');
+  click(`.lesson-tile[data-id="${lesson.id}"]`);
+  click('#startLesson');
+  while (view.querySelector('#nextWord')) click('#nextWord');
+
+  // Отработка: отвечаем любым вариантом, чтобы дойти до контроля.
+  let guard = 0;
+  while (!/Контроль/.test(view.querySelector('h1')?.textContent || '')) {
+    assert.ok(++guard < 120, 'отработка не доходит до контроля');
+    if (view.querySelector('#nextBtn')) {
+      click('#nextBtn');
+      continue;
+    }
+    const opt = view.querySelector('[data-opt]');
+    assert.ok(opt, 'в отработке нет вопроса');
+    opt.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  assert.ok(!view.querySelector('.q-hint-card'), 'в контроле осталась подсказка перед вопросом');
+
+  // Контроль: первый ответ намеренно неверный, дальше — верные.
+  const asked = [];
+  let wrongOnce = false, attempts = 0;
+  while (!view.querySelector('#nextLessonBtn')) {
+    assert.ok(++attempts < 200, 'контроль не заканчивается');
+    const prompt = (view.querySelector('.q-prompt')?.textContent || '').trim();
+    const ru = prompt.replace(/^Как по-немецки:\s*/, '').trim();
+    const entry = entries.find((e) => e.ru === ru);
+    assert.ok(entry, `не удалось определить слово по вопросу «${prompt}»`);
+    asked.push(entry.id);
+    const opts = [...view.querySelectorAll('[data-opt]')];
+    const right = opts.find((o) => o.dataset.opt === entry.de);
+    // Первый ответ намеренно неверный: вопрос должен вернуться в очередь.
+    const deliberate = !wrongOnce;
+    wrongOnce = true;
+    const target = deliberate ? opts.find((o) => o.dataset.opt !== entry.de) : right;
+    assert.ok(target, 'нет нужного варианта ответа в контроле');
+    target.dispatchEvent(new window.Event('click', { bubbles: true }));
+    if (view.querySelector('#nextBtn')) click('#nextBtn');
+  }
+  assert.ok(view.querySelector('#nextLessonBtn'), 'контроль не дошёл до финала');
+  assert.ok(asked.length > entries.length, 'вопрос с ошибкой не вернулся в очередь');
+  assert.equal(new Set(asked).size, entries.length, 'спросили не каждое слово урока');
+  assert.ok(store.isDone('doneLessons', lesson.id), 'урок не отмечен пройденным');
+});
+
 await check('диалоги: выбор реплики и разбор', () => {
   go('dialogues');
   click('.dlg-tile');
@@ -643,6 +710,17 @@ await check('грамматика: промах уходит в журнал п�
   assert.equal(store.getGrammarMistakes().g_sein, undefined, 'верный ответ не убрал промах из журнала');
   rightHost.remove();
   store.resetAll();
+});
+await check('грамматика: письменное объяснение правила под рукой во время тренировки', () => {
+  go('grammar');
+  const ruleCard = view.querySelector('[data-rule]');
+  assert.ok(ruleCard, 'нет кнопки правила');
+  ruleCard.dispatchEvent(new window.Event('click', { bubbles: true }));
+  const note = view.querySelector('.q-note');
+  assert.ok(note, 'во время тренировки нет блока с объяснением правила');
+  assert.match(note.querySelector('summary')?.textContent || '', /Правило:/, 'в заголовке нет названия правила');
+  assert.ok((note.querySelector('.q-note__body')?.textContent || '').length > 40, 'объяснение пустое');
+  go('home');
 });
 await check('грамматика: журнал ошибок виден в списке правил и запускает разбор', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
@@ -1789,13 +1867,15 @@ await check('урок, грамматика и shadowing тоже восстан
   store.resetAll();
   go('lessons');
   click('.lesson-tile');
-  click('#checkLesson');
+  click('#startLesson');
+  while (view.querySelector('#nextWord')) click('#nextWord');
   assert.ok(view.querySelector('[data-opt]'));
   go('home');
   go('lessons');
   click('.lesson-tile');
   click('#resumeLessonBtn');
   assert.ok(view.querySelector('[data-opt]'), 'урок не восстановился');
+  assert.ok(view.querySelector('.q-hint-card'), 'восстановленная отработка потеряла подсказку');
 
   store.resetAll();
   go('grammar');

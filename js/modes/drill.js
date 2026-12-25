@@ -3,7 +3,7 @@ import { checkPluralAnswer } from '../plural.js';
 import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
-import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
+import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
 import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
@@ -140,7 +140,7 @@ export function runDrill(root, ctx, cfg) {
     keyHandler = null;
   };
 
-  const total = questions.length;
+  let total = questions.length;
   if (idx >= total) return finish();
 
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
@@ -287,9 +287,17 @@ export function runDrill(root, ctx, cfg) {
       </div>
       ${total <= 20 && !timed ? `<div class="dot-grid">${questions.map((_, i) =>
         `<span class="dot${i === idx ? ' now' : i < idx ? ' on' : ''}">${i + 1}</span>`).join('')}</div>` : ''}
+      ${cfg.note ? `<details class="q-note"${cfg.note.open ? ' open' : ''}>
+        <summary>${esc(cfg.note.title || 'Объяснение')}</summary>
+        <div class="q-note__body">${cfg.note.html || esc(cfg.note.text || '')}</div>
+      </details>` : ''}
       ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100, `Вопрос ${idx + 1} из ${total}`)}
       <div class="card q-card" id="qCard" style="margin-top:16px" tabindex="-1" aria-live="off">
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
+        ${cfg.showEntryCard && q.entry ? `<div class="q-hint-card" style="margin-bottom:14px">
+          <div class="small muted" style="margin-bottom:6px">Слово и пример — подсказка перед вопросом</div>
+          ${entryCardHTML(q.entry, ctx, { showTopic: false })}
+        </div>` : ''}
         <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
         ${q.sub ? `<div class="q-sub">${esc(q.sub)}</div>` : ''}
         ${body}
@@ -538,6 +546,12 @@ export function runDrill(root, ctx, cfg) {
         if (q.entryId) addMistake(q.entryId, mode);
         if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
         if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
+        // «До правильного ответа»: вопрос возвращается в конец очереди, пока
+        // пользователь не ответит верно. Ограничение — предел сохранения.
+        if (cfg.repeatUntilCorrect && questions.length < 200) {
+          questions.push(q);
+          total = questions.length;
+        }
       }
       mistakes.push(q.entry
         ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
