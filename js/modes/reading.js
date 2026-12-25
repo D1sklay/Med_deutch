@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
 import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake } from '../store.js';
-import { esc, deHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
+import { esc, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
 
 function buildLookup(entries, text) {
   const map = {};
@@ -117,7 +117,7 @@ export function renderReading(root, ctx) {
         return `<button class="opt${extra}" data-qo="${i}"${qAnswered ? ' disabled' : ''}><span class="kbd">${i + 1}</span> &nbsp;${esc(o)}</button>`;
       }).join('') : '';
       const qFbHTML = (q && qAnswered) ? `<div class="feedback ${qPicked === q.correct ? 'ok' : 'bad'}">
-        <strong>${qPicked === q.correct ? '✓ Верно' : `✕ Правильно: ${esc(q.options[q.correct])}`}</strong>
+        <strong>${qPicked === q.correct ? `✓ Верно: ${answerTextHTML(q.options[q.correct])}` : `✕ Правильно: ${answerTextHTML(q.options[q.correct])}`}</strong>
         <div style="margin-top:10px"><button class="btn primary sm" id="qNext">${qi + 1 < t.questions.length ? 'Следующий вопрос ↵' : 'Завершить ↵'}</button></div>
       </div>` : '';
 
@@ -137,11 +137,11 @@ export function renderReading(root, ctx) {
         </div>
         ${glossEntry ? `<div class="gloss" style="margin-top:14px">
           <div class="row between"><div>
-            <div class="word-de">${deHTML(glossEntry)}</div>
+            <div class="word-de">${entryWordHTML(glossEntry)}</div>
             <div class="word-ru">${esc(glossEntry.ru)}</div>
             ${glossEntry.plural && glossEntry.plural !== '-' ? `<div class="small muted">мн.: die ${esc(glossEntry.plural)}</div>` : ''}
           </div><div class="row">${speakBtn(glossEntry.de, ctx)}<button class="btn sm primary" id="addCardBtn">+ В повторение</button></div></div>
-          ${glossEntry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${esc(glossEntry.tip)}</div>` : ''}
+          ${glossEntry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(glossEntry.tip)}</div>` : ''}
         </div>` : ''}
         ${q ? `<div class="card" style="margin-top:16px">
           <div class="row between"><strong>Вопрос ${qi + 1} из ${t.questions.length}</strong><span class="pill">${qCorrect} ✓</span></div>

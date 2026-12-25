@@ -21,6 +21,7 @@ import { renderGrammar } from './modes/grammar.js';
 import { renderReading } from './modes/reading.js';
 import { renderDictionary } from './modes/dictionary.js';
 import { renderSettings } from './modes/settings.js';
+import { initVerbForms, closeVerbForms } from './verb-forms.js';
 
 const NAV = [
   { group: 'Старт', items: [
@@ -283,6 +284,7 @@ function currentMode() {
 }
 
 function render() {
+  closeVerbForms();
   stopSpeaking();
   cancelRecognition();
   ctx.cleanup?.();
@@ -337,6 +339,7 @@ document.addEventListener('visibilitychange', (event) => {
 });
 refreshKnownWords();
 buildNav();
+initVerbForms();
 render();
 if (typeof MutationObserver !== 'undefined') {
   // Подхватываем только новые неулучшенные select'ы, объединяя мутации в один кадр rAF.

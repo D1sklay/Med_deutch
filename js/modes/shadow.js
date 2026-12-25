@@ -1,4 +1,4 @@
-import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar, answerTextHTML } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
 import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, beep, stopSpeaking } from '../audio.js';
@@ -84,7 +84,7 @@ function start(root, ctx, items, backFn) {
       </div>
       ${progressBar((i / items.length) * 100)}
       <div class="card q-card" style="margin-top:16px">
-        <div class="q-prompt" style="font-size:24px">${esc(item.text)}</div>
+        <div class="q-prompt" style="font-size:24px">${answerTextHTML(item.text)}</div>
         <div class="q-sub">${esc(item.ru)}</div>
         <div class="row" style="justify-content:center">
           ${speakBtn(item.text, ctx, { slow: true, label: `${icon('volume')} Медленно`, title: 'Медленно' })}
@@ -132,7 +132,7 @@ function start(root, ctx, items, backFn) {
         comparing = false;
         const res = compareSpoken(item.text, heard);
         lastResult = res;
-        const words = res.words.map((w) => `<span class="${w.ok ? '' : 'bad'}" style="${w.ok ? 'color:var(--ok)' : ''}">${esc(w.word)}</span>`).join(' ');
+        const words = res.words.map((w) => `<span class="${w.ok ? '' : 'bad'}" style="${w.ok ? 'color:var(--ok)' : ''}">${answerTextHTML(w.word)}</span>`).join(' ');
         const resBox = root.querySelector('#micResult');
         if (resBox) {
           resBox.innerHTML = `<div class="feedback ${res.score >= 70 ? 'ok' : 'bad'}">

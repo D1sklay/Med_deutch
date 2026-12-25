@@ -1,6 +1,6 @@
 import { GRAMMAR_RULES } from '../data/grammar.js';
 import { icon } from '../ui/icons.js';
-import { esc, speakBtn, bindSpeak } from '../ui/common.js';
+import { esc, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
 import { runDrill } from './drill.js';
 
 const pluralRu = (n, one, few, many) => {
@@ -24,8 +24,8 @@ export function renderGrammar(root, ctx) {
       <div class="grid cols2">${GRAMMAR_RULES.map((r) => `<div class="card">
         <div class="row between"><span class="pill accent">${r.level}</span><span class="small muted">${pluralRu(r.examples.length, 'пример', 'примера', 'примеров')}</span></div>
         <h3 style="margin-top:10px">${esc(r.title)}</h3>
-        <p class="small muted" style="margin:0 0 10px">${esc(r.rule)}</p>
-        <div class="tiny">${r.examples.map(([de, ru]) => `<div><strong>${esc(de)}</strong> — ${esc(ru)} ${speakBtn(de, ctx)}</div>`).join('')}</div>
+        <p class="small muted" style="margin:0 0 10px">${answerTextHTML(r.rule)}</p>
+        <div class="tiny">${r.examples.map(([de, ru]) => `<div><strong>${answerTextHTML(de)}</strong> — ${esc(ru)} ${speakBtn(de, ctx)}</div>`).join('')}</div>
         <button class="btn sm block" data-rule="${r.id}" style="margin-top:14px">Тренировать правило</button>
       </div>`).join('')}</div>
     </div>`;
