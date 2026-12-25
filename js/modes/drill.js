@@ -108,7 +108,15 @@ export function runDrill(root, ctx, cfg) {
   // такой результат нельзя сравнивать с честным рекордом за 60 секунд.
   const resumedTimed = Boolean(restored?.timed);
   let pendingRestore = restoredAnswer;
-  let lastAnswer = null;
+  // Разбор уже отвеченного вопроса остаётся в lastAnswer, иначе persist()
+  // записывал null, и следующее восстановление считало вопрос неотвеченным
+  // (idx++ пропускал его, а сохранение оставалось locked без разбора).
+  let lastAnswer = restoredAnswer;
+  // Черновик «Сборки фразы», не доведённый до «Проверить»: выбранные слова и
+  // вписанные окончания тоже нужно вернуть, а не только для отвеченного вопроса.
+  const restoredDraft = restored && !restored.locked && Array.isArray(restored.buildUsedIdx) && restored.buildUsedIdx.length
+    ? { questionIndex: restored.idx, usedIdx: restored.buildUsedIdx, endings: restored.buildEndings || [] }
+    : null;
   let mistakes = restored ? restored.mistakes : [];
   let timeLeft = restored?.timed ? restored.timeLeft : seconds;
   let timer = null, endsAt = 0, finished = false;
@@ -203,6 +211,7 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
     locked = false;
+    lastAnswer = null;
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
@@ -221,6 +230,13 @@ export function runDrill(root, ctx, cfg) {
         .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
       buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
       buildEndings = buildUsedIdx.map((_, pos) => String(pendingRestore.buildEndings[pos] || ''));
+    } else if (restoredDraft && idx === restoredDraft.questionIndex && q.kind === 'build') {
+      // Недовведённая сборка: возвращаем черновик, чтобы «Продолжить» не
+      // начинало фразу с пустого слота.
+      buildUsedIdx = restoredDraft.usedIdx
+        .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
+      buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+      buildEndings = buildUsedIdx.map((_, pos) => String(restoredDraft.endings[pos] || ''));
     }
 
     let body = '';
@@ -375,6 +391,9 @@ export function runDrill(root, ctx, cfg) {
     if (pendingRestore) {
       const pending = pendingRestore;
       pendingRestore = null;
+      // lastAnswer восстанавливаем до persist(): иначе сохранение теряло разбор
+      // и следующее «Продолжить» пропускало вопрос.
+      lastAnswer = { typed: pending.typed, ok: pending.ok };
       const restoredPlural = q.kind === 'plural' && q.entry ? checkPluralAnswer(pending.typed, q.entry) : null;
       renderAnswerState(pending.typed, pending.ok, restoredPlural);
     }

@@ -1462,6 +1462,53 @@ await check('повреждённая своя карточка не роняе�
   store.resetAll();
   go('home');
 });
+await check('продолжение тренировки дважды: разбор не теряется, вопрос не пропускается', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  const entry = Object.values(BY_ID)[0];
+  const q = { kind: 'type', prompt: entry.de, answer: entry.de, entryId: entry.id };
+  const session = { kind: 'drill', mode: 'typing', title: 'Ввод с клавиатуры', subtitle: '', questions: [q],
+    idx: 0, correct: 1, answered: 1, mistakes: [], locked: true, lastAnswer: { typed: entry.de, ok: true },
+    scheduleSrs: false, backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60, buildUsedIdx: [], buildEndings: [] };
+  store.saveActiveSession('drill:typing', session);
+  go('typing');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#nextBtn'), 'первое продолжение не показало разбор');
+  go('home');
+  const saved = store.getActiveSession('drill:typing');
+  assert.ok(saved?.lastAnswer?.ok, 'разбор потерялся при уходе из раздела');
+  assert.equal(saved.idx, 0, 'индекс сдвинулся без ответа');
+  go('typing');
+  click('#resumeBtn');
+  assert.equal(view.querySelector('#retryMode'), null, 'экран ошибки после второго продолжения');
+  assert.ok(view.querySelector('#nextBtn'), 'второе продолжение потеряло разбор');
+  assert.equal(store.getActiveSession('drill:typing')?.idx, 0, 'второе продолжение пропустило вопрос');
+  store.resetAll();
+  go('home');
+});
+await check('продолжение сборки фразы возвращает недовведённый черновик', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  const entry = Object.values(BY_ID).find((e) => e.ex && e.ex.de.split(' ').length >= 4) || Object.values(BY_ID)[0];
+  const answer = entry.ex ? entry.ex.de : entry.de;
+  const tokens = answer.split(/\s+/);
+  store.saveActiveSession('drill:build', {
+    kind: 'drill', mode: 'build', title: 'Сборка фразы', subtitle: '',
+    questions: [{ kind: 'build', prompt: '', answer, tokens, entryId: entry.id }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: false,
+    backLabel: 'Назад', timed: false, seconds: 60, timeLeft: 60,
+    buildUsedIdx: [1], buildEndings: [''],
+  });
+  go('build');
+  click('#resumeBtn');
+  const slot = view.querySelector('#slot');
+  assert.ok(slot, 'слот сборки не отрисован');
+  assert.ok(slot.textContent.includes(tokens[1]), `черновик не восстановлен: «${slot.textContent.trim()}»`);
+  store.resetAll();
+  go('home');
+});
 await check('карточки: устаревшая сессия очищается, а не оставляет пустой экран', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   store.resetAll();
