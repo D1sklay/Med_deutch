@@ -2,6 +2,7 @@
   "name": "deutsch-klinik",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Личный офлайн-тренажёр бытового и медицинского немецкого (A0–A2)",
   "scripts": {
