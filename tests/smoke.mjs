@@ -57,6 +57,14 @@ const go = (mode) => {
   assert.ok(view.innerHTML.trim().length > 100, `пустой экран: ${mode}`);
 };
 
+/** Вписывает окончания во все поля сборки фразы (проверка блокируется, пока они пусты). */
+const fillEndings = (value = 'e') => {
+  for (const input of [...view.querySelectorAll('[data-ending-pos]')]) {
+    input.value = value;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
+};
+
 console.log('1. Все разделы навигации');
 const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build',
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
@@ -78,6 +86,7 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
       assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
     } else if (view.querySelector('[data-ti]')) {
       click('[data-ti]');
+      fillEndings();
       click('#checkBtn');
       assert.ok(view.querySelector('#feedbackSlot .feedback'), 'нет обратной связи');
     }
@@ -168,6 +177,64 @@ await check('сборка фразы: конечный знак отдельно
   host.remove();
 });
 
+await check('сборка фразы: глагол ставится основой, окончание вписывает пользователь', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const answer = 'Ich verstehe nicht.';
+  const question = () => ({
+    kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,
+    tokens: ['nicht', 'verstehe', 'Ich'],
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const toasts = [];
+  const ctx = {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: (message) => toasts.push(message), getEntry: () => null,
+  };
+  runDrill(host, ctx, { mode: 'build', title: 'Сборка фразы', persist: false, questions: [question(), question()] });
+
+  const tokens = () => [...host.querySelectorAll('#tokens [data-ti]')];
+  const byText = (text) => tokens().find((button) => button.textContent.replace(/…/g, '').startsWith(text));
+  const press = (element) => element.dispatchEvent(new window.Event('click', { bubbles: true }));
+  const typeEnding = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+
+  const verb = byText('versteh');
+  assert.ok(verb, 'глагол потерялся в наборе слов');
+  assert.equal([...tokens()].some((button) => button.textContent === 'verstehe'), false, 'глагол остался в полной форме');
+  assert.match(verb.textContent, /versteh.*…/, 'глагол не отмечен как незаконченный');
+  assert.match(host.querySelector('#slot').textContent, /впишите/);
+
+  press(byText('Ich'));
+  press(verb);
+  const endingInput = host.querySelector('[data-ending-pos]');
+  assert.ok(endingInput, 'нет поля для окончания глагола');
+  press(byText('nicht'));
+
+  press(host.querySelector('#checkBtn'));
+  assert.equal(host.querySelector('#feedbackSlot .feedback'), null, 'сборка проверена без окончания');
+  assert.ok(toasts.some((message) => /окончание/i.test(message)), 'нет подсказки вписать окончание');
+
+  typeEnding(endingInput, 'e');
+  press(host.querySelector('#checkBtn'));
+  const okFeedback = host.querySelector('#feedbackSlot .feedback');
+  assert.ok(okFeedback && okFeedback.classList.contains('ok'), 'верная основа и окончание не засчитаны');
+  assert.ok(host.querySelector('.ending-field.correct'), 'правильное окончание не отмечено');
+
+  press(host.querySelector('#nextBtn'));
+  press(byText('Ich'));
+  press(byText('versteh'));
+  press(byText('nicht'));
+  typeEnding(host.querySelector('[data-ending-pos]'), 'st');
+  press(host.querySelector('#checkBtn'));
+  const badFeedback = host.querySelector('#feedbackSlot .feedback');
+  assert.ok(badFeedback && badFeedback.classList.contains('bad'), 'неверное окончание засчитано как верное');
+  assert.ok(host.querySelector('.ending-field.wrong'), 'неверное окончание не отмечено');
+  host.remove();
+});
+
 await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
   const [{ runDrill }, { grammarHintFor }] = await Promise.all([
     import('../js/modes/drill.js'),
@@ -229,7 +296,14 @@ await check('сборка фразы: грамматическая подска�
       token.dispatchEvent(new window.Event('click', { bubbles: true }));
     }
   };
+  const typeEndings = (value = 'e') => {
+    for (const input of [...host.querySelectorAll('[data-ending-pos]')]) {
+      input.value = value;
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    }
+  };
   chooseAll();
+  typeEndings();
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   const feedback = host.querySelector('#feedbackSlot .feedback.bad');
   assert.ok(feedback, 'ошибка сборки не показала блок обратной связи');
@@ -248,6 +322,7 @@ await check('сборка фразы: грамматическая подска�
   host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка появилась до ответа');
   chooseAll();
+  typeEndings();
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильная сборка не засчитана');
   assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка показалась после правильного ответа');

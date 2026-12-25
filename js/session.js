@@ -146,6 +146,11 @@ export function sanitizeSession(raw) {
     clean.buildUsedIdx = Array.isArray(raw.buildUsedIdx)
       ? raw.buildUsedIdx.slice(0, 200).map((item) => count(item, -1)).filter((item) => item >= 0)
       : [];
+    // Вписанные окончания хранятся по позициям слов, поэтому пустые
+    // значения остаются на своих местах.
+    clean.buildEndings = Array.isArray(raw.buildEndings)
+      ? raw.buildEndings.slice(0, 200).map((item) => text(item, 32))
+      : [];
     clean.scheduleSrs = Boolean(raw.scheduleSrs);
     clean.timed = Boolean(raw.timed);
     clean.seconds = Math.max(1, Math.min(3600, count(raw.seconds, 60)));

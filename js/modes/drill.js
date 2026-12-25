@@ -7,6 +7,7 @@ import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/com
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
 import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
+import { analyzeBuildTokens, composeBuildWord, hasVerbEndings } from '../verb-endings.js';
 import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
@@ -79,6 +80,7 @@ export function runDrill(root, ctx, cfg) {
       typed: String(restored.lastAnswer.typed || ''),
       ok: Boolean(restored.lastAnswer.ok),
       buildUsedIdx: Array.isArray(restored.buildUsedIdx) ? restored.buildUsedIdx : [],
+      buildEndings: Array.isArray(restored.buildEndings) ? restored.buildEndings : [],
     }
     : null;
   // Старые сохранения (без lastAnswer) пропускают уже отвеченный вопрос.
@@ -93,6 +95,8 @@ export function runDrill(root, ctx, cfg) {
   let timer = null, endsAt = 0, finished = false;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
   let buildPunctuation = '', buildPunctuationSeparator = '';
+  // Разбор токенов на основу и окончание плюс то, что пользователь вписал сам.
+  let buildSplits = [], buildEndings = [];
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -123,7 +127,7 @@ export function runDrill(root, ctx, cfg) {
     saveActiveSession(sessionKey, {
       kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
       idx, correct, answered, mistakes, locked, scheduleSrs, backLabel,
-      timed, seconds, timeLeft, lastAnswer, buildUsedIdx,
+      timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings,
     });
   }
 
@@ -187,14 +191,17 @@ export function runDrill(root, ctx, cfg) {
     buildTokens = q.kind === 'build' ? normalizeBuildTokens(q.tokens, q.answer) : [];
     buildPunctuation = buildParts?.punctuation || '';
     buildPunctuationSeparator = buildParts?.separator || '';
+    buildSplits = q.kind === 'build' ? analyzeBuildTokens(buildTokens) : [];
     buildUsed = [];
     buildUsedIdx = [];
+    buildEndings = [];
     if (pendingRestore && q.kind === 'build') {
       // Возвращаем уже собранную фразу: разбор должен выглядеть так же, как
       // до ухода из раздела.
       buildUsedIdx = pendingRestore.buildUsedIdx
         .filter((tokenIndex) => Number.isInteger(tokenIndex) && tokenIndex >= 0 && tokenIndex < buildTokens.length);
       buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
+      buildEndings = buildUsedIdx.map((_, pos) => String(pendingRestore.buildEndings[pos] || ''));
     }
 
     let body = '';
@@ -204,7 +211,12 @@ export function runDrill(root, ctx, cfg) {
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
       body = `<div class="answer-slot build-slot" id="slot"></div>
-        <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
+        <div class="tokens" id="tokens">${buildTokens.map((t, i) => {
+          const split = buildSplits[i];
+          return split
+            ? `<button class="token token--verb" data-ti="${i}" aria-label="${esc(split.stem)} — впишите окончание">${esc(split.stem)}<span class="token-ellipsis" aria-hidden="true">…</span></button>`
+            : `<button class="token" data-ti="${i}">${esc(t)}</button>`;
+        }).join('')}</div>
         <div class="row center" style="justify-content:center">
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
           <button class="btn primary" id="checkBtn">Проверить ↵</button>
@@ -291,16 +303,19 @@ export function runDrill(root, ctx, cfg) {
         if (b.classList.contains('used')) return;
         buildUsed.push(buildTokens[i]);
         buildUsedIdx.push(i);
-        b.classList.add('used');
+        buildEndings.push('');
         renderSlot();
+        // Ставим курсор в поле окончания: так его можно вписать, не целясь мышью.
+        if (buildSplits[i]) root.querySelector(`[data-ending-pos="${buildUsed.length - 1}"]`)?.focus();
       }));
       root.querySelector('#clearSlot')?.addEventListener('click', () => {
         buildUsed = [];
         buildUsedIdx = [];
+        buildEndings = [];
         root.querySelectorAll('[data-ti]').forEach((b) => b.classList.remove('used'));
         renderSlot();
       });
-      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(composeBuildText(buildUsed, buildPunctuation, buildPunctuationSeparator)));
+      root.querySelector('#checkBtn')?.addEventListener('click', submitBuild);
     } else {
       root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
@@ -347,27 +362,86 @@ export function runDrill(root, ctx, cfg) {
   function renderSlot() {
     const slot = root.querySelector('#slot');
     if (!slot) return;
-    const wordsHTML = buildUsed.map((t, pos) =>
-      `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('');
+    root.querySelectorAll('#tokens [data-ti]').forEach((b) => {
+      b.classList.toggle('used', buildUsedIdx.includes(+b.dataset.ti));
+    });
+    const wordsHTML = buildUsed.map((t, pos) => {
+      const split = buildSplits[buildUsedIdx[pos]];
+      if (!split) {
+        return `<button class="token" data-slot-pos="${pos}" title="Убрать слово"${locked ? ' disabled' : ''}>${esc(t)}</button>`;
+      }
+      const typed = String(buildEndings[pos] || '');
+      const mark = locked ? (typed.toLowerCase() === split.ending.toLowerCase() ? ' correct' : ' wrong') : '';
+      return `<span class="build-word">
+        <button class="token token--stem" data-slot-pos="${pos}" title="Убрать основу"${locked ? ' disabled' : ''}>${esc(split.stem)}</button>
+        <span class="ending-field${mark}">
+          <input class="ending-input" data-ending-pos="${pos}" type="text" value="${esc(typed)}"
+            placeholder="${'·'.repeat(split.ending.length)}" maxlength="${split.ending.length + 2}"
+            aria-label="Окончание глагола «${esc(split.stem)}»" autocomplete="off" autocorrect="off"
+            autocapitalize="off" spellcheck="false"${locked ? ' disabled' : ''}>
+          ${split.suffix ? `<span class="ending-suffix">${esc(split.suffix)}</span>` : ''}
+        </span>
+      </span>`;
+    }).join('');
     const punctuationHTML = buildPunctuation
       ? `<span class="build-punctuation" data-build-punctuation title="Конечный знак уже добавлен" aria-label="Конечный знак препинания: ${esc(buildPunctuation)}">${esc(buildPunctuation)}</span>`
       : '';
-    const hint = buildPunctuation
-      ? 'Соберите слова · конечный знак уже добавлен'
-      : 'Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его';
-    slot.innerHTML = `${buildUsed.length ? '' : `<span class="small muted build-slot-hint">${hint}</span>`}
+    const hints = [];
+    if (buildPunctuation) hints.push('конечный знак уже добавлен');
+    if (hasVerbEndings(buildSplits)) hints.push('глаголы ставятся без окончания — впишите его');
+    const hint = buildUsed.length
+      ? ''
+      : hints.length
+        ? `Соберите слова · ${hints.join(' · ')}`
+        : 'Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его';
+    slot.innerHTML = `${hint ? `<span class="small muted build-slot-hint">${hint}</span>` : ''}
       <div class="build-answer-line">${wordsHTML}${punctuationHTML}</div>`;
-    if (!locked) {
-      slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
-        if (locked) return;
-        const pos = +btn.dataset.slotPos;
-        const tokenIdx = buildUsedIdx[pos];
-        buildUsed.splice(pos, 1);
-        buildUsedIdx.splice(pos, 1);
-        root.querySelector(`[data-ti="${tokenIdx}"]`)?.classList.remove('used');
-        renderSlot();
-      }));
+    if (locked) return;
+    slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
+      if (locked) return;
+      const pos = +btn.dataset.slotPos;
+      buildUsed.splice(pos, 1);
+      buildUsedIdx.splice(pos, 1);
+      buildEndings.splice(pos, 1);
+      renderSlot();
+    }));
+    slot.querySelectorAll('[data-ending-pos]').forEach((inp) => {
+      inp.addEventListener('input', () => { buildEndings[+inp.dataset.endingPos] = inp.value; });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitBuild();
+        }
+      });
+    });
+  }
+
+  /** Слово целиком: основа + вписанное окончание + пунктуация токена. */
+  function composeBuildAnswer() {
+    const words = buildUsed.map((token, pos) => {
+      const split = buildSplits[buildUsedIdx[pos]];
+      return split ? composeBuildWord(split, String(buildEndings[pos] || '').trim()) : token;
+    });
+    return composeBuildText(words, buildPunctuation, buildPunctuationSeparator);
+  }
+
+  /** Проверка сборки: сначала убеждаемся, что все окончания вписаны. */
+  function submitBuild() {
+    if (locked) return;
+    if (!buildUsed.length) {
+      ctx.toast('Добавьте хотя бы одно слово');
+      return;
     }
+    const missing = buildUsed
+      .map((_, pos) => pos)
+      .find((pos) => buildSplits[buildUsedIdx[pos]] && !String(buildEndings[pos] || '').trim());
+    if (missing !== undefined) {
+      ctx.toast('Впишите окончание глагола');
+      const input = root.querySelector(`[data-ending-pos="${missing}"]`);
+      input?.focus();
+      return;
+    }
+    submit(composeBuildAnswer());
   }
 
   function submit(typed) {
@@ -393,7 +467,7 @@ export function runDrill(root, ctx, cfg) {
       ? pluralRes.ok
       : isChoice
         ? norm(typed) === norm(q.answer)
-        : checkAnswer(typed, q.answer).ok;
+        : checkAnswer(typed, q.answer, { strict: q.kind === 'build' && hasVerbEndings(buildSplits) }).ok;
 
     if (ok) {
       correct++;
@@ -431,6 +505,9 @@ export function runDrill(root, ctx, cfg) {
   /** Единый вид «ответ уже дан»: подсветка, объяснение и кнопка «Дальше». */
   function renderAnswerState(typed, ok, pluralRes = null) {
     if (!locked) locked = true;
+    // В сборке слот перерисовывается в «отвеченном» виде: видно, какие
+    // окончания вписаны верно, какие нет.
+    if (q.kind === 'build') renderSlot();
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
 
     // Подсветка вариантов

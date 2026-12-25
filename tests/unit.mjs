@@ -713,6 +713,20 @@ test('сохранённая сессия не дублирует карточк
   store.resetAll();
 });
 
+test('вписанные окончания сохраняются по позициям слов', () => {
+  store.resetAll();
+  store.saveActiveSession('test:endings', {
+    kind: 'drill', mode: 'build', title: 'Сборка фразы', idx: 0, correct: 0, answered: 0, mistakes: [],
+    questions: [{ kind: 'build', prompt: 'Соберите фразу', answer: 'Ich gehe', tokens: ['gehe', 'Ich'] }],
+    buildUsedIdx: [1, 0], buildEndings: ['', 'e'],
+  });
+  const saved = store.getActiveSession('test:endings');
+  assert.deepEqual(saved.buildUsedIdx, [1, 0]);
+  assert.deepEqual(saved.buildEndings, ['', 'e'], 'пустое окончание потеряло свою позицию');
+  store.clearActiveSession('test:endings');
+  store.resetAll();
+});
+
 test('число незавершённых сессий ограничено, старые вытесняются', () => {
   store.resetAll();
   for (let i = 0; i < 20; i++) {
