@@ -1,6 +1,6 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
-import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession } from '../store.js';
+import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
@@ -509,6 +509,8 @@ export function runDrill(root, ctx, cfg) {
         // Упражнения ставят полноценные оценки SRS: верный ответ = good,
         // ошибка = again. Оценка фиксируется в момент ответа (Date.now()).
         if (scheduleSrs && q.entryId) schedule(q.entryId, 'good');
+        // Грамматика: у вопроса есть правило, но может не быть карточки — журнал правил.
+        if (q.ruleId) clearGrammarMistake(q.ruleId, q.prompt);
       }
       beep('ok', ctx.getSettings().beep !== false);
     } else {
@@ -516,6 +518,7 @@ export function runDrill(root, ctx, cfg) {
         recordAnswer(false);
         if (q.entryId) addMistake(q.entryId, mode);
         if (scheduleSrs && q.entryId) schedule(q.entryId, 'again');
+        if (q.ruleId) addGrammarMistake(q.ruleId, q.ruleTitle, q);
       }
       mistakes.push(q.entry
         ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }

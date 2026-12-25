@@ -34,6 +34,7 @@ function defaults() {
     version: VERSION,
     srs: {},                 // id -> состояние SRS
     mistakes: {},            // id -> { count, last, modes: [] }
+    grammarMistakes: {},     // ruleId -> { count, last, title, items: [вопросы для повторного разбора] }
     favorites: [],           // id -> избранные слова; не связаны с удалением из SRS
     activeSessions: {},      // незавершённые тренировки, можно продолжить после навигации
     doneLessons: [],
@@ -87,6 +88,47 @@ function sanitizeMistakeEntry(raw) {
   const last = isFiniteNum(raw.last) && raw.last >= 0 ? raw.last : 0;
   const modes = Array.isArray(raw.modes) ? raw.modes.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()) : [];
   return { count, last, modes: [...new Set(modes)] };
+}
+
+const GRAMMAR_MAX_ITEMS = 5;
+const clipStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/**
+ * Вопрос грамматики для журнала ошибок: храним ровно то, что нужно, чтобы
+ * задать его повторно (без служебных полей и без ссылок на корпус).
+ */
+function sanitizeGrammarQuestion(raw) {
+  if (!isPlainObject(raw)) return null;
+  const prompt = clipStr(raw.prompt, 300).trim();
+  if (!prompt) return null;
+  const options = Array.isArray(raw.options)
+    ? raw.options.filter((o) => typeof o === 'string' && o.trim()).slice(0, 6).map((o) => o.slice(0, 120))
+    : [];
+  const entryId = clipStr(raw.entryId, 160).trim();
+  return {
+    prompt,
+    sub: clipStr(raw.sub, 300),
+    answer: clipStr(raw.answer, 120),
+    options,
+    speak: clipStr(raw.speak, 300),
+    explanation: clipStr(raw.explanation, 600),
+    entryId: entryId && !FORBIDDEN_KEYS.has(entryId) ? entryId : null,
+  };
+}
+
+function sanitizeGrammarEntry(raw) {
+  if (!isPlainObject(raw)) return null;
+  const items = Array.isArray(raw.items)
+    ? raw.items.map(sanitizeGrammarQuestion).filter(Boolean).slice(0, GRAMMAR_MAX_ITEMS)
+    : [];
+  const count = isFiniteNum(raw.count) && raw.count > 0 ? Math.round(raw.count) : items.length;
+  if (!count && !items.length) return null;
+  return {
+    count: Math.max(count, 1),
+    last: isFiniteNum(raw.last) && raw.last > 0 ? raw.last : 0,
+    title: clipStr(raw.title, 120),
+    items,
+  };
 }
 
 function sanitizeStringArray(arr) {
@@ -181,6 +223,27 @@ function sanitizeState(parsed) {
           modes: [...new Set([...prev.modes, ...clean.modes])],
         };
       }
+    }
+  }
+
+  // grammarMistakes — отдельный журнал правил: промах по грамматике не должен
+  // попадать в очередь слов, у него нет карточки в корпусе.
+  if (isPlainObject(parsed.grammarMistakes)) {
+    for (const [rawId, val] of Object.entries(parsed.grammarMistakes)) {
+      if (typeof rawId !== 'string' || !rawId.trim() || FORBIDDEN_KEYS.has(rawId)) continue;
+      const clean = sanitizeGrammarEntry(val);
+      if (!clean) continue;
+      const prev = base.grammarMistakes[rawId];
+      base.grammarMistakes[rawId] = prev
+        ? {
+            count: prev.count + clean.count,
+            last: Math.max(prev.last, clean.last),
+            title: prev.title || clean.title,
+            items: [...prev.items, ...clean.items]
+              .filter((q, i, arr) => arr.findIndex((x) => x.prompt === q.prompt) === i)
+              .slice(0, GRAMMAR_MAX_ITEMS),
+          }
+        : clean;
     }
   }
 
@@ -441,6 +504,52 @@ export function clearMistake(id) {
   }
 }
 
+/**
+ * Журнал ошибок грамматики: правилу не соответствует карточка словаря, поэтому
+ * промахи живут отдельно от очереди слов и хранят сам вопрос для повторного разбора.
+ */
+export function addGrammarMistake(ruleId, title, question) {
+  if (typeof ruleId !== 'string' || !ruleId.trim() || FORBIDDEN_KEYS.has(ruleId)) return;
+  const rec = state.grammarMistakes[ruleId] || { count: 0, last: 0, title: '', items: [] };
+  rec.count++;
+  rec.last = Date.now();
+  if (typeof title === 'string' && title.trim()) rec.title = title.slice(0, 120);
+  const q = sanitizeGrammarQuestion(question);
+  // Без вопроса повторять нечего — такой промах не записываем.
+  if (!q) return;
+  rec.items = [q, ...(rec.items || []).filter((x) => x.prompt !== q.prompt)].slice(0, GRAMMAR_MAX_ITEMS);
+  state.grammarMistakes[ruleId] = rec;
+  save();
+}
+
+/** Верный ответ на тот же вопрос убирает его из журнала; пустое правило — целиком. */
+export function clearGrammarMistake(ruleId, prompt) {
+  const rec = state.grammarMistakes[ruleId];
+  if (!rec) return;
+  if (typeof prompt === 'string' && prompt) {
+    const items = rec.items || [];
+    // Верный ответ на «свежий» вопрос того же правила не должен списывать
+    // промах, который записан на другой вопрос.
+    if (!items.some((x) => x.prompt === prompt)) return;
+    const rest = items.filter((x) => x.prompt !== prompt);
+    if (rest.length) {
+      rec.items = rest;
+      rec.count = Math.max(1, rec.count - 1);
+      save();
+      return;
+    }
+  }
+  delete state.grammarMistakes[ruleId];
+  save();
+}
+
+export const getGrammarMistakes = () => state.grammarMistakes;
+
+export function clearGrammarJournal() {
+  state.grammarMistakes = {};
+  save();
+}
+
 export function recordAnswer(ok) {
   const key = todayKey();
   const d = state.stats.days[key] || { answers: 0, correct: 0, sessions: 0 };
@@ -543,6 +652,7 @@ export function hasProgress(st = state) {
   return (st.stats?.totalAnswers || 0) > 0
     || Object.keys(st.srs || {}).length > 0
     || Object.keys(st.mistakes || {}).length > 0
+    || Object.keys(st.grammarMistakes || {}).length > 0
     || (st.favorites || []).length > 0
     || (st.custom || []).length > 0
     || (st.doneLessons || []).length > 0

@@ -593,6 +593,76 @@ await check('чтение: глосса и вопрос', () => {
   if (view.querySelector('[data-gloss]')) click('[data-gloss]');
   if (view.querySelector('[data-qo]')) click('[data-qo]');
 });
+await check('чтение: вопрос на понимание не связывается со словом без явного entryId', async () => {
+  const { buildLookup } = await import(path.join(ROOT, 'js/modes/reading.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  const lookup = buildLookup(VOCAB, { extra: { habe: 'alltag_kommunikation__haben' } });
+  assert.equal(lookup.questionEntry({ q: 'Habe?', options: ['habe'] }), null, 'вопрос без entryId всё ещё цепляется за слово');
+  assert.equal(lookup.questionEntry({ q: 'x', options: [] }), null);
+  assert.equal(lookup.questionEntry(null), null);
+  const linked = lookup.questionEntry({ q: 'x', options: [], entryId: 'alltag_kommunikation__haben' });
+  assert.equal(linked?.id, 'alltag_kommunikation__haben', 'явный entryId не сработал');
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('reading');
+  click('.read-tile');
+  if (view.querySelector('[data-qo]')) click('[data-qo]');
+  assert.equal(Object.keys(store.getState().mistakes).length, 0, 'чтение засорило очередь слов');
+  go('home');
+});
+await check('грамматика: промах уходит в журнал правил, а не в очередь слов', async () => {
+  const { runDrill } = await import(path.join(ROOT, 'js/modes/drill.js'));
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  const question = {
+    prompt: 'Вставьте форму «sein»: ich ___', options: ['bist', 'bin'], answer: 'bin',
+    explanation: 'ich bin', speak: 'ich bin', ruleId: 'g_sein', ruleTitle: 'Глагол sein (быть)',
+  };
+  const start = () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    runDrill(host, {
+      getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+      toast: () => {}, getEntry: () => null,
+    }, { mode: 'grammar', title: 't', persist: false, scheduleSrs: true, questions: [question] });
+    return host;
+  };
+  const wrongHost = start();
+  wrongHost.querySelector('[data-opt="bist"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const journal = store.getGrammarMistakes();
+  assert.ok(journal.g_sein, 'промах не попал в журнал правил');
+  assert.equal(journal.g_sein.count, 1);
+  assert.equal(journal.g_sein.title, 'Глагол sein (быть)');
+  assert.equal(journal.g_sein.items[0].prompt, question.prompt);
+  assert.deepEqual(journal.g_sein.items[0].options, ['bist', 'bin']);
+  assert.equal(Object.keys(store.getState().mistakes).length, 0, 'грамматика засорила очередь слов');
+  wrongHost.remove();
+
+  const rightHost = start();
+  rightHost.querySelector('[data-opt="bin"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.getGrammarMistakes().g_sein, undefined, 'верный ответ не убрал промах из журнала');
+  rightHost.remove();
+  store.resetAll();
+});
+await check('грамматика: журнал ошибок виден в списке правил и запускает разбор', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.addGrammarMistake('g_sein', 'Глагол sein (быть)', {
+    prompt: 'Вставьте форму «sein»: wir ___', options: ['bin', 'sind'], answer: 'sind', speak: 'wir sind',
+  });
+  go('grammar');
+  assert.ok(view.querySelector('#grammarJournal'), 'журнал не отрисован');
+  assert.ok(view.innerHTML.includes('Глагол sein'), 'название правила не видно');
+  assert.ok(view.querySelector('[data-journal-rule="g_sein"]'), 'нет кнопки разбора по правилу');
+  click('#journalAll');
+  assert.ok(view.innerHTML.includes('wir ___'), 'разбор не открылся на сохранённом вопросе');
+  click('[data-opt="sind"]');
+  assert.equal(store.getGrammarMistakes().g_sein, undefined, 'журнал не очистился после верного ответа');
+  go('grammar');
+  assert.equal(view.querySelector('#grammarJournal'), null, 'пустой журнал всё ещё показан');
+  store.resetAll();
+  go('home');
+});
 await check('грамматика: генератор правил', () => {
   go('grammar');
   click('[data-rule]');

@@ -179,6 +179,69 @@ test('importData отвергает мусор и очищает поврежд�
   assert.equal(st.settings.theme, 'night');
   assert.ok(res && typeof res === 'object');
 });
+test('журнал грамматики: хранит вопрос, не дублирует, чистится верным ответом и санитизируется', () => {
+  store.resetAll();
+  const q = (prompt) => ({
+    prompt, options: ['bin', 'bist'], answer: 'bin', explanation: 'ich bin', speak: 'ich bin', ruleId: 'g_sein', ruleTitle: 'Глагол sein', secret: 'x',
+  });
+  store.addGrammarMistake('g_sein', 'Глагол sein', q('Вставьте форму «sein»: ich ___'));
+  let rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.count, 1);
+  assert.equal(rec.items[0].prompt, 'Вставьте форму «sein»: ich ___');
+  assert.equal(rec.items[0].secret, undefined);
+  assert.equal(rec.title, 'Глагол sein');
+  // промах по грамматике не попадает в очередь слов
+  assert.equal(Object.keys(store.getState().mistakes).length, 0);
+
+  for (let i = 0; i < 7; i++) store.addGrammarMistake('g_sein', 'Глагол sein', q(`вопрос ${i}`));
+  rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.count, 8);
+  assert.equal(rec.items.length, 5);
+  // повторный промах по тому же вопросу поднимает его наверх, но не дублирует
+  store.addGrammarMistake('g_sein', 'Глагол sein', q('вопрос 5'));
+  rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.items.filter((x) => x.prompt === 'вопрос 5').length, 1);
+  assert.equal(rec.items[0].prompt, 'вопрос 5');
+
+  // верный ответ на посторонний вопрос правила ничего не списывает
+  const before = JSON.stringify(store.getGrammarMistakes().g_sein);
+  store.clearGrammarMistake('g_sein', 'совсем другой вопрос');
+  assert.equal(JSON.stringify(store.getGrammarMistakes().g_sein), before);
+
+  // верный ответ убирает ровно этот вопрос; без prompt — правило целиком
+  store.clearGrammarMistake('g_sein', 'вопрос 5');
+  rec = store.getGrammarMistakes().g_sein;
+  assert.equal(rec.items.some((x) => x.prompt === 'вопрос 5'), false);
+  store.clearGrammarMistake('g_sein');
+  assert.equal(store.getGrammarMistakes().g_sein, undefined);
+
+  // мусорные id и формы игнорируются
+  store.addGrammarMistake('__proto__', 'x', q('p'));
+  store.addGrammarMistake('', 'x', q('p'));
+  store.addGrammarMistake('g_article', 'x', { prompt: '   ' });
+  assert.equal(Object.keys(store.getGrammarMistakes()).length, 0);
+  assert.equal(Object.prototype.prompt, undefined);
+  store.resetAll();
+});
+test('импорт чистит повреждённый журнал грамматики', () => {
+  const res = store.importData(JSON.stringify({
+    srs: {},
+    grammarMistakes: {
+      g_sein: { count: -5, last: 'x', title: 42, items: [{ prompt: '  ich ___  ', options: ['bin', 7, 'bist'], answer: 'bin' }, { prompt: '' }, 'мусор'] },
+      g_haben: 'не объект',
+      '': { count: 2 },
+    },
+  }));
+  const j = res.grammarMistakes;
+  assert.deepEqual(Object.keys(j), ['g_sein']);
+  assert.equal(j.g_sein.count, 1);
+  assert.equal(j.g_sein.last, 0);
+  assert.equal(j.g_sein.title, '');
+  assert.equal(j.g_sein.items.length, 1);
+  assert.equal(j.g_sein.items[0].prompt, 'ich ___');
+  assert.deepEqual(j.g_sein.items[0].options, ['bin', 'bist']);
+  store.resetAll();
+});
 test('getStreak сбрасывается при пропуске дня и сохраняется сегодня/вчера', () => {
   const now = new Date(2026, 11, 24, 12, 0, 0);
   assert.equal(store.getStreak({ lastDay: '2026-12-24', streak: 4 }, now), 4);
