@@ -22,6 +22,7 @@ export const TOPICS = {
   alltag_apotheke:    { label: 'Аптека и самочувствие', track: 'alltag' },
   alltag_arbeit:      { label: 'Работа и учёба', track: 'alltag' },
   alltag_kommunikation:{ label: 'Общение и глаголы', track: 'alltag' },
+  alltag_kollokationen:{ label: 'Выражения с глаголами (быт)', track: 'alltag' },
   klinik_personen:    { label: 'Персонал и пациенты', track: 'klinik' },
   klinik_koerper:     { label: 'Тело и органы',  track: 'klinik' },
   klinik_symptome:    { label: 'Симптомы и жалобы', track: 'klinik' },
@@ -36,6 +37,7 @@ export const TOPICS = {
   klinik_dokumentation:{ label: 'Документация и выписка', track: 'klinik' },
   klinik_gesundheitswesen:{ label: 'Здравоохранение и страхование', track: 'klinik' },
   klinik_versorgung:   { label: 'Практика и обслуживание', track: 'klinik' },
+  klinik_kollokationen:{ label: 'Выражения с глаголами (клиника)', track: 'klinik' },
 };
 
 export const slug = (s) => s.toLowerCase()

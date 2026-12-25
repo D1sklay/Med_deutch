@@ -362,4 +362,32 @@ export const VOCAB_ALLTAG = [
   v('haben', 'иметь', A, 'A0', 'alltag_kommunikation', 'Ich habe drei Kinder.', 'У меня трое детей.', 'ich habe, du hast, er/sie/es hat, wir haben, ihr habt, sie haben'),
   p('Darf ich Sie etwas fragen?', 'Можно вас кое-что спросить?', A, 'A2', 'alltag_kommunikation', { exDe: 'Darf ich Sie etwas fragen? – Ja, natürlich.', exRu: 'Можно вас кое-что спросить? – Да, конечно.' }),
   p('Können Sie mir helfen?', 'Вы можете мне помочь?', A, 'A1', 'alltag_kommunikation', { exDe: 'Können Sie mir helfen? Ich finde mein Zimmer nicht.', exRu: 'Вы можете мне помочь? Я не нахожу свою палату.' }),
+
+  // ── БЫТ A1/A2: устойчивые выражения с глаголами ──────────────────────────
+  // Глагол + предлог с падежом (kommen aus + Dat) и глагол + существительное
+  // (eine Frage stellen): фразы, которые в речи звучат целиком.
+  p('kommen aus +Dat', 'быть родом из (откуда)', A, 'A1', 'alltag_kollokationen', { tip: 'aus + Dativ: aus der Ukraine, aus dem Iran, aus den USA', exDe: 'Ich komme aus Syrien, meine Frau aus der Türkei.', exRu: 'Я родом из Сирии, моя жена — из Турции.' }),
+  p('wohnen in +Dat', 'жить в (где)', A, 'A1', 'alltag_kollokationen', { tip: 'in + Dativ: in der Stadt, im Zentrum, in der Goethestraße', exDe: 'Wir wohnen seit Mai in der Goethestraße.', exRu: 'Мы живём на Гётештрассе с мая.' }),
+  p('arbeiten als +Nom', 'работать кем', A, 'A1', 'alltag_kollokationen', { tip: 'после als профессия в Nominativ: als Arzt, als Ärztin', exDe: 'Sie arbeitet als Krankenschwester im Schichtdienst.', exRu: 'Она работает медсестрой посменно.' }),
+  p('zu Fuß gehen', 'идти пешком', A, 'A1', 'alltag_kollokationen', { tip: 'устойчиво «zu Fuß», а не «mit Fuß»', exDe: 'Zum Bahnhof gehe ich immer zu Fuß.', exRu: 'До вокзала я всегда иду пешком.' }),
+  p('Rad fahren', 'ездить на велосипеде', A, 'A1', 'alltag_kollokationen', { tip: 'Rad пишется с большой буквы: Rad fahren', exDe: 'Er fährt jeden Tag Rad, auch im Winter.', exRu: 'Он каждый день ездит на велосипеде, даже зимой.' }),
+  p('Platz nehmen', 'садиться, занимать место', A, 'A2', 'alltag_kollokationen', { tip: 'вежливое приглашение сесть: Nehmen Sie Platz!', exDe: 'Bitte nehmen Sie Platz, der Arzt kommt gleich.', exRu: 'Присаживайтесь, врач сейчас подойдёт.' }),
+  p('eine Frage stellen', 'задать вопрос', A, 'A1', 'alltag_kollokationen', { tip: 'stellen, а не machen: eine Frage stellen', exDe: 'Darf ich Ihnen eine Frage stellen?', exRu: 'Можно задать вам вопрос?' }),
+  p('einen Termin vereinbaren', 'записаться на приём', A, 'A1', 'alltag_kollokationen', { tip: 'vereinbaren — договориться официально; отменить — absagen', exDe: 'Ich möchte einen Termin für nächste Woche vereinbaren.', exRu: 'Я хочу записаться на приём на следующую неделю.' }),
+  p('Urlaub machen', 'быть в отпуске, отдыхать', A, 'A1', 'alltag_kollokationen', { tip: 'Urlaub machen — отдыхать, быть в отпуске', exDe: 'Im August machen wir zwei Wochen Urlaub.', exRu: 'В августе мы две недели в отпуске.' }),
+  p('Sport treiben', 'заниматься спортом', A, 'A1', 'alltag_kollokationen', { tip: 'treiben — устойчиво: Sport treiben', exDe: 'Ich treibe dreimal pro Woche Sport.', exRu: 'Я занимаюсь спортом три раза в неделю.' }),
+  p('Glück haben', 'везти, быть удачливым', A, 'A2', 'alltag_kollokationen', { tip: 'Glück haben — везти; не «Glück sein»', exDe: 'Du hast Glück, es ist noch ein Platz frei.', exRu: 'Тебе повезло, ещё есть свободное место.' }),
+  p('Recht haben', 'быть правым', A, 'A2', 'alltag_kollokationen', { tip: 'Recht пишется с большой буквы: Recht haben', exDe: 'Der Arzt hat Recht, ich sollte mehr trinken.', exRu: 'Врач прав, мне стоит больше пить.' }),
+  p('Spaß machen', 'доставлять удовольствие, нравиться', A, 'A2', 'alltag_kollokationen', { tip: 'кому? — Dativ: Es macht mir Spaß', exDe: 'Deutsch macht mir Spaß, besonders die Dialoge.', exRu: 'Немецкий мне нравится, особенно диалоги.' }),
+  p('Bescheid geben', 'сообщить, дать знать', A, 'A2', 'alltag_kollokationen', { tip: 'разговорно: Bescheid geben или Bescheid sagen', exDe: 'Gib mir bitte Bescheid, wenn der Befund da ist.', exRu: 'Дай мне знать, когда будет результат.' }),
+  p('um Hilfe bitten', 'просить помощи', A, 'A2', 'alltag_kollokationen', { tip: 'bitten — просить о чём-то, fragen — спрашивать', exDe: 'Sie bat den Kollegen um Hilfe.', exRu: 'Она попросила коллегу о помощи.' }),
+  p('sich interessieren für +Akk', 'интересоваться чем-либо', A, 'A1', 'alltag_kollokationen', { tip: 'für + Akkusativ: für Medizin, für die Klinik', exDe: 'Ich interessiere mich für Innere Medizin.', exRu: 'Я интересуюсь внутренней медициной.' }),
+  p('sich freuen auf +Akk', 'радоваться (предстоящему)', A, 'A2', 'alltag_kollokationen', { tip: 'auf + Akkusativ о будущем; о прошедшем — über', exDe: 'Ich freue mich auf den Urlaub.', exRu: 'Я с радостью жду отпуска.' }),
+  p('Angst haben vor +Dat', 'бояться чего-либо', A, 'A2', 'alltag_kollokationen', { tip: 'vor + Dativ: vor dem Eingriff, vor Spritzen', exDe: 'Viele Patienten haben Angst vor Spritzen.', exRu: 'Многие пациенты боятся уколов.' }),
+  p('Lust haben auf +Akk', 'хотеть, иметь желание', A, 'A2', 'alltag_kollokationen', { tip: 'разговорно: Lust haben auf + Akkusativ', exDe: 'Hast du Lust auf einen Kaffee?', exRu: 'Хочешь кофе?' }),
+  p('Zeit haben für +Akk', 'иметь время для чего-либо', A, 'A2', 'alltag_kollokationen', { tip: 'für + Akkusativ; «нет времени» — keine Zeit haben', exDe: 'Haben Sie morgen Zeit für ein Gespräch?', exRu: 'У вас завтра есть время для разговора?' }),
+  p('sich Sorgen machen um +Akk', 'волноваться о ком-либо', A, 'A2', 'alltag_kollokationen', { tip: 'um + Akkusativ: um die Familie, um den Vater', exDe: 'Sie macht sich Sorgen um ihren Vater.', exRu: 'Она волнуется за отца.' }),
+  p('es geht um +Akk', 'речь идёт о', A, 'A2', 'alltag_kollokationen', { tip: 'um + Akkusativ; вопрос: Worum geht es?', exDe: 'Es geht um Ihren Termin am Montag.', exRu: 'Речь идёт о вашей записи в понедельник.' }),
+  p('zurechtkommen mit +Dat', 'справляться с чем-либо', A, 'A2', 'alltag_kollokationen', { tip: 'mit + Dativ: mit dem Antrag, mit dem Formular', exDe: 'Kommen Sie mit dem Formular zurecht?', exRu: 'Вы справляетесь с бланком?' }),
+  p('in Ordnung sein', 'быть в порядке', A, 'A2', 'alltag_kollokationen', { tip: 'разговорно: Das ist in Ordnung — всё в порядке', exDe: 'Ihre Papiere sind in Ordnung.', exRu: 'Ваши документы в порядке.' }),
 ];

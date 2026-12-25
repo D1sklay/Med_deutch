@@ -1454,9 +1454,9 @@ await check('повреждённая своя карточка не роняе�
   }
   go('dictionary');
   const counter = view.querySelector('#headerCounter')?.textContent || '';
-  assert.ok(/^1001 карточек/.test(counter), `счётчик словаря неверен: ${counter}`);
-  const { allEntries, getEntry } = await import(path.join(ROOT, 'js/data/index.js'));
-  assert.equal(allEntries(st.custom).length, 1001, 'повреждённая карточка попала в общий список');
+  const { allEntries, getEntry, VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  assert.ok(counter.startsWith(`${VOCAB.length + 1} карточек`), `счётчик словаря неверен: ${counter}`);
+  assert.equal(allEntries(st.custom).length, VOCAB.length + 1, 'повреждённая карточка попала в общий список');
   assert.ok(getEntry('custom__ok', st.custom), 'годная своя карточка пропала из поиска');
   assert.equal(getEntry('custom__ok', [null, { de: 7 }]), null, 'getEntry падает на мусоре');
   store.resetAll();
