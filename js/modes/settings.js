@@ -1,6 +1,6 @@
 import { getSettings, setSetting, exportData, importData, resetAll, getState, getStreak, getLastSaveError, hasProgress } from '../store.js';
 import { icon } from '../ui/icons.js';
-import { allVoicesForUI, ttsAvailable, germanVoices } from '../audio.js';
+import { allVoicesForUI, ttsAvailable, germanVoices, getTTSStatus, stopSpeaking } from '../audio.js';
 import { esc } from '../ui/common.js';
 import { refreshSelectEl } from '../ui/select.js';
 
@@ -13,11 +13,32 @@ export function renderSettings(root, ctx) {
   const streak = getStreak(st.stats);
   const saveErr = getLastSaveError();
 
-  const voiceNoticeHTML = () => (!ttsAvailable()
-    ? '<div class="tip">Этот браузер не поддерживает синтез речи. Откройте сайт в Chrome, Edge или Safari.</div>'
-    : !germanVoices().length
-      ? '<div class="tip">Немецкий голос пока не загружен. На телефоне он появляется после первого нажатия на экран или в настройках ОС (голос de-DE).</div>'
-      : '');
+  const currentEngine = () => getSettings().ttsEngine || 'auto';
+  const voiceNoticeHTML = () => {
+    const status = getTTSStatus();
+    if (status.state === 'error' && status.message) {
+      return `<div class="tip">${esc(status.message)}</div>`;
+    }
+    if (!ttsAvailable(currentEngine())) {
+      return '<div class="tip">В этом браузере нет доступного канала озвучки. Откройте сайт в Chrome, Edge или Safari.</div>';
+    }
+    if (!germanVoices().length) {
+      return currentEngine() === 'system'
+        ? '<div class="tip">Системный немецкий голос не найден. Выберите «Авто» или «Интернет-MP3», либо установите German (Germany / de-DE) в настройках синтеза речи ОС.</div>'
+        : '<div class="tip">Системный немецкий голос не найден. На Android «Авто» использует интернет-MP3; для офлайн-занятий установите German (Germany / de-DE) в настройках синтеза речи ОС.</div>';
+    }
+    return '';
+  };
+  const engineStatusHTML = () => {
+    const status = getTTSStatus();
+    const engine = status.engine === 'system' ? 'системный голос' : status.engine === 'online' ? 'интернет-MP3' : '';
+    if (status.state === 'waiting') return status.message;
+    if (status.state === 'error') return status.message || 'Озвучка не запустилась';
+    if (status.state === 'loading') return `Сейчас: ${engine || 'подготовка озвучки'}…`;
+    if (status.state === 'playing') return `Сейчас играет: ${engine}`;
+    if (status.state === 'ready') return `Последний канал: ${engine || 'озвучка'}`;
+    return 'Авто: сначала системный голос, при сбое — интернет-MP3. Интернет-MP3 нужен для работы без системного TTS.';
+  };
 
   root.innerHTML = `<div class="section" style="max-width:720px">
     <h1 class="page-head__title">${icon('settings', 'head-ico')}<span>Настройки</span></h1>
@@ -27,8 +48,18 @@ export function renderSettings(root, ctx) {
     <div class="card" style="margin-bottom:16px">
       <h2 class="card__title">${icon('volume')} Произношение и речь</h2>
       <div id="voiceNotice">${voiceNoticeHTML()}</div>
+      <div class="field" style="margin-top:12px">
+        <label class="small muted" for="ttsEngine">Источник озвучки</label>
+        <select id="ttsEngine" style="width:100%;margin-top:4px">
+          <option value="auto"${currentEngine() === 'auto' ? ' selected' : ''}>Авто: системный голос + интернет-MP3</option>
+          <option value="system"${currentEngine() === 'system' ? ' selected' : ''}>Только системный голос</option>
+          <option value="online"${currentEngine() === 'online' ? ' selected' : ''}>Только интернет-MP3</option>
+        </select>
+        <div class="tiny muted" style="margin-top:6px">Интернет-MP3 работает и там, где на Android нет немецкого системного голоса. При нём фраза отправляется на внешний Google TTS; для офлайн-режима и приватности нужен установленный de-DE.</div>
+        <div id="ttsEngineStatus" class="tiny muted" role="status" aria-live="polite" style="margin-top:6px">${esc(engineStatusHTML())}</div>
+      </div>
       <div class="grid cols2" style="margin-top:12px">
-        <div class="field"><label class="small muted" for="voiceSel">Голос (de-DE)</label>
+        <div class="field"><label class="small muted" for="voiceSel">Системный голос (de-DE)</label>
           <select id="voiceSel" style="width:100%;margin-top:4px">
             <option value="">Авто (первый немецкий)</option>
             ${voices.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === s.voiceURI ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
@@ -77,7 +108,7 @@ export function renderSettings(root, ctx) {
     <div class="card">
       <h2 class="card__title">${icon('info')} О приложении</h2>
       <p class="small muted">Deutsch Klinik — личный офлайн-тренажёр немецкого для врача уровня A0–A2: бытовой и клинический язык в одном месте, без аккаунта, без сервера и без рекламы. Работает как установленное приложение (PWA) на телефоне и в браузере на компьютере.</p>
-      <p class="tiny muted">Озвучка и распознавание речи используют возможности вашего браузера и операционной системы. Учебный материал не заменяет официальную подготовку к экзаменам (FSP / Kenntnisprüfung).</p>
+      <p class="tiny muted">Озвучка использует системный голос или интернет-MP3; распознавание речи зависит от браузера и ОС. Учебный материал не заменяет официальную подготовку к экзаменам (FSP / Kenntnisprüfung).</p>
       <div class="row between" style="margin-top:14px">
         <span class="tiny muted">Сборка: <span class="mono" id="appVersion">${esc(document.querySelector('meta[name="app-version"]')?.content || 'dev')}</span></span>
         <button class="btn sm" id="checkUpdate">Проверить обновление</button>
@@ -85,14 +116,29 @@ export function renderSettings(root, ctx) {
     </div>
   </div>`;
 
-  root.querySelector('#voiceSel').addEventListener('change', (e) => setSetting('voiceURI', e.target.value));
-
-  // На мобильных браузерах голоса подгружаются асинхронно — обновляем список без перерисовки всей страницы.
-  const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
-  const onVoicesChanged = () => {
-    const sel = root.querySelector('#voiceSel');
+  root.querySelector('#ttsEngine').addEventListener('change', (e) => {
+    stopSpeaking();
+    setSetting('ttsEngine', e.target.value);
+    refreshSelectEl(e.target);
     const notice = root.querySelector('#voiceNotice');
     if (notice) notice.innerHTML = voiceNoticeHTML();
+    const status = root.querySelector('#ttsEngineStatus');
+    if (status) status.textContent = engineStatusHTML();
+  });
+  root.querySelector('#voiceSel').addEventListener('change', (e) => {
+    stopSpeaking();
+    setSetting('voiceURI', e.target.value);
+  });
+
+  // На мобильных браузерах голоса подгружаются асинхронно — обновляем список
+  // и статус без перерисовки всей страницы.
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  const refreshVoiceUI = () => {
+    const sel = root.querySelector('#voiceSel');
+    const notice = root.querySelector('#voiceNotice');
+    const status = root.querySelector('#ttsEngineStatus');
+    if (notice) notice.innerHTML = voiceNoticeHTML();
+    if (status) status.textContent = engineStatusHTML();
     if (!sel) return;
     const cur = getSettings().voiceURI;
     const fresh = allVoicesForUI();
@@ -100,10 +146,18 @@ export function renderSettings(root, ctx) {
       + fresh.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === cur ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
     refreshSelectEl(sel);
   };
-  if (synth?.addEventListener) {
-    synth.addEventListener('voiceschanged', onVoicesChanged);
-    ctx.cleanup = () => synth.removeEventListener?.('voiceschanged', onVoicesChanged);
-  }
+  const onTTSStatus = () => {
+    const notice = root.querySelector('#voiceNotice');
+    const status = root.querySelector('#ttsEngineStatus');
+    if (notice) notice.innerHTML = voiceNoticeHTML();
+    if (status) status.textContent = engineStatusHTML();
+  };
+  if (synth?.addEventListener) synth.addEventListener('voiceschanged', refreshVoiceUI);
+  window.addEventListener('dk:tts-status', onTTSStatus);
+  ctx.cleanup = () => {
+    synth?.removeEventListener?.('voiceschanged', refreshVoiceUI);
+    window.removeEventListener?.('dk:tts-status', onTTSStatus);
+  };
   root.querySelector('#rateRange').addEventListener('input', (e) => {
     setSetting('rate', Number(e.target.value));
     root.querySelector('#rateVal').textContent = Number(e.target.value).toFixed(2).replace('.', ',') + '×';

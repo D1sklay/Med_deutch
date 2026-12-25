@@ -170,6 +170,15 @@ test('getStreak сбрасывается при пропуске дня и со�
   assert.equal(store.getStreak({ lastDay: '2026-12-23', streak: 4 }, now), 4);
   assert.equal(store.getStreak({ lastDay: '2026-12-21', streak: 4 }, now), 0);
 });
+test('ttsEngine сохраняется и неверный source при импорте откатывается к auto', () => {
+  store.resetAll();
+  assert.equal(store.getSettings().ttsEngine, 'auto');
+  store.setSetting('ttsEngine', 'online');
+  assert.equal(store.getSettings().ttsEngine, 'online');
+  store.importData(JSON.stringify({ srs: {}, settings: { ttsEngine: 'wrong-engine' } }));
+  assert.equal(store.getSettings().ttsEngine, 'auto');
+  store.resetAll();
+});
 test('addCustomCard срезает лишний ведущий артикль, enrollCard сохраняет review', () => {
   store.resetAll();
   const c1 = store.addCustomCard({ de: 'der Mann', ru: 'мужчина', article: 'die' });
@@ -252,6 +261,29 @@ test('germanVoices и ttsAvailable проверяют наличие немец�
   const list = audio.germanVoices();
   assert.equal(list.length, 3);
   assert.equal(list[0].lang, 'de-DE');
+  // Явный online-режим не должен подменяться системным голосом.
+  const originalAudio = window.Audio;
+  const originalGlobalAudio = globalThis.Audio;
+  window.Audio = undefined;
+  globalThis.Audio = undefined;
+  try {
+    assert.equal(audio.ttsAvailable('online'), false);
+    assert.equal(audio.ttsAvailable('system'), true);
+  } finally {
+    window.Audio = originalAudio;
+    globalThis.Audio = originalGlobalAudio;
+  }
+});
+test('TTS helper: нормализация locale, разбиение длинного текста и no-referrer URL', () => {
+  assert.equal(audio.normalizeLang('de_DE'), 'de-DE');
+  const chunks = audio.chunksOf('Der Patient hat starke Schmerzen. '.repeat(8), 45);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => chunk.length <= 45));
+  const url = audio.onlineTtsUrl('Guten Tag', audio.ONLINE_ENDPOINTS[0]);
+  assert.match(url, /^https:\/\/translate\.google\.com\/translate_tts\?/);
+  assert.match(url, /tl=de/);
+  assert.match(url, /q=Guten%20Tag/);
+  assert.equal(audio.onlineTtsUrl('Test', audio.ONLINE_ENDPOINTS[1]).includes('client=gtx'), true);
 });
 
 console.log('5. exercises.js и grammar.js — генерация без сбоев');

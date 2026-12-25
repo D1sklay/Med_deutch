@@ -3,7 +3,7 @@ import { icon } from './ui/icons.js';
 import { nextThemeId, resolveTheme, themeIcon } from './ui/themes.js';
 import { enhanceSelects, cleanupSelects } from './ui/select.js';
 import { cleanupFilters } from './ui/common.js';
-import { primeSpeech, cancelRecognition } from './audio.js';
+import { primeSpeech, cancelRecognition, getTTSStatus } from './audio.js';
 import { LESSONS } from './data/lessons.js';
 import { getState, getSettings, setSetting } from './store.js';
 import { isDue } from './srs.js';
@@ -99,15 +99,33 @@ const ctx = {
   getSettings,
   getState,
   refreshKnownWords,
-  speak: (text, slow = false) => {
+  speak: (text, slow = false, options = {}) => {
     const s = getSettings();
-    speak(text, { rate: s.rate, voiceURI: s.voiceURI, slow });
+    return speak(text, {
+      rate: s.rate,
+      voiceURI: s.voiceURI,
+      engine: s.ttsEngine || 'auto',
+      slow,
+      ...options,
+      onError: (message, meta) => {
+        updateSpeechStatus();
+        // Автоозвучка не должна засыпать пользователя toast'ами после каждого
+        // переключения карточки; явный нажатый тест всегда показывает ошибку.
+        if (!meta?.auto) ctx.toast(message, 5200);
+        options.onError?.(message, meta);
+      },
+    });
   },
-  toast: (msg) => {
+  autoSpeak: (text, slow = false, force = false) => {
+    const s = getSettings();
+    if (!force && !s.autoSpeak) return false;
+    return ctx.speak(text, slow, { auto: true });
+  },
+  toast: (msg, duration = 2600) => {
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
   },
   checkForUpdate: async () => {
     if (!swRegistration) return { status: 'unregistered' };
@@ -214,11 +232,29 @@ document.addEventListener('keydown', (e) => {
 });
 const speechBtn = document.getElementById('speechStatus');
 const updateSpeechStatus = () => {
-  speechBtn.innerHTML = icon(ttsAvailable() ? 'volume' : 'mute');
-  speechBtn.title = ttsAvailable() ? 'Озвучка работает · нажмите для проверки' : 'Немецкий голос не найден · настройки';
+  const engineSetting = getSettings().ttsEngine || 'auto';
+  const available = ttsAvailable(engineSetting);
+  const status = getTTSStatus();
+  const failed = status.state === 'error';
+  const waiting = status.state === 'waiting';
+  speechBtn.innerHTML = icon(available && !failed ? 'volume' : 'mute');
+  const engineLabel = status.engine === 'system' ? 'системный голос' : status.engine === 'online' ? 'интернет-MP3' : '';
+  speechBtn.title = failed
+    ? `${status.message || 'Озвучка не запустилась'} · нажмите для повтора`
+    : waiting
+      ? 'Нажмите на экран один раз, чтобы включить озвучку'
+      : available
+        ? `Озвучка доступна${engineLabel ? ` · ${engineLabel}` : ''} · нажмите для проверки`
+        : engineSetting === 'online'
+          ? 'Интернет-MP3 недоступен в этом браузере · настройки'
+          : engineSetting === 'system'
+            ? 'Системный немецкий голос не найден · настройки'
+            : 'Немецкий голос не найден · настройки';
+  speechBtn.setAttribute('aria-label', speechBtn.title);
+  speechBtn.dataset.state = status.state;
 };
 speechBtn.addEventListener('click', () => {
-  if (ttsAvailable()) ctx.speak('Guten Tag. Ich lerne Deutsch.', false);
+  if (ttsAvailable(getSettings().ttsEngine || 'auto')) ctx.speak('Guten Tag. Ich lerne Deutsch.', false);
   else ctx.go('settings');
 });
 
@@ -287,12 +323,17 @@ window.addEventListener('dk:save-error', () => {
   ctx.toast('Не удалось сохранить прогресс — сделайте экспорт JSON в Настройках');
 });
 window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechStatus);
-// iOS Safari / Android Chrome: первый жест разблокирует синтез речи, возврат на
-// вкладку обновляет список голосов (на телефоне они часто грузятся с задержкой).
-document.addEventListener('pointerdown', primeSpeech, { capture: true, once: true, passive: true });
-document.addEventListener('touchstart', primeSpeech, { capture: true, once: true, passive: true });
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { primeSpeech(); updateSpeechStatus(); }
+window.addEventListener('dk:tts-status', updateSpeechStatus);
+window.addEventListener('online', updateSpeechStatus);
+window.addEventListener('offline', updateSpeechStatus);
+// iOS Safari / Android Chrome: первый жест разблокирует именно HTMLAudio,
+// который затем будет играть MP3. Не используем тихую speechSynthesis-utterance.
+// Слушатели не once: primeSpeech сам защищает разблокировку от повторов.
+document.addEventListener('pointerdown', primeSpeech, { capture: true, passive: true });
+document.addEventListener('touchstart', primeSpeech, { capture: true, passive: true });
+document.addEventListener('keydown', primeSpeech, { capture: true });
+document.addEventListener('visibilitychange', (event) => {
+  if (!document.hidden) { primeSpeech(event); updateSpeechStatus(); }
 });
 refreshKnownWords();
 buildNav();

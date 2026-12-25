@@ -300,21 +300,222 @@ await check('смена select в фильтрах не перерисовыва
   assert.equal(view.querySelector('#filters'), qf, 'фильтры квиза были пересозданы');
   assert.equal(view.querySelector('#resultsMount'), qResults, 'блок квиза был пересоздан целиком');
 });
-await check('мобильная озвучка: разблокировка и длинный текст', async () => {
-  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=1');
+await check('мобильная озвучка: без фиктивной речи, длинный текст и de-DE', async () => {
+  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=2');
   const s = window.speechSynthesis;
   const calls = [];
   const origSpeak = s.speak;
-  s.speak = (u) => { calls.push(u); u.onend?.(); };
-  assert.equal(audio.ttsAvailable(), true, 'Web Speech API должен считаться доступным без загруженных голосов');
-  assert.equal(audio.primeSpeech(), true);
-  assert.ok(calls.length >= 1, 'первый жест не разблокировал TTS');
-  const long = 'Der Patient hat starke Schmerzen im Oberbauch. '.repeat(10);
-  assert.equal(audio.speak(long, { rate: 0.85 }), true);
-  assert.ok(calls.filter((u) => u.text && u.text.length > 1).length >= 3, 'длинная фраза не разбита на части');
-  assert.ok(calls.every((u) => !u.text || u.lang === 'de-DE'));
-  s.speak = origSpeak;
+  const origGetVoices = s.getVoices;
+  const origAudio = window.Audio;
   audio.stopSpeaking();
+  window.Audio = undefined;
+  s.getVoices = () => [];
+  s.speak = (u) => { calls.push(u); u.onend?.(); };
+  try {
+    assert.equal(audio.ttsAvailable(), true, 'Web Speech API должен считаться доступным без загруженных голосов');
+    assert.equal(audio.primeSpeech(), true);
+    assert.equal(calls.length, 0, 'первый жест не должен отправлять тихую utterance');
+    const long = 'Der Patient hat starke Schmerzen im Oberbauch. '.repeat(10);
+    assert.equal(await audio.speakAsync(long, { rate: 0.85, engine: 'system' }), true);
+    assert.ok(calls.filter((u) => u.text && u.text.length > 1).length >= 3, 'длинная фраза не разбита на части');
+    assert.ok(calls.every((u) => u.lang === 'de-DE'), 'нельзя назначать чужой голос');
+  } finally {
+    audio.stopSpeaking();
+    s.speak = origSpeak;
+    s.getVoices = origGetVoices;
+    window.Audio = origAudio;
+  }
+});
+
+await check('Android fallback: интернет-MP3 и смена endpoint без системного голоса', async () => {
+  const audio = await import(path.join(ROOT, 'js/audio.js') + '?mobile=3');
+  const s = window.speechSynthesis;
+  const origSpeak = s.speak;
+  const origGetVoices = s.getVoices;
+  const origAudio = window.Audio;
+  const played = [];
+  class MockAudio {
+    constructor() { this.listeners = new Map(); this.referrerPolicy = ''; }
+    setAttribute(name, value) { this[name] = value; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+    dispatch(type) { for (const fn of this.listeners.get(type) || []) fn(); }
+    pause() {}
+    play() {
+      played.push(this.src);
+      // Тихий WAV используется только для разблокировки, не завершаем его
+      // событием ended, чтобы имитировать реальный переход src → MP3.
+      if (!this.src.startsWith('data:')) {
+        queueMicrotask(() => this.dispatch(this.src.includes('translate.google.com') ? 'error' : 'ended'));
+      }
+      return Promise.resolve();
+    }
+  }
+  audio.stopSpeaking();
+  window.Audio = MockAudio;
+  s.getVoices = () => [{ name: 'English', lang: 'en-US', localService: true }];
+  s.speak = () => { throw new Error('чужой системный голос не должен использоваться'); };
+  try {
+    assert.equal(await audio.speakAsync('Guten Tag', { engine: 'online', rate: 0.85 }), true);
+    const urls = played.filter((src) => src.startsWith('https://'));
+    assert.ok(urls.some((src) => src.includes('translate.google.com')), 'первый endpoint не пробовали');
+    assert.ok(urls.some((src) => src.includes('translate.googleapis.com')), 'второй endpoint не использовался после ошибки');
+    assert.ok(urls.every((src) => src.includes('tl=de') && src.includes('q=Guten%20Tag')));
+  } finally {
+    audio.stopSpeaking();
+    s.speak = origSpeak;
+    s.getVoices = origGetVoices;
+    window.Audio = origAudio;
+  }
+});
+
+await check('Android auto: пустой список голосов сразу использует интернет-MP3', async () => {
+  const originalWindow = globalThis.window;
+  const played = [];
+  let nativeCalls = 0;
+  class MockAudio {
+    constructor() { this.listeners = new Map(); }
+    setAttribute(name, value) { this[name] = value; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+    dispatch(type) { for (const fn of this.listeners.get(type) || []) fn(); }
+    pause() {}
+    play() {
+      played.push(this.src);
+      if (this.src.startsWith('https://')) queueMicrotask(() => this.dispatch('ended'));
+      return Promise.resolve();
+    }
+  }
+  globalThis.window = {
+    navigator: { userAgent: 'Android Chrome', onLine: true },
+    Audio: MockAudio,
+    speechSynthesis: {
+      getVoices: () => [],
+      speak: () => { nativeCalls++; },
+      cancel() {}, addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?android-auto=1');
+    assert.equal(await tts.speakAsync('Guten Tag', { engine: 'auto', rate: 0.85 }), true);
+    assert.equal(nativeCalls, 0, 'на Android с пустыми голосами системный TTS не должен зависать');
+    assert.ok(played.some((src) => src.startsWith('https://translate.google.com/')), 'MP3 fallback не запущен');
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
+});
+
+await check('TTS гонка: поздняя ошибка старой utterance не отменяет новую фразу', async () => {
+  const originalWindow = globalThis.window;
+  const utterances = [];
+  let cancels = 0;
+  globalThis.window = {
+    navigator: { userAgent: 'Desktop Chrome', onLine: true },
+    speechSynthesis: {
+      getVoices: () => [{ name: 'DE', lang: 'de-DE', voiceURI: 'de', localService: true }],
+      speak: (u) => utterances.push(u),
+      cancel: () => { cancels++; },
+      addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?native-race=1');
+    const first = tts.speakAsync('Hallo', { engine: 'system' });
+    const lateError = utterances[0].onerror;
+    const second = tts.speakAsync('Hallo zwei', { engine: 'system' });
+    assert.equal(utterances.length, 2);
+    lateError();
+    assert.equal(cancels, 1, 'late error вызвал лишний cancel нового запроса');
+    assert.equal(await first, false);
+    utterances[1].onend();
+    assert.equal(await second, true);
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
+});
+
+await check('TTS отложенная автоозвучка завершается false при отмене', async () => {
+  const originalWindow = globalThis.window;
+  let nativeCalls = 0;
+  globalThis.window = {
+    navigator: { userAgent: 'Android Chrome', onLine: true },
+    speechSynthesis: {
+      getVoices: () => [{ name: 'DE', lang: 'de-DE', voiceURI: 'de', localService: true }],
+      speak: () => { nativeCalls++; },
+      cancel() {}, addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?pending-cancel=1');
+    const pending = tts.speakAsync('Hallo', { auto: true, engine: 'system' });
+    assert.equal(tts.getTTSStatus().state, 'waiting');
+    tts.stopSpeaking();
+    let timeout;
+    const result = await Promise.race([
+      pending,
+      new Promise((resolve) => { timeout = setTimeout(() => resolve('timeout'), 200); }),
+    ]);
+    clearTimeout(timeout);
+    assert.equal(result, false, 'await speakAsync завис после stopSpeaking');
+    assert.equal(nativeCalls, 0, 'автоозвучка запустилась без жеста');
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
+});
+
+await check('iOS prime: после остановки следующий жест повторяет разблокировку', async () => {
+  const originalWindow = globalThis.window;
+  const spoken = [];
+  let cancels = 0;
+  class MockAudio {
+    constructor() { this.listeners = new Map(); }
+    setAttribute(name, value) { this[name] = value; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this.listeners.get(type)?.delete(fn); }
+    pause() {}
+    play() { return Promise.resolve(); }
+  }
+  globalThis.window = {
+    navigator: { userAgent: 'iPhone Safari', onLine: true },
+    Audio: MockAudio,
+    speechSynthesis: {
+      speaking: true, pending: false,
+      getVoices: () => [{ name: 'DE', lang: 'de-DE', voiceURI: 'de', localService: true }],
+      speak: (u) => spoken.push(u), cancel: () => { cancels++; },
+      addEventListener() {}, removeEventListener() {},
+    },
+  };
+  let tts;
+  try {
+    tts = await import(path.join(ROOT, 'js/tts.js') + '?ios-prime=1');
+    assert.equal(tts.primeSpeech(), true);
+    assert.equal(spoken.length, 1);
+    assert.equal(spoken[0].text, ' ', 'iOS должен получить тихую utterance для разблокировки');
+    tts.primeSpeech();
+    assert.equal(spoken.length, 1, 'повторный жест не должен дублировать prime');
+    tts.stopSpeaking();
+    assert.equal(cancels, 1);
+    tts.primeSpeech();
+    assert.equal(spoken.length, 2, 'после cancel prime не был повторён');
+  } finally {
+    tts?.stopSpeaking();
+    globalThis.window = originalWindow;
+  }
 });
 
 await check('собственные списки с одной стрелкой и мультивыбор тем словаря', () => {
@@ -426,6 +627,8 @@ await check('настройки: label for, SVG-иконки без стрело
   try {
     go('settings');
     assert.ok(view.querySelector('label[for="voiceSel"]'), 'нет label for="voiceSel"');
+    assert.ok(view.querySelector('label[for="ttsEngine"]'), 'нет label for="ttsEngine"');
+    assert.ok(view.querySelector('#ttsEngine'), 'нет выбора источника озвучки');
     assert.ok(view.querySelector('label[for="newPerSession"]'), 'нет label for="newPerSession"');
     assert.ok(view.querySelector('#exportBtn svg.icon'), 'экспорт без SVG-иконки');
     assert.ok(view.querySelector('#importBtn svg.icon'), 'импорт без SVG-иконки');

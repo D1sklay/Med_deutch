@@ -1,7 +1,7 @@
 import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
-import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, beep } from '../audio.js';
+import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, beep, stopSpeaking } from '../audio.js';
 import { recordAnswer, schedule, clearMistake, addMistake } from '../store.js';
 
 export function renderShadow(root, ctx) {
@@ -105,7 +105,7 @@ function start(root, ctx, items, backFn) {
     root.querySelector('#micBtn').addEventListener('click', () => listen(curGen));
     root.querySelector('#selfCheckBtn')?.addEventListener('click', () => showRate());
     if (!hasMic) showRate();
-    if (ctx.getSettings().autoSpeak) ctx.speak(item.text, true);
+    ctx.autoSpeak(item.text, true);
     root.onkeydown = (e) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -116,6 +116,9 @@ function start(root, ctx, items, backFn) {
 
   function listen(curGen) {
     if (comparing) return;
+    // Не даём озвучке и микрофону говорить одновременно: это ухудшает
+    // распознавание на Android и может заблокировать iOS audio session.
+    stopSpeaking();
     comparing = true;
     let settled = false;
     const item = items[i];

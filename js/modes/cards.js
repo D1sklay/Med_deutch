@@ -150,7 +150,7 @@ function startSession(root, entries, ctx) {
     };
     document.addEventListener('keydown', onKey);
     ctx.cleanup = () => document.removeEventListener('keydown', onKey);
-    if (ctx.getSettings().autoSpeak && ((!toGerman && !flipped) || (toGerman && flipped))) ctx.speak(entry.de, false);
+    if ((!toGerman && !flipped) || (toGerman && flipped)) ctx.autoSpeak(entry.de, false);
   }
 
   function flip() {

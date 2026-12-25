@@ -20,12 +20,8 @@ export function runDrill(root, ctx, cfg) {
 
   let idx = 0, correct = 0, answered = 0, locked = false;
   let mistakes = [];
-  let timeLeft = seconds, timer = null, endsAt = 0, speakTimer = null;
+  let timeLeft = seconds, timer = null, endsAt = 0;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
-
-  function clearSpeakTimer() {
-    if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; }
-  }
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -34,7 +30,6 @@ export function runDrill(root, ctx, cfg) {
   }
   ctx.cleanup = () => {
     stopTimer();
-    clearSpeakTimer();
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
     keyHandler = null;
   };
@@ -50,7 +45,6 @@ export function runDrill(root, ctx, cfg) {
 
   function finish() {
     stopTimer();
-    clearSpeakTimer();
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed) recordSprint(correct);
@@ -99,7 +93,6 @@ export function runDrill(root, ctx, cfg) {
   function show() {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
-    clearSpeakTimer();
     locked = false;
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
@@ -171,8 +164,10 @@ export function runDrill(root, ctx, cfg) {
     </div>`;
     bindSpeak(root, ctx);
 
-    if (q.speak && (q.dictation || ctx.getSettings().autoSpeak)) {
-      speakTimer = setTimeout(() => { speakTimer = null; ctx.speak(q.speak, q.dictation); }, 220);
+    if (q.speak) {
+      // Диктант озвучивается всегда, остальные форматы — по autoSpeak.
+      // Без setTimeout сохраняется мобильный user gesture.
+      ctx.autoSpeak(q.speak, q.dictation, q.dictation);
     }
 
     const toggleRuleHint = () => {
