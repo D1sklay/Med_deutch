@@ -40,7 +40,7 @@ const { getVerbForms, getVerbTranslation, findVerbFormsInText } = await import('
 const { answerTextHTML } = await import('../js/verb-forms.js');
 const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
-const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
+const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
@@ -293,6 +293,20 @@ test('addCustomCard срезает лишний ведущий артикль, e
   const rSch = store.enrollCard('basis__hallo');
   assert.equal(rSch.status, 'scheduled');
   assert.equal(store.getCardState('basis__hallo').interval, 14);
+});
+test('сырой корпус не теряет карточки при дедупликации', () => {
+  // index.js отбрасывает повторный id с console.warn: без этой проверки
+  // случайно совпавший id уносил бы карточку из корпуса молча.
+  assert.equal(RAW_VOCAB.length, VOCAB.length, `в сыром корпусе ${RAW_VOCAB.length}, в VOCAB ${VOCAB.length}`);
+  const ids = new Set();
+  const words = new Map();
+  for (const e of RAW_VOCAB) {
+    assert.ok(!ids.has(e.id), `повторный id ${e.id} («${e.de}»)`);
+    ids.add(e.id);
+    const nk = norm(e.de);
+    assert.ok(!words.has(nk), `повторное немецкое слово «${e.de}» (${words.get(nk)} и ${e.id})`);
+    words.set(nk, e.id);
+  }
 });
 test('миграция старых id дублей из main сохраняет прогресс в srs и mistakes', () => {
   store.resetAll();

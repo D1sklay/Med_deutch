@@ -3,13 +3,14 @@
  * Запуск: npm run validate  (или node scripts/validate.mjs)
  *
  * Проверяет:
- *  • словарь: уникальность id и немецких слов, корректные артикли/род/мн. число, ссылки на темы/дорожки/уровни, примеры;
+ *  • словарь: уникальность id и немецких слов (в том числе в сыром корпусе до дедупликации),
+ *    корректные артикли/род/мн. число, ссылки на темы/дорожки/уровни, примеры;
  *  • уроки: уникальность id, существование всех слов в BY_ID, непустые заголовки/пояснения;
  *  • диалоги: структура реплик, ровно один верный вариант на ход, отсутствие кириллицы в немецком тексте;
  *  • тексты: валидные ссылки extra в BY_ID, корректные индексы ответов;
  *  • грамматика: генерация вопросов по всем правилам без пустых ответов и дублей вариантов.
  */
-import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES } from '../js/data/index.js';
+import { VOCAB, RAW_VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES } from '../js/data/index.js';
 import { LESSONS } from '../js/data/lessons.js';
 import { DIALOGUES } from '../js/data/dialogues.js';
 import { TEXTS } from '../js/data/texts.js';
@@ -20,7 +21,21 @@ const errors = [];
 const fail = (msg) => errors.push(msg);
 const hasCyrillic = (s) => /[а-яА-ЯёЁ]/.test(String(s || ''));
 
-// 1. Словарь
+// 1. Сырой корпус до дедупликации: index.js отбрасывает повторный id с
+// console.warn, поэтому до этой проверки потерянная карточка нигде не всплывала.
+const rawIds = new Map();
+for (const e of RAW_VOCAB) {
+  if (rawIds.has(e.id)) {
+    fail(`Словарь: повторный id ${e.id} в сыром корпусе («${rawIds.get(e.id)}» и «${e.de}») — карточка будет молча выброшена`);
+  } else {
+    rawIds.set(e.id, e.de);
+  }
+}
+if (RAW_VOCAB.length !== VOCAB.length) {
+  fail(`Словарь: из ${RAW_VOCAB.length} сырых записей в VOCAB попало ${VOCAB.length} — часть карточек потеряна при дедупликации`);
+}
+
+// 1б. Словарь после дедупликации
 const seenIds = new Set();
 const seenDe = new Map();
 const byTrack = {};
@@ -87,8 +102,11 @@ for (const l of LESSONS) {
   if (!LEVELS.includes(l.level)) fail(`Уроки: неверный уровень ${l.level} у ${l.id}`);
   if (!l.title || !l.intro || !l.takeaway) fail(`Уроки: неполные поля у ${l.id}`);
   if (!Array.isArray(l.items)) fail(`Уроки: items не массив у ${l.id}`);
+  const items = new Set();
   for (const eid of l.items) {
     if (!BY_ID[eid]) fail(`Уроки: битая ссылка ${eid} в уроке ${l.id}`);
+    if (items.has(eid)) fail(`Уроки: слово ${eid} повторяется в уроке ${l.id}`);
+    items.add(eid);
   }
 }
 
@@ -124,13 +142,21 @@ for (const t of TEXTS) {
   textIds.add(t.id);
   if (!t.body || hasCyrillic(t.body)) fail(`Тексты: некорректный body в ${t.id}`);
   if (!t.translation || !hasCyrillic(t.translation)) fail(`Тексты: некорректный translation в ${t.id}`);
+  const bodyLower = String(t.body).toLowerCase();
   for (const [tok, eid] of Object.entries(t.extra || {})) {
     if (eid && !BY_ID[eid]) fail(`Тексты: битая ссылка extra[${tok}]=${eid} в ${t.id}`);
+    // Подсветка ищется по токену в тексте: ключ вне body — мёртвая настройка.
+    if (!bodyLower.includes(String(tok).toLowerCase())) {
+      fail(`Тексты: ключ extra[${tok}] не встречается в тексте ${t.id}`);
+    }
   }
   if (!Array.isArray(t.questions) || !t.questions.length) fail(`Тексты: нет вопросов в ${t.id}`);
   for (let i = 0; i < (t.questions || []).length; i++) {
     const q = t.questions[i];
     if (!Array.isArray(q.options) || q.options.length < 2) fail(`Тексты: мало вариантов в ${t.id}[q${i}]`);
+    if (q.entryId !== undefined && !BY_ID[q.entryId]) {
+      fail(`Тексты: вопрос ${t.id}[q${i}] ссылается на несуществующую карточку ${q.entryId}`);
+    }
     if (!Number.isInteger(q.correct) || q.correct < 0 || q.correct >= q.options.length) {
       fail(`Тексты: неверный correct=${q.correct} в ${t.id}[q${i}]`);
     }

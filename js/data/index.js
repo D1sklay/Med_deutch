@@ -8,6 +8,10 @@ export { TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP, ENTRY_TYPES, canonicalEntryId };
 
 const BASE = [...VOCAB_ALLTAG, ...VOCAB_KLINIK, ...VOCAB_HEALTH_SYSTEM];
 
+// Сырой корпус до дедупликации: валидатор и тесты сверяют его с VOCAB, иначе
+// карточка, потерянная из-за случайно совпавшего id, исчезает молча.
+export const RAW_VOCAB = BASE;
+
 // Проверка на дубли id (на всякий случай при расширении корпуса вручную)
 const seen = new Set();
 export const VOCAB = BASE.filter((e) => {
