@@ -47,6 +47,18 @@ export function syncSelectEl(select) {
   }
 }
 
+/** Пересобирает пункты собственного списка после динамического обновления select.options. */
+export function refreshSelectEl(select) {
+  const wrap = select?.closest?.('.dropdown');
+  if (!wrap) return;
+  const menu = wrap.querySelector('.dropdown-menu');
+  if (!menu) return;
+  const opts = [...select.options];
+  menu.innerHTML = opts.map((o) => `<button type="button" tabindex="-1" class="dropdown-opt${o.selected || o.value === select.value ? ' selected' : ''}"
+    role="option" aria-selected="${o.selected || o.value === select.value}" data-val="${esc(o.value)}">${esc(o.textContent)}</button>`).join('');
+  syncSelectEl(select);
+}
+
 function setValue(select, value) {
   const opts = [...select.options];
   let ok = false;

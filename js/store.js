@@ -106,7 +106,8 @@ function sanitizeCustomCard(raw, index = 0) {
   const type = ['noun', 'verb', 'adj', 'adv', 'word', 'phrase'].includes(raw.type)
     ? raw.type
     : (article ? 'noun' : 'phrase');
-  const plural = typeof raw.plural === 'string' && raw.plural.trim() ? raw.plural.trim() : (article ? '-' : null);
+  const pluralRaw = typeof raw.plural === 'string' ? raw.plural.trim().replace(/^die\s+/i, '').trim() : '';
+  const plural = pluralRaw || (article ? '-' : null);
   const track = TRACKS[raw.track] ? raw.track : 'klinik';
   const level = LEVELS.includes(raw.level) ? raw.level : 'A1';
   const topic = TOPICS[raw.topic] ? raw.topic : 'klinik_dokumentation';
@@ -435,7 +436,7 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
     type: type || (cleanArticle ? 'noun' : 'phrase'),
     article: cleanArticle || null,
     stem: (cleanArticle && (type === 'noun' || !type)) ? nounStem : null,
-    plural: (typeof plural === 'string' && plural.trim()) || (cleanArticle ? '-' : null),
+    plural: (typeof plural === 'string' && plural.trim().replace(/^die\s+/i, '').trim()) || (cleanArticle ? '-' : null),
     track: TRACKS[track] ? track : 'klinik',
     level: LEVELS.includes(level) ? level : 'A1',
     topic: cleanTopic,

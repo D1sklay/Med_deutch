@@ -401,14 +401,94 @@ await check('чтение: клик по форме мн. числа откры�
   const expectedPlurals = [...byId.values()].filter((e) => e.plural && e.plural !== '-').map((e) => e.plural.toLowerCase());
   assert.ok(hitWords.some((w) => expectedPlurals.includes(w)), 'формы мн. числа не индексируются в чтении');
 });
-await check('настройки: label for, SVG-иконки без стрелок-эмодзи и очистка voiceschanged', () => {
-  go('settings');
-  assert.ok(view.querySelector('label[for="voiceSel"]'), 'нет label for="voiceSel"');
-  assert.ok(view.querySelector('label[for="newPerSession"]'), 'нет label for="newPerSession"');
-  assert.ok(view.querySelector('#exportBtn svg.icon'), 'экспорт без SVG-иконки');
-  assert.ok(view.querySelector('#importBtn svg.icon'), 'импорт без SVG-иконки');
-  assert.ok(!view.querySelector('#exportBtn').textContent.includes('⬇'), 'стрелка-эмодзи осталась в экспорте');
-  assert.ok(!view.querySelector('#importBtn').textContent.includes('⬆'), 'стрелка-эмодзи осталась в импорте');
+await check('настройки: label for, SVG-иконки без стрелок-эмодзи, обновление dropdown при voiceschanged и очистка', () => {
+  const synth = window.speechSynthesis;
+  let registered = null;
+  const origAdd = synth.addEventListener;
+  const origRem = synth.removeEventListener;
+  let removed = false;
+  synth.addEventListener = (ev, fn) => { if (ev === 'voiceschanged') registered = fn; };
+  synth.removeEventListener = (ev, fn) => { if (ev === 'voiceschanged' && fn === registered) removed = true; };
+  try {
+    go('settings');
+    assert.ok(view.querySelector('label[for="voiceSel"]'), 'нет label for="voiceSel"');
+    assert.ok(view.querySelector('label[for="newPerSession"]'), 'нет label for="newPerSession"');
+    assert.ok(view.querySelector('#exportBtn svg.icon'), 'экспорт без SVG-иконки');
+    assert.ok(view.querySelector('#importBtn svg.icon'), 'импорт без SVG-иконки');
+    assert.ok(!view.querySelector('#exportBtn').textContent.includes('⬇'), 'стрелка-эмодзи осталась в экспорте');
+    assert.ok(!view.querySelector('#importBtn').textContent.includes('⬆'), 'стрелка-эмодзи осталась в импорте');
+    assert.equal(typeof registered, 'function', 'обработчик voiceschanged не подписан');
+    const origVoices = synth.getVoices;
+    synth.getVoices = () => [{ name: 'Anna DE', lang: 'de-DE', voiceURI: 'anna-de', localService: true }];
+    registered();
+    const menuOpts = [...view.querySelector('#voiceSel').closest('.dropdown').querySelectorAll('.dropdown-opt')];
+    assert.ok(menuOpts.some((o) => o.textContent.includes('Anna DE')), 'кастомный dropdown голосов не обновился после voiceschanged');
+    synth.getVoices = origVoices;
+    go('home');
+    assert.equal(removed, true, 'обработчик voiceschanged не отписан при уходе из настроек');
+  } finally {
+    synth.addEventListener = origAdd;
+    synth.removeEventListener = origRem;
+  }
+});
+await check('чтение: Enter на кликабельном слове при отвеченном вопросе не перескакивает вопрос', async () => {
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const t = TEXTS.find((x) => x.questions.length >= 2 && x.body.includes('Tabletten'));
+  go('reading');
+  click(`.read-tile[data-id="${t.id}"]`);
+  click('[data-qo]');
+  assert.ok(view.querySelector('#qNext'), 'вопрос должен быть отвечен');
+  const qTitleBefore = view.querySelector('.card h3')?.textContent;
+  const hit = view.querySelector('[data-gloss]');
+  const ev = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'key', { value: 'Enter' });
+  hit.dispatchEvent(ev);
+  assert.ok(view.querySelector('#qNext'), 'Enter на слове не должен перескакивать вопрос');
+  assert.equal(view.querySelector('.card h3')?.textContent, qTitleBefore);
+});
+await check('карточки: Enter на кнопке бокового меню вне #view не переворачивает карточку', () => {
+  go('cards');
+  click('#startBtn');
+  assert.equal(view.querySelector('[data-rate]'), null);
+  const navBtn = document.querySelector('[data-nav="home"]');
+  const origActive = Object.getOwnPropertyDescriptor(document, 'activeElement');
+  Object.defineProperty(document, 'activeElement', { value: navBtn, configurable: true });
+  try {
+    key('Enter');
+    assert.equal(view.querySelector('[data-rate]'), null, 'Enter на кнопке навигации не должен переворачивать карточку');
+  } finally {
+    if (origActive) Object.defineProperty(document, 'activeElement', origActive);
+    else delete document.activeElement;
+  }
+});
+await check('drill мн. числа: неверный ответ даёт предупреждение и не засчитывается как верный', () => {
+  go('plural');
+  click('#startBtn');
+  const promptText = view.querySelector('.q-prompt')?.textContent || '';
+  const inp = view.querySelector('#answerInput');
+  inp.value = 'falsch';
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.bad'), `неверный ответ на «${promptText}» должен дать feedback.bad`);
+});
+await check('shadowing: тихий onEnd без onResult/onError показывает ручную оценку', async () => {
+  const w = window;
+  const origSR = w.SpeechRecognition;
+  const origW = w.webkitSpeechRecognition;
+  class SilentSR {
+    start() { setTimeout(() => this.onend?.(), 0); }
+    abort() {}
+  }
+  w.SpeechRecognition = SilentSR;
+  try {
+    go('shadow');
+    click('#startBtn');
+    click('#micBtn');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(view.querySelector('[data-sr="good"]'), 'после тихого onEnd должны появиться кнопки ручной оценки');
+  } finally {
+    if (origSR === undefined) delete w.SpeechRecognition; else w.SpeechRecognition = origSR;
+    if (origW === undefined) delete w.webkitSpeechRecognition; else w.webkitSpeechRecognition = origW;
+  }
 });
 await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cache.put) и least-privilege права', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));

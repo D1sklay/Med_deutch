@@ -9,7 +9,7 @@
  *  • тексты: валидные ссылки extra в BY_ID, корректные индексы ответов;
  *  • грамматика: генерация вопросов по всем правилам без пустых ответов и дублей вариантов.
  */
-import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS } from '../js/data/index.js';
+import { VOCAB, BY_ID, TOPICS, TRACKS, LEVELS, LEGACY_ID_MAP } from '../js/data/index.js';
 import { LESSONS } from '../js/data/lessons.js';
 import { DIALOGUES } from '../js/data/dialogues.js';
 import { TEXTS } from '../js/data/texts.js';
@@ -59,6 +59,11 @@ for (const e of VOCAB) {
 
 if (Object.keys(BY_ID).length !== VOCAB.length) {
   fail(`BY_ID (${Object.keys(BY_ID).length}) не совпадает с VOCAB (${VOCAB.length})`);
+}
+
+for (const [oldId, targetId] of Object.entries(LEGACY_ID_MAP)) {
+  if (!BY_ID[targetId]) fail(`LEGACY_ID_MAP: целевой id ${targetId} (для ${oldId}) отсутствует в BY_ID`);
+  if (LEGACY_ID_MAP[targetId]) fail(`LEGACY_ID_MAP: циклическая ссылка ${oldId} -> ${targetId}`);
 }
 
 // 2. Уроки

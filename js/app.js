@@ -279,6 +279,7 @@ function render() {
   view.onkeydown = null;
   const mode = currentMode();
   ctx.mode = mode;
+  if (mode !== 'lessons' && mode !== 'dialogues') ctx.pendingTileId = null;
   if (!modeFilters.has(mode)) modeFilters.set(mode, defaultFilter());
   ctx.filter = modeFilters.get(mode);
   updateSpeechStatus();

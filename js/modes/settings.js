@@ -3,6 +3,7 @@ import { icon } from '../ui/icons.js';
 import { allVoicesForUI, ttsAvailable, germanVoices } from '../audio.js';
 import { THEMES, resolveTheme } from '../ui/themes.js';
 import { esc } from '../ui/common.js';
+import { refreshSelectEl } from '../ui/select.js';
 
 export function renderSettings(root, ctx) {
   root.onkeydown = null;
@@ -115,6 +116,7 @@ export function renderSettings(root, ctx) {
     const fresh = allVoicesForUI();
     sel.innerHTML = `<option value="">Авто (первый немецкий)</option>`
       + fresh.map((v) => `<option value="${esc(v.voiceURI)}"${v.voiceURI === cur ? ' selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+    refreshSelectEl(sel);
   };
   if (synth?.addEventListener) {
     synth.addEventListener('voiceschanged', onVoicesChanged);

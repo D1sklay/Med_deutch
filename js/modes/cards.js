@@ -142,6 +142,7 @@ function startSession(root, entries, ctx) {
       if (e.repeat) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'BUTTON' && !root.contains(document.activeElement)) return;
       const k = e.key;
       if (k.toLowerCase() === 't') { e.preventDefault(); ctx.speak(current.entry.de, true); return; }
       if (!flipped && (k === ' ' || k === 'Enter')) { e.preventDefault(); flip(); return; }

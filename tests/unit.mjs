@@ -281,10 +281,14 @@ test('buildQuestions генерирует валидные вопросы по �
   assert.equal(b.kind, 'build');
   assert.ok(Array.isArray(b.tokens) && b.tokens.length >= 3);
   assert.notEqual(b.tokens.join(' '), b.answer);
-  // Сессия из 1 ошибки с общим пулом работает
-  const singleMistakeQs = buildQuestions('quiz', [sample[0]], 1, { pool: VOCAB });
-  assert.equal(singleMistakeQs.length, 1);
-  assert.ok(singleMistakeQs[0].options && singleMistakeQs[0].options.length >= 2);
+  // Сессия из 1 ошибки с общим пулом работает (детерминированно для форматов выбора и артикля)
+  const singleMistakeChoice = buildQuestions('quiz', [sample[0]], 1, { pool: VOCAB, formats: ['ru_de'] });
+  assert.equal(singleMistakeChoice.length, 1);
+  assert.equal(singleMistakeChoice[0].kind, 'choice');
+  assert.ok(singleMistakeChoice[0].options && singleMistakeChoice[0].options.length >= 2);
+  const singleMistakeArticle = buildQuestions('quiz', [nouns[0]], 1, { pool: VOCAB, formats: ['article'] });
+  assert.equal(singleMistakeArticle.length, 1);
+  assert.equal(singleMistakeArticle[0].options.length, 3);
   // Диктант согласует перевод с выбранной фразой (ex.de → ex.ru)
   const withEx = VOCAB.find((e) => e.ex && e.ex.de.split(/\s+/).length <= 10 && e.ex.ru !== e.ru);
   for (let i = 0; i < 30; i++) {
@@ -432,6 +436,61 @@ test('остаются night и paper; ward/light → paper, archive → night',
   assert.equal(resolveTheme('ward').id, 'paper');
   assert.equal(resolveTheme('archive').id, 'night');
   assert.equal(resolveTheme('unknown').id, 'night');
+});
+
+console.log('9. Дополнительные регрессии (краевые случаи ответа, мн. числа, миграции, грамматики)');
+test('checkAnswer отвергает пустой ввод и мусор из пунктуации', () => {
+  assert.equal(checkAnswer('', 'Arzt').status, 'empty');
+  assert.equal(checkAnswer('   ', 'Arzt').status, 'empty');
+  assert.equal(checkAnswer('!!!', 'Arzt').status, 'empty');
+});
+test('краевые случаи plural.js (aa→ä, -is→-en, только умлаут без окончания)', () => {
+  const opSaal = VOCAB.find((e) => e.de === 'der Operationssaal');
+  assert.equal(checkPluralAnswer('die Operationssäle', opSaal).ok, true);
+  assert.equal(checkPluralAnswer('Operationssaele', opSaal).ok, true);
+  assert.equal(checkPluralAnswer('Operationssaale', opSaal).reason, 'umlaut');
+  assert.equal(checkPluralAnswer('Operationssaal', opSaal).reason, 'singular');
+
+  const praxis = VOCAB.find((e) => e.de === 'die Praxis');
+  assert.equal(checkPluralAnswer('Praxen', praxis).ok, true);
+  assert.equal(checkPluralAnswer('Praxis', praxis).reason, 'singular');
+  assert.equal(checkPluralAnswer('Prax', praxis).reason, 'suffix');
+
+  const vater = VOCAB.find((e) => e.de === 'der Vater');
+  assert.equal(checkPluralAnswer('Väter', vater).ok, true);
+  assert.equal(checkPluralAnswer('Vaeter', vater).ok, true);
+  assert.equal(checkPluralAnswer('Vater', vater).reason, 'singular');
+});
+test('LEGACY_ID_MAP не содержит циклов, и все цели присутствуют в BY_ID', () => {
+  for (const [oldId, targetId] of Object.entries(LEGACY_ID_MAP)) {
+    assert.ok(BY_ID[targetId], `цель миграции отсутствует в BY_ID: ${oldId} -> ${targetId}`);
+    assert.equal(LEGACY_ID_MAP[targetId], undefined, `цикл в LEGACY_ID_MAP: ${oldId} -> ${targetId}`);
+  }
+});
+test('g_weak_nouns исключает смешанно-слабые существительные; g_plural принимает ввод без die', () => {
+  const weakRule = GRAMMAR_RULES.find((r) => r.id === 'g_weak_nouns');
+  for (let i = 0; i < 200; i++) {
+    const q = weakRule.gen();
+    assert.ok(!q.prompt.includes('Muskel') && !q.prompt.includes('Schmerz'), `смешанно-слабое в g_weak_nouns: ${q.prompt}`);
+  }
+  const pluralRule = GRAMMAR_RULES.find((r) => r.id === 'g_plural');
+  for (let i = 0; i < 40; i++) {
+    const q = pluralRule.gen();
+    assert.equal(checkPluralAnswer(q.entry.plural, q.entry).ok, true);
+    assert.equal(checkPluralAnswer(q.answer, q.entry).ok, true);
+    assert.equal(checkPluralAnswer(q.entry.stem, q.entry).ok, false);
+  }
+});
+test('addCustomCard и importData очищают ведущее «die » в поле plural', () => {
+  store.resetAll();
+  const c = store.addCustomCard({ de: 'der Testbegriff', ru: 'понятие', article: 'der', plural: 'die Testbegriffe' });
+  assert.equal(c.plural, 'Testbegriffe');
+  store.importData(JSON.stringify({
+    srs: {},
+    custom: [{ id: 'custom__test2', de: 'die Testpille', ru: 'таблетка', article: 'die', plural: 'die Testpillen' }],
+  }));
+  assert.equal(store.getState().custom[0].plural, 'Testpillen');
+  store.resetAll();
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

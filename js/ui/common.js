@@ -42,6 +42,7 @@ export function bindClickable(el, fn) {
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
+      e.stopPropagation();
       fn(e);
     }
   });
