@@ -654,6 +654,39 @@ test('активная сессия сохраняется без HTML и вос
   assert.equal(store.getActiveSession('test:drill'), null);
   store.resetAll();
 });
+test('сохранённая сессия не дублирует карточку, а экспорт не содержит активных сессий', () => {
+  store.resetAll();
+  const entry = VOCAB.find((item) => item.ex?.de) || VOCAB[0];
+  store.saveActiveSession('test:trim', {
+    kind: 'drill', mode: 'build', title: 'Тест', idx: 0, correct: 0, answered: 0, mistakes: [],
+    questions: [{ kind: 'build', prompt: 'Соберите фразу', answer: entry.de, tokens: entry.de.split(' '), entryId: entry.id, entry }],
+  });
+  const saved = store.getActiveSession('test:trim');
+  assert.equal(saved.questions[0].entry, undefined, 'текст карточки продублирован в сохранении');
+  const restored = restoreQuestions(saved.questions, (id) => VOCAB.find((item) => item.id === id));
+  assert.equal(restored[0].entry.id, entry.id, 'карточка не восстановилась по entryId');
+  const exported = JSON.parse(store.exportData());
+  assert.equal(exported.activeSessions, undefined, 'активные сессии попали в файл прогресса');
+  assert.equal(exported.version, 1);
+  assert.ok(exported.settings && exported.stats && exported.srs, 'экспорт потерял блоки прогресса');
+  store.resetAll();
+});
+
+test('число незавершённых сессий ограничено, старые вытесняются', () => {
+  store.resetAll();
+  for (let i = 0; i < 20; i++) {
+    store.saveActiveSession(`test:s${i}`, {
+      kind: 'drill', mode: 'quiz', title: 'Тест',
+      questions: [{ kind: 'type', prompt: 'Вопрос', answer: 'Antwort' }],
+    });
+  }
+  const keys = Object.keys(store.getState().activeSessions);
+  assert.equal(keys.length, 12, `слишком много сессий: ${keys.length}`);
+  assert.equal(store.getActiveSession('test:s0'), null, 'самая старая сессия не вытеснена');
+  assert.ok(store.getActiveSession('test:s19'), 'свежая сессия потерялась');
+  store.resetAll();
+});
+
 test('в окне strong verb показывается перевод wehtun', () => {
   assert.match(getVerbTranslation('wehtun'), /болеть/);
   assert.match(getVerbTranslation('geschehen'), /происходить/);

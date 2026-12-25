@@ -75,8 +75,12 @@ export function sanitizeQuestion(raw) {
   const grammarHint = hint(raw.grammarHint);
   if (ruleHint) clean.ruleHint = ruleHint;
   if (grammarHint) clean.grammarHint = grammarHint;
+  // Карточка восстанавливается по entryId из корпуса при загрузке, поэтому её
+  // текст в сохранении дублировать не нужно: это лишние десятки КБ в
+  // localStorage на каждую тренировку. Полные данные оставляем только для
+  // вопросов без id (числа, время, дозировки).
   const savedEntry = entry(raw.entry);
-  if (savedEntry) clean.entry = savedEntry;
+  if (savedEntry && !clean.entryId) clean.entry = savedEntry;
   // promptHTML намеренно не сохраняется: при восстановлении показывается esc(q.prompt).
   return clean;
 }

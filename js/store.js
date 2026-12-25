@@ -333,12 +333,28 @@ export function toggleFavorite(id) {
   return state.favorites;
 }
 
+/** Сколько незавершённых тренировок держим одновременно (у каждого режима и урока свой ключ). */
+const MAX_ACTIVE_SESSIONS = 12;
+
+/** Убирает самые старые незавершённые тренировки, чтобы состояние не росло бесконечно. */
+function pruneActiveSessions() {
+  const sessions = state.activeSessions;
+  if (!sessions) return;
+  const keys = Object.keys(sessions);
+  if (keys.length <= MAX_ACTIVE_SESSIONS) return;
+  keys
+    .sort((a, b) => (sessions[a]?.updatedAt || 0) - (sessions[b]?.updatedAt || 0))
+    .slice(0, keys.length - MAX_ACTIVE_SESSIONS)
+    .forEach((key) => { delete sessions[key]; });
+}
+
 export function saveActiveSession(key, session) {
   if (typeof key !== 'string' || !key || key.length > 200 || FORBIDDEN_KEYS.has(key)) return false;
   const clean = sanitizeSession({ ...(session || {}), updatedAt: Date.now() });
   if (!clean) return false;
   state.activeSessions ||= {};
   state.activeSessions[key] = clean;
+  pruneActiveSessions();
   return save();
 }
 
@@ -535,7 +551,11 @@ export function hasProgress(st = state) {
 }
 
 export function exportData() {
-  return JSON.stringify(state, null, 2);
+  // Незавершённые тренировки — временное состояние конкретного устройства:
+  // в файл прогресса они не попадают, чтобы не раздувать экспорт и не
+  // переносить на другое устройство чужую полупустую сессию.
+  const { activeSessions, ...progress } = state;
+  return JSON.stringify(progress, null, 2);
 }
 
 export function importData(text) {
