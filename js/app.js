@@ -377,6 +377,12 @@ window.addEventListener('offline', updateSpeechStatus);
 // iOS Safari / Android Chrome: первый жест разблокирует именно HTMLAudio,
 // который затем будет играть MP3. Не используем тихую speechSynthesis-utterance.
 // Слушатели не once: primeSpeech сам защищает разблокировку от повторов.
+// «Перейти к содержимому»: якорь #view увёл бы маршрут на несуществующий режим
+// (currentMode() → home), поэтому перехватываем клик и просто ставим фокус.
+document.querySelector('.skip-link')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  view.focus();
+});
 document.addEventListener('pointerdown', primeSpeech, { capture: true, passive: true });
 document.addEventListener('touchstart', primeSpeech, { capture: true, passive: true });
 document.addEventListener('keydown', primeSpeech, { capture: true });

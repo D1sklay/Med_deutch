@@ -4,7 +4,7 @@ import { markDone, isDone, getState, enrollCard, addMistake, clearMistake, getAc
 import { buildQuestions } from '../exercises.js';
 import { esc, entryCardHTML, bindSpeak, bindClickable, progressBar } from '../ui/common.js';
 import { runDrill } from './drill.js';
-import { bindDeepLinkButtons, deepLinkButtonHTML } from '../ui/deep-link.js';
+import { bindDeepLinkButtons, deepLinkButtonHTML, syncHash } from '../ui/deep-link.js';
 
 const pluralLessons = (n) => {
   const m10 = n % 10, m100 = n % 100;
@@ -21,6 +21,8 @@ export function renderLessons(root, ctx) {
     ctx.cleanup?.();
     ctx.cleanup = null;
     root.onkeydown = null;
+    // Возврат к списку убирает id из адреса: иначе F5 снова открывал урок.
+    syncHash('lessons');
     const done = getState().doneLessons;
     const pct = Math.round((done.length / LESSONS.length) * 100);
     const groups = ['A0', 'A1', 'A2'];
@@ -59,6 +61,8 @@ export function renderLessons(root, ctx) {
     ctx.cleanup = null;
     root.onkeydown = null;
     const l = LESSONS.find((x) => x.id === id);
+    if (!l) return list();
+    syncHash('lessons', l.id);
     const entries = l.items.map((eid) => ctx.getEntry(eid)).filter(Boolean);
     const sessionKey = `drill:lessons:${l.id}`;
     const saved = getActiveSession(sessionKey);

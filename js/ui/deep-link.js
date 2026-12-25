@@ -60,6 +60,21 @@ export async function copyDeepLink(ctx, mode, id) {
   return url;
 }
 
+/**
+ * Приводит адресную строку к `#mode[/id]` без перерисовки раздела.
+ * Возвращает true, если адрес уже такой (или изменить его не удалось).
+ */
+export function syncHash(mode, id) {
+  const target = id ? `#${mode}/${id}` : `#${mode}`;
+  try {
+    if (typeof history !== 'undefined' && history.replaceState && typeof location !== 'undefined') {
+      if (location.hash !== target) history.replaceState(null, '', target);
+      return true;
+    }
+  } catch (_) { /* ignore */ }
+  return false;
+}
+
 export const deepLinkButtonHTML = (label = 'Ссылка') =>
   `<button class="btn sm ghost" data-deep-link="${label}">${label}</button>`;
 

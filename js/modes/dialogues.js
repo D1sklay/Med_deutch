@@ -4,7 +4,7 @@ import { markDone, isDone, getState, recordAnswer } from '../store.js';
 import { esc, speakBtn, bindSpeak, bindClickable, answerTextHTML } from '../ui/common.js';
 import { checkAnswer, shuffle } from '../answer.js';
 import { beep } from '../audio.js';
-import { bindDeepLinkButtons, deepLinkButtonHTML } from '../ui/deep-link.js';
+import { bindDeepLinkButtons, deepLinkButtonHTML, syncHash } from '../ui/deep-link.js';
 
 const WHO = {
   rezeption: 'Регистратура', apotheker: 'Фармацевт', vermieter: 'Арендодатель',
@@ -19,6 +19,7 @@ export function renderDialogues(root, ctx) {
     ctx.cleanup?.();
     ctx.cleanup = null;
     root.onkeydown = null;
+    syncHash('dialogues');
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
@@ -40,6 +41,8 @@ export function renderDialogues(root, ctx) {
 
   function open(id) {
     const d = DIALOGUES.find((x) => x.id === id);
+    if (!d) return list();
+    syncHash('dialogues', d.id);
     let step = 0, correct = 0, answered = 0;
     let activeChoices = [];
     let lastShuffledStep = -1;

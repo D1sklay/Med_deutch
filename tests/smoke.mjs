@@ -1481,6 +1481,52 @@ await check('deep links: #lessons/<id> и #dialogues/<id> открывают н�
   assert.equal(location.hash, '#cards/whatever');
   go('home');
 });
+await check('адрес раздела следует за открытой плиткой и очищается при возврате к списку', async () => {
+  const { LESSONS } = await import(path.join(ROOT, 'js/data/lessons.js'));
+  const { DIALOGUES } = await import(path.join(ROOT, 'js/data/dialogues.js'));
+  const calls = [];
+  const hadHistory = 'history' in globalThis;
+  const prevHistory = globalThis.history;
+  // Spy повторяет поведение браузера: replaceState меняет адрес без перерисовки.
+  globalThis.history = { replaceState: (_state, _title, url) => { calls.push(url); location.hash = url; } };
+  try {
+    go('lessons');
+    assert.equal(calls.length, 0, 'лишний replaceState, когда адрес уже чистый');
+    click(`.lesson-tile[data-id="${LESSONS[0].id}"]`);
+    assert.equal(calls.at(-1), `#lessons/${LESSONS[0].id}`, 'открытие урока не отразилось в адресе');
+    click('#backLessons');
+    assert.equal(calls.at(-1), '#lessons', 'возврат к списку не убрал id из адреса');
+
+    go('dialogues');
+    click(`.dlg-tile[data-id="${DIALOGUES[0].id}"]`);
+    assert.equal(calls.at(-1), `#dialogues/${DIALOGUES[0].id}`, 'открытие диалога не отразилось в адресе');
+    click('#backDlg');
+    assert.equal(calls.at(-1), '#dialogues', 'возврат к списку диалогов не убрал id из адреса');
+  } finally {
+    if (hadHistory) globalThis.history = prevHistory; else delete globalThis.history;
+    go('home');
+  }
+});
+await check('ссылка «к содержимому» ставит фокус и не меняет маршрут', async () => {
+  const proto = window.HTMLElement.prototype;
+  const origFocus = proto.focus;
+  const focused = [];
+  proto.focus = function () { focused.push(this.id || this.tagName.toLowerCase()); return origFocus?.call(this); };
+  try {
+    go('cards');
+    const before = location.hash;
+    const link = document.querySelector('.skip-link');
+    assert.ok(link, 'нет ссылки «к содержимому»');
+    const ev = new window.Event('click', { bubbles: true, cancelable: true });
+    link.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, true, 'переход по якорю не перехвачен');
+    assert.equal(location.hash, before, 'ссылка изменила маршрут');
+    assert.ok(focused.includes('view'), `фокус не ушёл в #view: ${focused.join(',')}`);
+  } finally {
+    proto.focus = origFocus;
+    go('home');
+  }
+});
 await check('deep link: копирование ссылки обновляет адрес и не перезапускает урок', async () => {
   const { parseDeepId, deepLinkURL } = await import(path.join(ROOT, 'js/ui/deep-link.js'));
   assert.equal(parseDeepId('#lessons/l07', 'lessons'), 'l07');
