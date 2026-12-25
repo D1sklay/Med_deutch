@@ -1,27 +1,84 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
-import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState } from '../store.js';
+import { recordAnswer, addMistake, clearMistake, schedule, getCardState, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
+import { serializeQuestions, restoreQuestions } from '../session.js';
+import { splitBuildText, composeBuildText, normalizeBuildTokens } from '../build.js';
+import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
+
+const formulaWordKey = (value) => String(value || '')
+  .replace(/[^A-Za-zÄÖÜäöüß]/g, '').toLowerCase();
+
+/** Общий класс для обозначения и самой формы спрягаемого глагола. */
+function grammarHintHTML(hint) {
+  if (!hint) return '';
+  const parts = String(hint.formula || '').split(' → ');
+  let verbIndex = Number.isInteger(hint.verbIndex) ? hint.verbIndex : -1;
+  const verbKey = formulaWordKey(hint.verb);
+  if (verbIndex >= 0 && verbKey && formulaWordKey(parts[verbIndex]) !== verbKey) {
+    verbIndex = -1;
+  }
+  if (verbIndex < 0 && verbKey) {
+    verbIndex = parts.findIndex((part) => formulaWordKey(part) === verbKey);
+  }
+  // Старые сохранённые подсказки не содержали метаданных. Если глагол
+  // назван в правиле, находим его в формуле без догадки по суффиксу.
+  if (verbIndex < 0 && !verbKey) {
+    const match = String(hint.rule || '').match(/([A-Za-zÄÖÜäöüß]+)\s+—\s+спрягаемый глагол/);
+    if (match) {
+      const key = formulaWordKey(match[1]);
+      verbIndex = parts.findIndex((part) => formulaWordKey(part) === key);
+    }
+  }
+  const formulaHTML = parts.map((part, index) => {
+    const content = answerTextHTML(part);
+    return index === verbIndex
+      ? `<span class="grammar-verb" data-grammar-verb>${content}</span>`
+      : content;
+  }).join(' → ');
+  let ruleHTML = answerTextHTML(hint.rule || '');
+  if (verbIndex >= 0) {
+    ruleHTML = ruleHTML.replace(/спрягаемый глагол/gi, (label) =>
+      `<span class="grammar-verb" data-grammar-verb>${label}</span>`);
+  }
+  return `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
+    <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(hint.title)}</strong></div>
+    <div class="rule-hint__formula">${formulaHTML}</div>
+    <p class="rule-hint__text">${ruleHTML}</p>
+  </div>`;
+}
 
 /**
  * Универсальный движок упражнений: QCM, ввод, сборка фразы, диктант, спринт.
  */
 export function runDrill(root, ctx, cfg) {
   const {
-    questions, mode, title, subtitle = '',
+    mode, title, subtitle = '',
     scheduleSrs = false, timed = false, seconds = 60, icon: modeIcon = 'quiz',
     onFinish, onRestart, backLabel = 'К режиму',
   } = cfg;
+  const sessionKey = cfg.sessionKey || `drill:${mode || 'drill'}`;
+  const saved = cfg.resume ? getActiveSession(sessionKey) : null;
+  const restored = saved?.kind === 'drill' && saved.mode === mode ? saved : null;
+  const sourceQuestions = restored ? restored.questions : cfg.questions;
+  const questions = restored ? restoreQuestions(sourceQuestions, ctx.getEntry) : (sourceQuestions || []);
 
-  let idx = 0, correct = 0, answered = 0, locked = false;
-  let mistakes = [];
-  let timeLeft = seconds, timer = null, endsAt = 0;
+  let idx = restored ? Math.min(restored.idx, questions.length) : 0;
+  let correct = restored ? restored.correct : 0;
+  let answered = restored ? restored.answered : 0;
+  let locked = false;
+  // Ответ уже записан в статистику, но пользователь ушёл до кнопки «Дальше».
+  if (restored?.locked) idx++;
+  let mistakes = restored ? restored.mistakes : [];
+  let timeLeft = restored?.timed ? restored.timeLeft : seconds;
+  let timer = null, endsAt = 0, finished = false;
   let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
+  let buildPunctuation = '', buildPunctuationSeparator = '';
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -29,6 +86,7 @@ export function runDrill(root, ctx, cfg) {
     if (fn) document.addEventListener('keydown', fn);
   }
   ctx.cleanup = () => {
+    if (!finished) persist();
     stopTimer();
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
     keyHandler = null;
@@ -36,15 +94,29 @@ export function runDrill(root, ctx, cfg) {
 
   const total = questions.length;
   if (!total) {
+    if (restored) clearActiveSession(sessionKey);
     root.innerHTML = `<div class="section"><h1>${esc(title)}</h1><p class="lead">${esc(subtitle)}</p></div>
       <div class="card center"><h3>Нет подходящих карточек</h3><p class="muted small">Измените фильтры выше или добавьте свои слова в словаре.</p></div>`;
     return;
   }
+  if (idx >= total) return finish();
 
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
 
+  function persist() {
+    if (finished || cfg.persist === false) return;
+    if (timed && endsAt) timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    saveActiveSession(sessionKey, {
+      kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
+      idx, correct, answered, mistakes, locked, scheduleSrs, backLabel,
+      timed, seconds, timeLeft,
+    });
+  }
+
   function finish() {
+    finished = true;
     stopTimer();
+    clearActiveSession(sessionKey);
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed) recordSprint(correct);
@@ -97,9 +169,13 @@ export function runDrill(root, ctx, cfg) {
     q = questions[idx];
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
-    buildTokens = q.kind === 'build' ? [...q.tokens] : [];
+    const buildParts = q.kind === 'build' ? splitBuildText(q.answer) : null;
+    buildTokens = q.kind === 'build' ? normalizeBuildTokens(q.tokens, q.answer) : [];
+    buildPunctuation = buildParts?.punctuation || '';
+    buildPunctuationSeparator = buildParts?.separator || '';
     buildUsed = [];
     buildUsedIdx = [];
+    persist();
 
     let body = '';
     if (isChoice) {
@@ -107,7 +183,7 @@ export function runDrill(root, ctx, cfg) {
         <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
-      body = `<div class="answer-slot" id="slot"><span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span></div>
+      body = `<div class="answer-slot build-slot" id="slot"></div>
         <div class="tokens" id="tokens">${buildTokens.map((t, i) => `<button class="token" data-ti="${i}">${esc(t)}</button>`).join('')}</div>
         <div class="row center" style="justify-content:center">
           <button class="btn sm ghost" id="clearSlot">Очистить</button>
@@ -163,6 +239,7 @@ export function runDrill(root, ctx, cfg) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
+    if (q.kind === 'build') renderSlot();
 
     if (q.speak) {
       // Диктант озвучивается всегда, остальные форматы — по autoSpeak.
@@ -203,7 +280,7 @@ export function runDrill(root, ctx, cfg) {
         root.querySelectorAll('[data-ti]').forEach((b) => b.classList.remove('used'));
         renderSlot();
       });
-      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(buildUsed.join(' ')));
+      root.querySelector('#checkBtn')?.addEventListener('click', () => submit(composeBuildText(buildUsed, buildPunctuation, buildPunctuationSeparator)));
     } else {
       root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
@@ -242,9 +319,16 @@ export function runDrill(root, ctx, cfg) {
   function renderSlot() {
     const slot = root.querySelector('#slot');
     if (!slot) return;
-    slot.innerHTML = buildUsed.length
-      ? buildUsed.map((t, pos) => `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('')
-      : '<span class="small muted">Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его</span>';
+    const wordsHTML = buildUsed.map((t, pos) =>
+      `<button class="token" data-slot-pos="${pos}" title="Убрать слово">${esc(t)}</button>`).join('');
+    const punctuationHTML = buildPunctuation
+      ? `<span class="build-punctuation" data-build-punctuation title="Конечный знак уже добавлен" aria-label="Конечный знак препинания: ${esc(buildPunctuation)}">${esc(buildPunctuation)}</span>`
+      : '';
+    const hint = buildPunctuation
+      ? 'Соберите слова · конечный знак уже добавлен'
+      : 'Нажимайте на слова по порядку · нажмите на слово выше, чтобы убрать его';
+    slot.innerHTML = `${buildUsed.length ? '' : `<span class="small muted build-slot-hint">${hint}</span>`}
+      <div class="build-answer-line">${wordsHTML}${punctuationHTML}</div>`;
     if (!locked) {
       slot.querySelectorAll('[data-slot-pos]').forEach((btn) => btn.addEventListener('click', () => {
         if (locked) return;
@@ -263,6 +347,10 @@ export function runDrill(root, ctx, cfg) {
     if (timed && endsAt && Date.now() >= endsAt) {
       timeLeft = 0;
       finish();
+      return;
+    }
+    if (q.kind === 'build' && !buildUsed.length) {
+      ctx.toast('Добавьте хотя бы одно слово');
       return;
     }
     if (!typed || !String(typed).trim()) {
@@ -305,6 +393,9 @@ export function runDrill(root, ctx, cfg) {
       beep('bad', ctx.getSettings().beep !== false);
     }
 
+    // Сохраняем и ответ, и флаг locked: после возврата не будет двойного счёта.
+    persist();
+
     // Подсветка вариантов
     root.querySelectorAll('[data-opt]').forEach((b) => {
       b.disabled = true;
@@ -329,12 +420,12 @@ export function runDrill(root, ctx, cfg) {
     const answerHTML = answerTextHTML(q.answer);
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
-    const buildGrammarHintHTML = (!ok && q.kind === 'build' && q.grammarHint)
-      ? `<div class="rule-hint" id="buildGrammarHint" data-grammar-hint>
-          <div class="rule-hint__head">${icon('lightbulb')}<strong>${esc(q.grammarHint.title)}</strong></div>
-          <div class="rule-hint__formula">${answerTextHTML(q.grammarHint.formula)}</div>
-          <p class="rule-hint__text">${answerTextHTML(q.grammarHint.rule)}</p>
-        </div>` : '';
+    const currentGrammarHint = q.kind === 'build'
+      ? grammarHintFor(q.answer, q.entry)
+      : q.grammarHint;
+    const buildGrammarHintHTML = (!ok && q.kind === 'build')
+      ? grammarHintHTML(currentGrammarHint)
+      : '';
     const exHTML = q.exDe
       ? `<div class="example"><div class="de">${answerTextHTML(q.exDe)}</div><div class="ru">${esc(q.exRu)}</div></div>` : '';
     const feedbackSpeak = q.speakAnswer || q.speak;
@@ -360,7 +451,7 @@ export function runDrill(root, ctx, cfg) {
   }
 
   if (timed) {
-    endsAt = Date.now() + seconds * 1000;
+    endsAt = Date.now() + timeLeft * 1000;
     timer = setInterval(() => {
       timeLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       const v = root.querySelector('#timerVal');

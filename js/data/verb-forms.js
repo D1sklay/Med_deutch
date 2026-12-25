@@ -147,6 +147,35 @@ verbs.push(uebergeben);
 export const IRREGULAR_VERBS = verbs;
 const byInfinitive = new Map(verbs.map((verb) => [norm(verb.infinitive), verb]));
 
+// Перевод для глаголов, которых ещё нет в словаре. Словарные карточки
+// имеют приоритет: например, «wehtun» там указан в медицинском контексте.
+const FALLBACK_TRANSLATIONS = {
+  werden: 'становиться / быть', geschehen: 'происходить', tun: 'делать',
+  steigen: 'подниматься / повышаться', tragen: 'носить', 'schließen': 'закрывать',
+  ziehen: 'тянуть', halten: 'держать / останавливаться', verlieren: 'терять',
+  vergessen: 'забывать', stehen: 'стоять', liegen: 'лежать', sitzen: 'сидеть',
+  lassen: 'оставлять / позволять', schlafen: 'спать', heißen: 'называться',
+  empfehlen: 'рекомендовать', kennen: 'знать / быть знакомым', nennen: 'называть',
+  bringen: 'приносить', treten: 'наступать / входить', raten: 'советовать / угадывать',
+  abraten: 'отговаривать', auftreten: 'возникать', eintreten: 'входить / наступать',
+  aufrufen: 'вызывать / открывать', aufstehen: 'вставать', ausschließen: 'исключать',
+  ausziehen: 'выезжать / снимать', leidtun: 'сожалеть',
+};
+const fallbackTranslations = new Map(
+  Object.entries(FALLBACK_TRANSLATIONS).map(([infinitive, translation]) => [norm(infinitive), translation]),
+);
+const vocabTranslations = new Map();
+for (const entry of VOCAB) {
+  if (entry.type !== 'verb' || !entry.de) continue;
+  const key = norm(entry.de);
+  if (key && !vocabTranslations.has(key)) vocabTranslations.set(key, entry.ru);
+}
+
+export function getVerbTranslation(infinitive) {
+  const key = norm(infinitive);
+  return vocabTranslations.get(key) || fallbackTranslations.get(key) || '';
+}
+
 export function getVerbForms(infinitive) {
   return byInfinitive.get(norm(infinitive)) || null;
 }

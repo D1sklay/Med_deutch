@@ -1,6 +1,6 @@
 import { LESSONS } from '../data/lessons.js';
 import { icon } from '../ui/icons.js';
-import { markDone, isDone, getState, enrollCard, addMistake, clearMistake } from '../store.js';
+import { markDone, isDone, getState, enrollCard, addMistake, clearMistake, getActiveSession } from '../store.js';
 import { buildQuestions } from '../exercises.js';
 import { esc, entryCardHTML, bindSpeak, bindClickable, progressBar } from '../ui/common.js';
 import { runDrill } from './drill.js';
@@ -59,6 +59,9 @@ export function renderLessons(root, ctx) {
     root.onkeydown = null;
     const l = LESSONS.find((x) => x.id === id);
     const entries = l.items.map((eid) => ctx.getEntry(eid)).filter(Boolean);
+    const sessionKey = `drill:lessons:${l.id}`;
+    const saved = getActiveSession(sessionKey);
+    let resumeLessonRequested = false;
     root.innerHTML = `<div class="section" style="max-width:760px;margin:0 auto">
       <button class="btn sm ghost" id="backLessons">← Все уроки</button>
       <div style="margin-top:14px">
@@ -74,6 +77,7 @@ export function renderLessons(root, ctx) {
         <div class="tip" style="margin-top:0">${icon('lightbulb', 'tip-ico')} ${esc(l.takeaway)}</div>
         <div class="row" style="margin-top:16px">
           <button class="btn primary" id="checkLesson">${entries.length ? 'Проверить урок и добавить в повторение' : 'Отметить урок пройденным'}</button>
+          ${saved ? '<button class="btn" id="resumeLessonBtn">Продолжить незавершённую проверку</button>' : ''}
         </div>
       </div>
     </div>`;
@@ -85,11 +89,13 @@ export function renderLessons(root, ctx) {
         ctx.toast('Урок отмечен пройденным');
         return list();
       }
-      const runQuiz = () => {
+      const runQuiz = (resume = false) => {
         const qs = buildQuestions('quiz', entries, Math.min(10, entries.length), {});
         runDrill(root, ctx, {
           questions: qs,
           mode: 'lessons',
+          sessionKey,
+          resume,
           title: `Проверка: ${l.title}`,
           backLabel: 'К уроку',
           onBack: () => openLesson(l.id),
@@ -128,7 +134,12 @@ export function renderLessons(root, ctx) {
           },
         });
       };
-      runQuiz();
+      runQuiz(resumeLessonRequested);
+      resumeLessonRequested = false;
+    });
+    root.querySelector('#resumeLessonBtn')?.addEventListener('click', () => {
+      resumeLessonRequested = true;
+      root.querySelector('#checkLesson')?.click();
     });
   }
 

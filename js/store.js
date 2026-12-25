@@ -1,6 +1,7 @@
 import { newCardState, reviewCard } from './srs.js';
 import { slug, TOPICS, TRACKS, LEVELS, canonicalEntryId } from './data/helpers.js';
 import { DEFAULT_THEME, resolveTheme } from './ui/themes.js';
+import { sanitizeSession } from './session.js';
 
 const KEY = 'deutsch_klinik_state_v1';
 const BACKUP_KEY = KEY + '_backup';
@@ -12,6 +13,14 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 let customSeq = 0;
 let lastSaveError = null;
+
+function emit(type, detail) {
+  try {
+    if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(type, { detail }));
+    }
+  } catch (_) { /* событие необязательно */ }
+}
 
 export const todayKey = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -25,6 +34,8 @@ function defaults() {
     version: VERSION,
     srs: {},                 // id -> состояние SRS
     mistakes: {},            // id -> { count, last, modes: [] }
+    favorites: [],           // id -> избранные слова; не связаны с удалением из SRS
+    activeSessions: {},      // незавершённые тренировки, можно продолжить после навигации
     doneLessons: [],
     doneDialogues: [],
     doneTexts: [],
@@ -174,6 +185,22 @@ function sanitizeState(parsed) {
   }
 
   // lists
+  // Избранное независимо от SRS: после закрепления метка сохраняется.
+  // Старые id дублей приводим к каноническим, чтобы не потерять метку.
+  const rawFavorites = parsed.favorites ?? parsed.favourites;
+  if (Array.isArray(rawFavorites)) {
+    base.favorites = [...new Set(rawFavorites
+      .filter((id) => typeof id === 'string' && id.trim() && !FORBIDDEN_KEYS.has(id))
+      .map(canonicalEntryId)
+      .filter((id) => !FORBIDDEN_KEYS.has(id)))];
+  }
+  if (isPlainObject(parsed.activeSessions)) {
+    for (const [rawKey, rawSession] of Object.entries(parsed.activeSessions)) {
+      if (!rawKey || rawKey.length > 200 || FORBIDDEN_KEYS.has(rawKey)) continue;
+      const clean = sanitizeSession(rawSession);
+      if (clean) base.activeSessions[rawKey] = clean;
+    }
+  }
   if (Array.isArray(parsed.doneLessons)) base.doneLessons = sanitizeStringArray(parsed.doneLessons);
   if (Array.isArray(parsed.doneDialogues)) base.doneDialogues = sanitizeStringArray(parsed.doneDialogues);
   if (Array.isArray(parsed.doneTexts)) base.doneTexts = sanitizeStringArray(parsed.doneTexts);
@@ -290,6 +317,43 @@ function backupState() {
 
 export const getLastSaveError = () => lastSaveError;
 export const getState = () => state;
+export function isFavorite(id) {
+  const key = canonicalEntryId(id);
+  return Boolean(key) && (state.favorites || []).includes(key);
+}
+
+export function toggleFavorite(id) {
+  const key = canonicalEntryId(id);
+  if (!key) return state.favorites;
+  state.favorites = isFavorite(key)
+    ? (state.favorites || []).filter((item) => item !== key)
+    : [...(state.favorites || []), key];
+  save();
+  emit('dk:favorite-changed', { id: key, favorite: isFavorite(key) });
+  return state.favorites;
+}
+
+export function saveActiveSession(key, session) {
+  if (typeof key !== 'string' || !key || key.length > 200 || FORBIDDEN_KEYS.has(key)) return false;
+  const clean = sanitizeSession({ ...(session || {}), updatedAt: Date.now() });
+  if (!clean) return false;
+  state.activeSessions ||= {};
+  state.activeSessions[key] = clean;
+  return save();
+}
+
+export function getActiveSession(key) {
+  return state.activeSessions && Object.prototype.hasOwnProperty.call(state.activeSessions, key)
+    ? state.activeSessions[key]
+    : null;
+}
+
+export function clearActiveSession(key) {
+  if (!state.activeSessions || !Object.prototype.hasOwnProperty.call(state.activeSessions, key)) return true;
+  delete state.activeSessions[key];
+  return save();
+}
+
 export const getSettings = () => state.settings;
 
 export function setSetting(key, value) {
@@ -453,6 +517,7 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
 
 export function deleteCustomCard(id) {
   state.custom = state.custom.filter((e) => e.id !== id);
+  state.favorites = (state.favorites || []).filter((favoriteId) => favoriteId !== id);
   delete state.srs[id];
   delete state.mistakes[id];
   return save();
@@ -462,6 +527,7 @@ export function hasProgress(st = state) {
   return (st.stats?.totalAnswers || 0) > 0
     || Object.keys(st.srs || {}).length > 0
     || Object.keys(st.mistakes || {}).length > 0
+    || (st.favorites || []).length > 0
     || (st.custom || []).length > 0
     || (st.doneLessons || []).length > 0
     || (st.doneDialogues || []).length > 0

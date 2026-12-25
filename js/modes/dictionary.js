@@ -1,6 +1,6 @@
 import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
-import { getState, getCardState, addCustomCard, deleteCustomCard, enrollCard, getLastSaveError } from '../store.js';
+import { getState, getCardState, addCustomCard, deleteCustomCard, enrollCard, getLastSaveError, toggleFavorite, isFavorite } from '../store.js';
 import { isAnchored } from '../srs.js';
 import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
@@ -25,12 +25,18 @@ export function renderDictionary(root, ctx) {
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px"><span class="pill" id="shownCounter">Показано ${shown.length} из ${all.length}</span></div>
       <div class="grid cols2">${shown.map((e) => `<div>
-        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
+        ${entryCardHTML(e, ctx, { showTopic: true, actions: `<button class="btn sm favorite-btn${isFavorite(e.id) ? ' active' : ''}" data-fav="${esc(e.id)}" aria-pressed="${isFavorite(e.id)}" title="${isFavorite(e.id) ? 'Убрать из избранного' : 'Добавить в избранное'}" aria-label="${isFavorite(e.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">★</button>${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
       </div>`).join('')}</div>
       ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}`;
     bindSpeak(box, ctx);
     root.querySelector('#headerCounter').textContent = `${allEntries(getState().custom).length} карточек · бытовой + медицинский немецкий. Добавляйте свои слова из практики.`;
     box.querySelector('#moreBtn')?.addEventListener('click', () => { limit += 40; renderResults(); });
+    box.querySelectorAll('[data-fav]').forEach((b) => b.addEventListener('click', () => {
+      const favorite = !isFavorite(b.dataset.fav);
+      toggleFavorite(b.dataset.fav);
+      ctx.toast(getLastSaveError() ? 'Избранное изменено, но браузер не сохранил данные' : favorite ? 'Добавлено в избранное' : 'Убрано из избранного');
+      renderResults();
+    }));
     box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
       const res = enrollCard(b.dataset.add);
       if (getLastSaveError()) {

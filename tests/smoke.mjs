@@ -107,6 +107,67 @@ await check('множественное число: ввод ответа и с�
   assert.equal(view.querySelector('#ruleHintBox')?.hidden, true, 'на следующем вопросе подсказка должна снова быть скрыта');
 });
 
+await check('сборка фразы: конечный знак отдельно, внутренние знаки и озвучка сохраняются', async () => {
+  const [{ runDrill }, { makeBuild }, { splitBuildText, composeBuildText, normalizeBuildTokens }, { VOCAB }] = await Promise.all([
+    import('../js/modes/drill.js'),
+    import('../js/exercises.js'),
+    import('../js/build.js'),
+    import('../js/data/index.js'),
+  ]);
+  const entry = VOCAB.find((item) => item.de === 'Wie lange dauert das schon?');
+  assert.ok(entry, 'нет фразы для проверки конечного знака');
+  const made = makeBuild(entry);
+  assert.equal(made.answer, entry.de);
+  assert.ok(!made.tokens.some((token) => token.includes('?')), 'конечный знак остался в токене');
+  const parts = splitBuildText(made.answer);
+  assert.deepEqual(parts.words, ['Wie', 'lange', 'dauert', 'das', 'schon']);
+  assert.equal(parts.punctuation, '?');
+  assert.equal(composeBuildText(parts.words, parts.punctuation, parts.separator), made.answer);
+
+  const internal = splitBuildText('Wie sagt man ... auf Deutsch?');
+  assert.ok(internal.words.includes('...'), 'внутреннее многоточие потерялось');
+  assert.equal(composeBuildText(internal.words, internal.punctuation, internal.separator), 'Wie sagt man ... auf Deutsch?');
+  const ellipsis = splitBuildText('Mein Name ist ...');
+  assert.equal(ellipsis.punctuation, '...');
+  assert.equal(composeBuildText(ellipsis.words, ellipsis.punctuation, ellipsis.separator), 'Mein Name ist ...');
+  const legacy = normalizeBuildTokens(['schon?', 'das', 'Wie', 'lange', 'dauert'], made.answer);
+  assert.ok(legacy.includes('schon') && !legacy.includes('schon?'), 'старый токен не нормализовался');
+  const multiple = splitBuildText('Was? Ist das?');
+  assert.deepEqual(multiple.words, ['Was?', 'Ist', 'das'], 'внутренний знак составной фразы потерян');
+  assert.deepEqual(normalizeBuildTokens(['Was?', 'Ist', 'das'], 'Was? Ist das?'), ['Was?', 'Ist', 'das']);
+  assert.deepEqual(normalizeBuildTokens(['Hallo?', 'Hallo?'], 'Hallo? Hallo?').sort(), ['Hallo', 'Hallo?'].sort(), 'повтор слова потерял внутренний знак');
+  assert.deepEqual(normalizeBuildTokens(['Hallo?', 'Hallo'], 'Hallo? Hallo?'), ['Hallo?', 'Hallo'], 'очищенные токены нормализовались повторно');
+  assert.deepEqual(normalizeBuildTokens(['Das', 'ist', '...'], 'Das ist ...'), ['Das', 'ist'], 'отдельный конечный знак не удалён из старого токена');
+  assert.deepEqual(normalizeBuildTokens(['Das', 'ist'], 'Das ist ...'), ['Das', 'ist'], 'новый набор токенов изменён');
+
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const spoken = [];
+  const ctx = {
+    getSettings: () => ({ beep: false }),
+    autoSpeak: (text) => { spoken.push(text); return true; },
+    speak: () => true, toast: () => {}, getEntry: (id) => id === entry.id ? entry : null,
+  };
+  runDrill(host, ctx, {
+    mode: 'build', title: 'Проверка знака', persist: false,
+    questions: [{ ...made, tokens: ['schon', 'Wie', 'das', 'lange', 'dauert'], entry, entryId: entry.id }],
+  });
+  assert.equal(host.querySelector('[data-build-punctuation]')?.textContent, '?');
+  assert.ok([...host.querySelectorAll('#tokens [data-ti]')].every((button) => !button.textContent.includes('?')));
+  for (const word of parts.words) {
+    const button = [...host.querySelectorAll('#tokens [data-ti]')]
+      .find((item) => item.textContent === word && !item.classList.contains('used'));
+    assert.ok(button, `не найден токен ${word}`);
+    button.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  assert.equal(host.querySelector('#slot [data-build-punctuation]')?.textContent, '?');
+  host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильный сбор с отдельным знаком не засчитан');
+  assert.ok(spoken.includes(made.answer), 'озвучка не использует исходную фразу со знаком');
+  ctx.cleanup?.();
+  host.remove();
+});
+
 await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
   const [{ runDrill }, { grammarHintFor }] = await Promise.all([
     import('../js/modes/drill.js'),
@@ -114,6 +175,38 @@ await check('сборка фразы: грамматическая подска�
   ]);
   const answer = 'Ich verstehe nicht';
   const hint = grammarHintFor(answer);
+  const longQuestion = grammarHintFor('Wie lange dauert das schon?');
+  assert.equal(longQuestion.verb, 'dauert');
+  assert.equal(longQuestion.verbIndex, 2, 'глагол после расширенной вопросительной фразы определён неверно');
+  assert.doesNotMatch(longQuestion.rule, /глагол — на 2-м месте/);
+  assert.match(longQuestion.rule, /синтаксическую позицию определяют по группе/);
+  const unknownQuestion = grammarHintFor('Auf welcher Station liegt der Patient?');
+  assert.equal(unknownQuestion.verb, undefined, 'нераспознанную конструкцию не следует выдавать за разобранную');
+  assert.match(unknownQuestion.rule, /нераспознанной конструкции/);
+  assert.doesNotMatch(unknownQuestion.rule, /2-е место|2-м месте/);
+  for (const text of ['Ihr Blutdruck liegt heute bei 140 zu 90.', 'Ihr behandelnder Arzt entscheidet über die weiteren Schritte.']) {
+    const hint = grammarHintFor(text);
+    assert.equal(hint.verb, undefined, `Ihr не должно приниматься за подлежащее: ${text}`);
+    assert.doesNotMatch(hint.rule, /2-е место|2-м месте/);
+  }
+  const { VOCAB } = await import('../js/data/index.js');
+  const nounEntry = VOCAB.find((item) => item.de === 'der Arzt');
+  const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.', nounEntry);
+  assert.equal(nounHint.verb, 'untersucht');
+  assert.equal(nounHint.verbIndex, 2);
+  assert.match(nounHint.rule, /счёт слов здесь другой/);
+  for (const text of [
+    'Der Verlauf nach dem Eingriff war unauffällig.',
+    'Das Ziel der Therapie ist die Stabilisierung des Blutdrucks.',
+    'Die Prognose bei frühzeitiger Behandlung ist ausgezeichnet.',
+  ]) {
+    const entry = VOCAB.find((item) => item.ex?.de === text || item.de === text);
+    const hint = grammarHintFor(text, entry);
+    assert.equal(hint.verb, undefined, `не глагол принят за спрягаемый: ${text}`);
+    assert.doesNotMatch(hint.rule, /2-е место|2-м месте/);
+  }
+  const ellipsisHint = grammarHintFor('Wie sagt man ... auf Deutsch?');
+  assert.match(ellipsisHint.formula, /\.\.\./, 'многоточие пропало из формулы подсказки');
   const questions = [
     {
       kind: 'build', prompt: 'Соберите фразу', sub: 'Я не понимаю', answer,
@@ -146,6 +239,11 @@ await check('сборка фразы: грамматическая подска�
   assert.match(wrongHint.textContent, /Ich — подлежащее/);
   assert.match(wrongHint.textContent, /2-е место/);
   assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+  const highlighted = wrongHint.querySelectorAll('[data-grammar-verb]');
+  assert.equal(highlighted.length, 2, 'не подсвечены обозначение и сам глагол');
+  assert.equal(highlighted[0].textContent, 'verstehe');
+  assert.equal(highlighted[1].textContent, 'спрягаемый глагол');
+  assert.equal(highlighted[0].getAttribute('class'), highlighted[1].getAttribute('class'), 'подсветка использует разные стили');
 
   host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка появилась до ответа');
@@ -216,6 +314,32 @@ await check('формы неправильного глагола открыва
   assert.ok(answerHost.querySelector('#nextBtn'), 'открытие форм отправило ответ или пропустило следующий шаг');
   answerHost.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   answerHost.remove();
+});
+
+await check('формы глагола явно показывают нестандартное 3-е лицо', async () => {
+  const [{ openVerbForms, closeVerbForms, hasNonstandardThirdPerson }, { getVerbForms }] = await Promise.all([
+    import('../js/verb-forms.js'),
+    import('../js/data/verb-forms.js'),
+  ]);
+  assert.equal(hasNonstandardThirdPerson(getVerbForms('fahren')), true);
+  assert.equal(hasNonstandardThirdPerson(getVerbForms('gehen')), false);
+  openVerbForms('fahren');
+  const modal = document.getElementById('verbFormsModal');
+  const third = modal?.querySelector('[data-third-person]');
+  assert.ok(third, 'нет отдельной подсказки о 3-м лице');
+  assert.match(third.textContent, /er\/sie\/es/);
+  assert.match(third.textContent, /fährt/);
+  assert.ok(modal.querySelector('[data-nonstandard-third]'), 'строка 3-го лица не отмечена');
+  closeVerbForms();
+  openVerbForms('gehen');
+  assert.equal(document.querySelector('[data-third-person]'), null, 'регулярная форма не должна получать предупреждение');
+  closeVerbForms();
+  openVerbForms('auftreten');
+  assert.match(document.querySelector('[data-third-person]')?.textContent || '', /tritt auf/, 'отделяемая форма 3-го лица показана неверно');
+  closeVerbForms();
+  openVerbForms('aufstehen');
+  assert.equal(document.querySelector('[data-third-person]'), null, 'регулярная отделяемая форма не должна получать предупреждение');
+  closeVerbForms();
 });
 
 console.log('3. Карточки: направления и клавиатура');
@@ -828,6 +952,113 @@ await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cac
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
   assert.match(wf, /test:[\s\S]*permissions:\s*\n\s*contents:\s*read/, 'job test должен иметь минимальные права contents: read');
   assert.match(wf, /deploy:[\s\S]*pages:\s*write[\s\S]*id-token:\s*write/, 'job deploy должен иметь pages: write и id-token: write');
+});
+
+console.log('7b. Избранное и продолжение тренировок');
+await check('словарь: избранное отмечается и фильтруется независимо от статуса', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('dictionary');
+  click('[data-filter-reset]');
+  const favorite = view.querySelector('[data-fav]');
+  assert.ok(favorite, 'нет кнопки избранного');
+  const id = favorite.dataset.fav;
+  favorite.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.isFavorite(id), true);
+  setSelect('[data-filter="favorite"]', 'favorites');
+  assert.equal(view.querySelectorAll('[data-fav]').length, 1, 'фильтр не оставил только избранное');
+  store.resetAll();
+});
+await check('формы wehtun показывают русский перевод', async () => {
+  const { openVerbForms, closeVerbForms } = await import('../js/verb-forms.js');
+  openVerbForms('wehtun');
+  assert.match(document.getElementById('verbFormsModal').textContent, /Перевод:.*болеть/);
+  closeVerbForms();
+});
+await check('упражнение продолжается после перехода в другой раздел', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('quiz');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  if (view.querySelector('[data-opt]')) click('[data-opt]');
+  else {
+    view.querySelector('#answerInput').value = 'falsch';
+    click('#checkBtn');
+  }
+  assert.equal(store.getActiveSession('drill:quiz')?.answered, 1);
+  go('home');
+  go('quiz');
+  assert.ok(view.querySelector('#resumeBtn'), 'нет кнопки продолжения');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#qCard'), 'тренировка не восстановилась');
+  assert.equal(store.getActiveSession('drill:quiz')?.answered, 1, 'ответ посчитан дважды');
+  store.resetAll();
+});
+await check('карточки продолжаются с открытого ответа', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('cards');
+  setSelect('#dirSel', 'ru_de');
+  click('#startBtn');
+  click('#flashcard');
+  assert.ok(view.querySelector('[data-rate]'));
+  assert.equal(store.getActiveSession('cards')?.flipped, true);
+  go('home');
+  go('cards');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('[data-rate]'), 'открытый ответ не восстановился');
+  store.resetAll();
+});
+
+await check('урок, грамматика и shadowing тоже восстанавливаются', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('lessons');
+  click('.lesson-tile');
+  click('#checkLesson');
+  assert.ok(view.querySelector('[data-opt]'));
+  go('home');
+  go('lessons');
+  click('.lesson-tile');
+  click('#resumeLessonBtn');
+  assert.ok(view.querySelector('[data-opt]'), 'урок не восстановился');
+
+  store.resetAll();
+  go('grammar');
+  click('[data-rule]');
+  assert.ok(view.querySelector('[data-opt]'));
+  go('home');
+  go('grammar');
+  click('[data-resume-rule]');
+  assert.ok(view.querySelector('[data-opt]'), 'грамматика не восстановилась');
+
+  store.resetAll();
+  go('shadow');
+  click('#startBtn');
+  assert.ok(store.getActiveSession('shadow'));
+  go('home');
+  go('shadow');
+  click('#resumeShadowBtn');
+  assert.ok(view.querySelector('#micBtn'), 'shadowing не восстановился');
+  store.resetAll();
+});
+
+await check('спринт продолжает с оставшегося времени', async () => {
+  const store = await import('../js/store.js');
+  store.resetAll();
+  go('sprint');
+  click('#startBtn');
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  go('home');
+  const saved = store.getActiveSession('drill:sprint');
+  assert.ok(saved?.timed && saved.timeLeft > 0 && saved.timeLeft < 60, 'оставшееся время не сохранилось');
+  go('sprint');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#timerVal'), 'таймер спринта не восстановился');
+  assert.equal(store.getActiveSession('drill:sprint')?.timeLeft, saved.timeLeft);
+  go('home');
+  store.resetAll();
 });
 
 console.log('8. Корпус словаря');

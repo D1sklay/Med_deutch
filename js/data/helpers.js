@@ -118,4 +118,3 @@ export const LEGACY_ID_MAP = {
 };
 
 export const canonicalEntryId = (id) => LEGACY_ID_MAP[id] || id;
-

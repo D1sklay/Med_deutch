@@ -38,7 +38,10 @@ function searchableText(e) {
   return cached;
 }
 
-export function filterEntries(entries, { track = 'all', level = 'all', topic = 'all', query = '' } = {}) {
+export function filterEntries(entries, { track = 'all', level = 'all', topic = 'all', query = '', favorite = false, favorites = null } = {}) {
+  const favoriteOnly = favorite === true || favorite === 'favorites' || Array.isArray(favorite);
+  const favoriteSource = Array.isArray(favorite) ? favorite : Array.isArray(favorites) ? favorites : [];
+  const favoriteIds = new Set(favoriteSource.map(canonicalEntryId));
   const q = norm(query);
   const qPlain = deaccent(query);
   // topic может быть одной темой или списком через запятую (мультивыбор)
@@ -46,6 +49,7 @@ export function filterEntries(entries, { track = 'all', level = 'all', topic = '
   return entries.filter((e) => {
     if (track !== 'all' && e.track !== track) return false;
     if (level !== 'all' && e.level !== level) return false;
+    if (favoriteOnly && !favoriteIds.has(canonicalEntryId(e.id))) return false;
     if (topics && !topics.has(e.topic)) return false;
     if (q) {
       const st = searchableText(e);

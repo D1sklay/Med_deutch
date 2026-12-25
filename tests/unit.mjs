@@ -34,15 +34,16 @@ const { norm, levenshtein, checkAnswer, expectedVariants, shuffleDifferent, setK
 const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summarize } = await import('../js/srs.js');
 const store = await import('../js/store.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
+const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer } = await import('../js/plural.js');
-const { getVerbForms, findVerbFormsInText } = await import('../js/data/verb-forms.js');
+const { getVerbForms, getVerbTranslation, findVerbFormsInText } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
+const { restoreQuestions } = await import('../js/session.js');
 
 setKnownWords(VOCAB);
 
@@ -594,6 +595,70 @@ test('addCustomCard и importData очищают ведущее «die » в по
   }));
   assert.equal(store.getState().custom[0].plural, 'Testpillen');
   store.resetAll();
+});
+
+console.log('10. Избранное, приоритет и незавершённые сессии');
+test('избранное независимо от SRS, migrируется и очищается только с своей карточкой', () => {
+  store.resetAll();
+  const id = VOCAB[0].id;
+  store.toggleFavorite(id);
+  store.getState().srs[id] = { state: 'review', step: 0, interval: 21, ease: 2.5, due: Date.now() + 1000, reps: 4, lapses: 0, last: Date.now() };
+  assert.equal(store.isFavorite(id), true);
+  assert.equal(isAnchored(store.getCardState(id)), true);
+  store.schedule(id, 'good');
+  assert.equal(store.isFavorite(id), true, 'SRS-оценка не должна снимать избранное');
+  store.toggleFavorite(id);
+  assert.equal(store.isFavorite(id), false);
+  const [oldId, targetId] = Object.entries(LEGACY_ID_MAP)[0];
+  store.importData(JSON.stringify({ srs: {}, favorites: [oldId, targetId, targetId, 42, '__proto__'] }));
+  assert.deepEqual(store.getState().favorites, [targetId]);
+  const custom = store.addCustomCard({ de: 'das Lieblingswort', ru: 'избранное слово' });
+  store.toggleFavorite(custom.id);
+  store.deleteCustomCard(custom.id);
+  assert.equal(store.isFavorite(custom.id), false);
+  store.resetAll();
+});
+test('фильтр «Избранные» и приоритет дают избранным заметное место', () => {
+  const id = VOCAB[0].id;
+  const only = filterEntries(VOCAB, { favorite: 'favorites', favorites: [id] });
+  assert.equal(only.length, 1);
+  assert.equal(only[0].id, id);
+  assert.equal(filterEntries(VOCAB, { favorite: 'all', favorites: [] }).length, VOCAB.length);
+  const sample = VOCAB.slice(0, 12);
+  for (let i = 0; i < 30; i++) {
+    const selected = selectPrioritizedEntries(sample, 4, new Set([id]));
+    assert.equal(selected.length, 4);
+    assert.ok(selected.some((entry) => entry.id === id), 'избранное не попало в подборку');
+  }
+  store.resetAll();
+  store.toggleFavorite(id);
+  const questions = buildQuestions('typing', sample, 1, {});
+  assert.equal(questions[0]?.entryId, id, 'buildQuestions не учитывает избранное из store');
+  store.resetAll();
+});
+test('активная сессия сохраняется без HTML и восстанавливает связь с карточкой', () => {
+  store.resetAll();
+  const entry = VOCAB[0];
+  store.saveActiveSession('test:drill', {
+    kind: 'drill', mode: 'quiz', title: 'Тест', idx: 0, correct: 1, answered: 1,
+    questions: [{ kind: 'choice', prompt: 'Вопрос', options: ['а', 'б'], answer: 'а', entryId: entry.id, entry, promptHTML: '<img src=x onerror=alert(1)>' }],
+    mistakes: [], locked: false,
+  });
+  const saved = store.getActiveSession('test:drill');
+  assert.ok(saved);
+  assert.equal(saved.questions[0].promptHTML, undefined);
+  const restored = restoreQuestions(saved.questions, (id) => VOCAB.find((item) => item.id === id));
+  assert.equal(restored[0].entry.id, entry.id);
+  assert.equal(restored[0].answer, 'а');
+  store.clearActiveSession('test:drill');
+  assert.equal(store.getActiveSession('test:drill'), null);
+  store.resetAll();
+});
+test('в окне strong verb показывается перевод wehtun', () => {
+  assert.match(getVerbTranslation('wehtun'), /болеть/);
+  assert.match(getVerbTranslation('geschehen'), /происходить/);
+  assert.match(getVerbTranslation('schließen'), /закрывать/);
+  assert.match(getVerbTranslation('heißen'), /называться/);
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);
