@@ -564,6 +564,7 @@ test('grammarHintFor распознаёт регулярные и коротки
     ['Ich bin Arzt', 'bin', 1],
     ['Du bist ...', 'bist', 1],
     ['Wie heissen Sie?', 'heissen', 1],
+    ['Ich möchte einen Termin', 'möchte', 1],
   ]) {
     const hint = grammarHintFor(text);
     assert.equal(hint.verb, verb, text);
@@ -571,6 +572,12 @@ test('grammarHintFor распознаёт регулярные и коротки
     assert.match(hint.rule, /спрягаемый глагол/, text);
   }
   assert.equal(grammarHintFor('Essen ist wichtig').verb, undefined, 'существительное Essen не стало глаголом');
+  const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.');
+  assert.equal(nounHint.verb, 'untersucht');
+  assert.equal(nounHint.verbIndex, 2);
+  for (const text of ['Den Patienten untersucht der Arzt.', 'Die Frau sieht der Arzt.']) {
+    assert.equal(grammarHintFor(text).verb, undefined, `вынесенная группа не объявлена подлежащим: ${text}`);
+  }
 });
 test('build.js — строгая оценка порядка, окончаний и восстановление пары индексов', () => {
   const answer = 'Ich verstehe nicht.';
@@ -752,6 +759,9 @@ test('окончание отделяется у глаголов корпуса
   assert.deepEqual(splitVerbEnding('machtest'), { stem: 'mach', ending: 'test', suffix: '' });
   assert.deepEqual(splitVerbEnding('misst'), { stem: 'miss', ending: 't', suffix: '' });
   assert.deepEqual(splitVerbEnding('isst'), { stem: 'iss', ending: 't', suffix: '' });
+  assert.deepEqual(splitVerbEnding('aßen'), { stem: 'aß', ending: 'en', suffix: '' });
+  assert.deepEqual(splitVerbEnding('möchte'), { stem: 'möcht', ending: 'e', suffix: '' });
+  assert.deepEqual(splitVerbEnding('möchten'), { stem: 'möcht', ending: 'en', suffix: '' });
 });
 test('спрягаемые формы распознаются даже без отделяемого окончания', () => {
   for (const word of ['bist', 'seid', 'ist', 'bin', 'weiß']) {
@@ -761,6 +771,9 @@ test('спрягаемые формы распознаются даже без �
   assert.equal(isFiniteVerbForm('lerne'), true);
   assert.equal(isFiniteVerbForm('Essen'), false, 'заглавное существительное не угадано как глагол');
   assert.equal(isFiniteVerbForm('Kopfschmerzen'), false);
+  assert.equal(isFiniteVerbForm('bitte'), false, 'служебное «bitte» не стало формой bitten');
+  assert.equal(isFiniteVerbForm('möchte'), true);
+  assert.equal(isFiniteVerbForm('möchten'), true);
 });
 test('служебные слова, существительные и неправильные формы не трогаем', () => {
   for (const word of ['ist', 'hat', 'hast', 'seit', 'meinen', 'keine', 'einen', 'bitte', 'Sie', 'Nehmen', 'Essen', 'Kopfschmerzen', 'Tabletten', 'kann', 'war', 'ging', 'sind', 'bin', 'seid', 'weiß', 'verloren', 'geschwollen', 'nüchtern', 'morgen', 'gestern', 'sofort']) {

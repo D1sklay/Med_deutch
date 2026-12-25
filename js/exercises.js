@@ -4,6 +4,7 @@ import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
 import { splitBuildText } from './build.js';
 import { findVerbFormsInText, getVerbForms } from './data/verb-forms.js';
+import { VOCAB } from './data/index.js';
 import { isFiniteVerbForm } from './verb-endings.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -214,6 +215,12 @@ const VERIFIED_FINITE_FORMS = new Set([
   'übernehme', 'überwachen', 'befindet', 'fragt', 'fühlt', 'kontrolliert',
   'koordiniert', 'zeigt', 'hätte',
 ]);
+// Точные именные группы из словаря можно использовать и без переданной
+// карточки. Это не общее правило «артикль + любое существительное»: так
+// случайный заглавный токен не превращается в подлежащее.
+const KNOWN_NOUN_SUBJECTS = new Set(VOCAB
+  .filter((entry) => entry.type === 'noun' && ['der', 'die', 'das'].includes(entry.article) && entry.stem)
+  .map((entry) => `${entry.article} ${entry.stem}`.toLowerCase()));
 const finiteFormsCache = new Map();
 const isFiniteVerbMatch = (match) => {
   const infinitive = typeof match.verb === 'string' ? match.verb : match.verb?.infinitive;
@@ -400,8 +407,19 @@ export function grammarHintFor(text, entry = null) {
 
   // Для существительного из карточки подлежащая группа состоит из артикля и
   // существительного. Это вторая синтаксическая позиция, но не 2-е слово.
-  if (entry?.article && entry?.stem) {
-    const subjectWords = `${entry.article} ${entry.stem}`.split(/\s+/);
+  const entrySubjectWords = entry?.article && entry?.stem
+    ? `${entry.article} ${entry.stem}`.split(/\s+/)
+    : null;
+  const corpusSubject = !entrySubjectWords && KNOWN_NOUN_SUBJECTS.has(`${lower[0]} ${lower[1]}`)
+    ? words.slice(0, 2)
+    : null;
+  const subjectWords = entrySubjectWords || corpusSubject;
+  const hasLaterNounSubject = subjectWords && tokens.slice(3).some((_, offset) => {
+    const index = offset + 3;
+    return index + 1 < tokens.length
+      && KNOWN_NOUN_SUBJECTS.has(`${lower[index]} ${lower[index + 1]}`);
+  });
+  if (subjectWords && !hasLaterNounSubject) {
     if (subjectWords.length === 2 && lower[0] === subjectWords[0].toLowerCase()
       && lower[1] === subjectWords[1].toLowerCase() && tokens.length >= 4
       && verifiedVerbAt(2) && !/^[A-ZÄÖÜ]/.test(words[2] || '')

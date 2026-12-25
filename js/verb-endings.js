@@ -98,7 +98,10 @@ function finiteForms(entries, infinitive) {
     const candidates = (PERSON_ENDINGS[tense][person] || []).map((ending) => {
       if (!form.endsWith(ending)) return null;
       const stem = form.slice(0, -ending.length);
-      if (stem.length < 3) return null;
+      // У известной парадигмы допускаем короткую основу на ß с длинным
+      // окончанием: aßen → aß + en. Короткие истечения вроде ha + st в
+      // «hast» или li + est в «liest» по-прежнему отклоняем.
+      if (stem.length < 3 && (shortBase || ending.length < 2 || !/[ß]$/i.test(stem))) return null;
       // У коротких основ sein/tun не выдумываем разбор bist → bis + t
       // или seid → sei + t. Пары вроде waren → war + en остаются доступны.
       if (shortBase && ending.length < 2) return null;
@@ -240,6 +243,10 @@ export function isFiniteVerbForm(token) {
   const core = punctuationMatch ? raw.slice(0, -punctuationMatch[0].length) : raw;
   if (!core || /^[A-ZÄÖÜ]/u.test(core)) return false;
   const key = norm(core);
+  // «bitte» — служебное слово, хотя формально совпадает с ich-формой
+  // глагола bitten. Словарная пометка не-глагола имеет приоритет над
+  // парадигмой, иначе подсказка называет частицу глаголом.
+  if (nonVerbWords.has(key)) return false;
   if (finiteFormKeys.has(key) || knownForms.has(key)) return true;
   return Boolean(splitVerbEnding(core));
 }
