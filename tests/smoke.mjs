@@ -1364,7 +1364,8 @@ await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cac
   }
   assert.ok(manifest.categories.includes('education'), 'в категориях нет education');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes('e.waitUntil(putInCache('), 'cache.put не обёрнут в event.waitUntil');
+  assert.match(sw, /(?:e\.waitUntil\(|keepAlive\(e, )putInCache\(/, 'cache.put не обёрнут в event.waitUntil/keepAlive');
+  assert.match(sw, /const keepAlive = \(e, promise\)/, 'нет безопасной обёртки над waitUntil');
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy.yml'), 'utf8');
   assert.match(wf, /test:[\s\S]*permissions:\s*\n\s*contents:\s*read/, 'job test должен иметь минимальные права contents: read');
   assert.match(wf, /deploy:[\s\S]*pages:\s*write[\s\S]*id-token:\s*write/, 'job deploy должен иметь pages: write и id-token: write');

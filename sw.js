@@ -44,13 +44,20 @@ self.addEventListener('message', (e) => {
 
 const putInCache = (req, resClone) => caches.open(CACHE).then((c) => c.put(req, resClone));
 
+// waitUntil бросает InvalidStateError, если событие уже завершилось: в
+// staleWhileRevalidate ответ уходит из кэша раньше, чем придёт сеть, и без
+// обёртки обновление кэша роняло бы промис ответа.
+const keepAlive = (e, promise) => {
+  try { e.waitUntil(promise); } catch (_) { /* событие завершено — не критично */ }
+};
+
 // Навигация, HTML и сам sw.js: сначала сеть (свежая версия сразу после деплоя),
 // при отсутствии сети — закэшированная копия.
 async function networkFirst(e) {
   try {
     const res = await fetch(e.request);
     if (res.ok) {
-      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
+      keepAlive(e, putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   } catch (_) {
@@ -71,7 +78,7 @@ async function staleWhileRevalidate(e) {
   const cached = (await caches.match(e.request)) || (await caches.match(e.request, { ignoreSearch: true }));
   const network = fetch(e.request).then((res) => {
     if (res.ok) {
-      e.waitUntil(putInCache(e.request, res.clone()).catch(() => {}));
+      keepAlive(e, putInCache(e.request, res.clone()).catch(() => {}));
     }
     return res;
   }).catch(() => null);
