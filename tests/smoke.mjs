@@ -93,6 +93,47 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
+await check('дашборд новичка предлагает четыре реальные темы', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  go('home');
+  assert.match(view.textContent, /С чего начать/);
+  const topics = [...view.querySelectorAll('[data-topic]')];
+  assert.equal(topics.length, 4, `плиток тем: ${topics.length}`);
+  for (const button of topics) {
+    const key = button.dataset.topic;
+    assert.ok(TOPICS[key], `тема ${key} отсутствует в TOPICS`);
+    assert.match(button.textContent, new RegExp(TOPICS[key].label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'подпись темы не из TOPICS');
+  }
+  const keys = topics.map((b) => b.dataset.topic).join(',');
+  assert.equal(keys, 'basis,klinik_personen,klinik_symptome,klinik_anamnese');
+  store.resetAll();
+});
+await check('словарь показывает ближайший интервал в минутах, а не «1 дн.»', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { VOCAB } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  const entry = VOCAB.find((e) => e.de === 'der Kopf');
+  store.getState().srs[entry.id] = {
+    state: 'review', step: 1, interval: 1, ease: 2.5,
+    due: Date.now() + 30 * 60 * 1000, reps: 3, lapses: 0, last: Date.now(),
+  };
+  go('dictionary');
+  click('[data-filter-reset]');
+  const query = view.querySelector('[data-filter="query"]');
+  query.value = 'Kopf';
+  query.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const card = [...view.querySelectorAll('#resultsMount .card, #resultsMount > div')]
+    .find((node) => node.textContent.includes('Kopf'));
+  assert.ok(card, 'карточка Kopf не найдена через поиск');
+  assert.doesNotMatch(card.textContent, /через 1 дн\./, 'интервал округлён до дня');
+  assert.match(card.textContent, /через 30 мин/);
+  query.value = '';
+  query.dispatchEvent(new window.Event('input', { bubbles: true }));
+  click('[data-filter-reset]');
+  store.resetAll();
+});
 await check('после завершения раунда возврат и перезапуск не падают', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   store.resetAll();

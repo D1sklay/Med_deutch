@@ -58,7 +58,9 @@ export function renderDashboard(root, ctx) {
       return scoreA - scoreB;
     })
     .slice(0, 4);
-  const starterTopics = ['a0_core', 'klinik_staff', 'klinik_symptoms', 'klinik_anamnese']
+  // Ключи должны существовать в TOPICS: раньше здесь стояли a0_core,
+  // klinik_staff и klinik_symptoms, которых нет, и новичок видел одну плитку.
+  const starterTopics = ['basis', 'klinik_personen', 'klinik_symptome', 'klinik_anamnese']
     .filter((k) => byTopic[k])
     .map((k) => [k, byTopic[k]]);
   const topicRows = startedTopics.length ? startedTopics : starterTopics;

@@ -26,7 +26,7 @@ import { initVerbForms, closeVerbForms } from './verb-forms.js';
 const NAV = [
   { group: 'Старт', items: [
     ['home', 'home', 'Обзор'],
-    ['lessons', 'map', 'Уроки A0–A1'],
+    ['lessons', 'map', 'Уроки A0–A2'],
   ]},
   { group: 'Память и слова', items: [
     ['cards', 'cards', 'Карточки SRS'],

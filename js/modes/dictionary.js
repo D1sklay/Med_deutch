@@ -1,7 +1,7 @@
 import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
 import { getState, getCardState, addCustomCard, deleteCustomCard, enrollCard, getLastSaveError, toggleFavorite, isFavorite } from '../store.js';
-import { isAnchored } from '../srs.js';
+import { isAnchored, formatSpan } from '../srs.js';
 import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
 
 export function renderDictionary(root, ctx) {
@@ -14,7 +14,7 @@ export function renderDictionary(root, ctx) {
     if (!s) return '<span class="pill">новая</span>';
     if (isAnchored(s)) return '<span class="pill ok">закреплена</span>';
     if (s.due <= Date.now()) return '<span class="pill accent">повторить</span>';
-    return `<span class="pill">через ${Math.max(1, Math.round((s.due - Date.now()) / 86400000))} дн.</span>`;
+    return `<span class="pill">через ${formatSpan(Math.max(0, s.due - Date.now()))}</span>`;
   }
 
   // Обновляет только сетку карточек и счётчик — фильтры и форма не перерисовываются.
