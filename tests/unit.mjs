@@ -1573,7 +1573,7 @@ test('тренировка времён: направления, баланс ч
   assert.equal(samples.get('clinic-measure-präteritum'), 'Die Pflegekraft maß den Blutdruck.');
   assert.equal(samples.get('clinic-measure-perfekt'), 'Die Pflegekraft hat den Blutdruck gemessen.');
   assert.equal(samples.get('clinic-measure-plusquamperfekt'), 'Bevor der Arzt kam, hatte die Pflegekraft den Blutdruck gemessen.');
-  assert.equal(samples.get('everyday-drive-perfekt'), 'Er ist nach Hause gefahren.');
+  assert.equal(samples.get('everyday-drive-plusquamperfekt'), 'Bevor es dunkel wurde, war er nach Hause gefahren.');
 });
 
 test('подсказки времени сохраняются при сериализации незавершённой сессии', () => {
