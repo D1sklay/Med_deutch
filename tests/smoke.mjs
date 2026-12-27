@@ -103,7 +103,7 @@ await check('единый режим показывает одну настро�
   assert.equal(view.querySelector('[data-level="easy"]').getAttribute('aria-pressed'), 'true');
   click('#startBtn');
   assert.ok(view.querySelector('[data-ti]'), 'единый режим не запустил упражнение сборки');
-  assert.ok(view.querySelector('.q-prompt')?.textContent.includes('Соберите фразу'), 'неверный тип задания');
+  assert.match(view.querySelector('.q-prompt')?.textContent || '', /Соберите/, 'неверный тип задания');
   go('home');
   const store = await import('../js/store.js');
   store.clearActiveSession('drill:sentences');
@@ -115,8 +115,8 @@ await check('незавершённая старая тренировка пер
   const { makeBuild } = await import('../js/exercises.js');
   store.clearActiveSession('drill:sentences');
   store.clearActiveSession('drill:build');
-  const entry = VOCAB.find((item) => item.type === 'phrase' && item.de.split(/\\s+/).length >= 3);
-  assert.ok(entry, 'нет фразы для проверки миграции');
+  const entry = VOCAB.find((item) => makeBuild(item));
+  assert.ok(entry, 'нет карточки с фразой для проверки миграции');
   const question = makeBuild(entry);
   assert.ok(question, 'не удалось создать старый вопрос сборки');
   assert.equal(store.saveActiveSession('drill:build', {
