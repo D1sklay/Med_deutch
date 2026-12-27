@@ -163,7 +163,7 @@ test('importData отвергает мусор и очищает поврежд�
       { id: 'bad"id onclick="x', de: 'der Testwort', ru: 'тест', article: 'das', track: 'bad', level: 'Z9', topic: 'bad' },
       { de: '' },
     ],
-    settings: { rate: 99, newPerSession: 500, reviewPerSession: 0, theme: 'nope' },
+    settings: { rate: 99, newPerSession: 500, reviewPerSession: 0, theme: 'nope', sentenceTrack: 'klinik' },
   }));
   const st = store.getState();
   assert.equal(st.srs.x1.state, 'new');
@@ -181,6 +181,7 @@ test('importData отвергает мусор и очищает поврежд�
   assert.equal(st.settings.newPerSession, 60);
   assert.equal(st.settings.reviewPerSession, 1);
   assert.equal(st.settings.theme, 'night');
+  assert.equal(st.settings.sentenceTrack, 'klinik', 'направление тренировки не сохраняется при импорте');
   assert.ok(res && typeof res === 'object');
 });
 test('журнал грамматики: хранит вопрос, не дублирует, чистится верным ответом и санитизируется', () => {
@@ -698,6 +699,19 @@ test('единая тренировка фраз формирует сбалан
   }
   assert.equal(buildSentenceRound(VOCAB, 'unknown').length, 12,
     'неизвестный уровень должен безопасно переходить к обычному');
+  const everyday = buildSentenceRound(VOCAB, 'normal', 'alltag');
+  assert.equal(everyday.length, 12, 'повседневное направление должно давать полный раунд');
+  assert.ok(everyday.every((question) => question.entry?.track !== 'klinik' && !question.grammarHintLocked),
+    'в повседневный раунд попали медицинские фразы или клинические преобразования');
+  const clinical = buildSentenceRound(VOCAB, 'normal', 'klinik');
+  assert.equal(clinical.length, 12, 'медицинское направление должно давать полный раунд');
+  assert.ok(clinical.filter((question) => !question.grammarHintLocked)
+    .every((question) => question.entry?.track === 'klinik'),
+  'в медицинский раунд попала повседневная фраза');
+  const everydayPhrases = VOCAB.filter((entry) => entry.track === 'alltag' && entry.type === 'phrase');
+  for (const phrase of ['Ich bin gleich zurück', 'Das klingt gut', 'Ich hätte gern einen Kaffee', 'eine Pause machen']) {
+    assert.ok(everydayPhrases.some((entry) => entry.de === phrase), `нет новой повседневной фразы: ${phrase}`);
+  }
 });
 
 test('grammarHintFor распознаёт регулярные и короткие спрягаемые формы', () => {
@@ -815,6 +829,42 @@ test('build.js — строгая оценка порядка, окончани�
   assert.equal(punctuation.ok, true, 'внутренняя пунктуация или конечный знак потеряны');
   assert.equal(punctuation.typed, 'Was? Ist das?');
 });
+test('сборка принимает только явно заданный грамматически корректный альтернативный порядок', () => {
+  const entry = {
+    id: 'messen-blood-pressure',
+    de: 'Ich messe jetzt Ihren Blutdruck',
+    ru: 'Сейчас я измерю ваше давление',
+    type: 'phrase',
+    buildAlternatives: ['Ich messe Ihren Blutdruck jetzt'],
+  };
+  const question = makeBuild(entry);
+  assert.deepEqual(question.acceptedAnswers, entry.buildAlternatives);
+  const splits = analyzeBuildTokens(question.tokens);
+  const altWords = splitBuildText(entry.buildAlternatives[0]).words;
+  const available = question.tokens.map((token, index) => ({ token, index }));
+  const usedIdx = altWords.map((word) => {
+    const found = available.findIndex((item) => item.token === word);
+    assert.ok(found >= 0, `нет плитки для ${word}`);
+    return available.splice(found, 1)[0].index;
+  });
+  const endings = usedIdx.map((index) => splits[index]?.ending || '');
+  const accepted = evaluateBuild({
+    answer: question.answer, acceptedAnswers: question.acceptedAnswers,
+    tokens: question.tokens, usedIdx, endings, splits,
+  });
+  assert.equal(accepted.ok, true, 'корректный альтернативный порядок не засчитан');
+  assert.equal(accepted.acceptedAlternative, true);
+  assert.equal(accepted.score, 100);
+  assert.equal(accepted.typed, entry.buildAlternatives[0]);
+
+  const unlisted = evaluateBuild({
+    answer: question.answer, acceptedAnswers: question.acceptedAnswers,
+    tokens: question.tokens, usedIdx: [...usedIdx].reverse(),
+    endings: [...endings].reverse(), splits,
+  });
+  assert.equal(unlisted.ok, false, 'произвольная перестановка слов была принята');
+});
+
 test('все правила грамматики выдают валидные вопросы; Akkusativ и слабое склонение грамматически корректны', () => {
   assert.equal(GRAMMAR_RULES.length, 11);
   for (const r of GRAMMAR_RULES) {

@@ -239,7 +239,7 @@ export function runDrill(root, ctx, cfg) {
     buildEndings = clean.endings;
     buildUsed = buildUsedIdx.map((tokenIndex) => buildTokens[tokenIndex]);
     buildEvaluation = evaluateBuild({
-      answer: q.answer, tokens: buildTokens, usedIdx: buildUsedIdx,
+      answer: q.answer, acceptedAnswers: q.acceptedAnswers || q.entry?.buildAlternatives || [], tokens: buildTokens, usedIdx: buildUsedIdx,
       endings: buildEndings, splits: buildSplits,
       punctuation: buildPunctuation, separator: buildPunctuationSeparator,
     });
@@ -526,7 +526,7 @@ export function runDrill(root, ctx, cfg) {
 
   function currentBuildEvaluation() {
     return evaluateBuild({
-      answer: q.answer, tokens: buildTokens, usedIdx: buildUsedIdx,
+      answer: q.answer, acceptedAnswers: q.acceptedAnswers || q.entry?.buildAlternatives || [], tokens: buildTokens, usedIdx: buildUsedIdx,
       endings: buildEndings, splits: buildSplits,
       punctuation: buildPunctuation, separator: buildPunctuationSeparator,
     });

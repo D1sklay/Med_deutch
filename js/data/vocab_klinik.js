@@ -227,7 +227,7 @@ export const VOCAB_KLINIK = [
   p('Bitte halten Sie still', 'Пожалуйста, не двигайтесь', K, 'A1', 'klinik_untersuchung', { exDe: 'Bitte halten Sie still, ich ziehe die Fäden.', exRu: 'Пожалуйста, не двигайтесь, я снимаю швы.' }),
   p('Tut das weh?', 'Это больно?', K, 'A1', 'klinik_untersuchung', { exDe: 'Tut das weh? – Nein, nur ein Druck.', exRu: 'Это больно? – Нет, только давление.' }),
   p('Haben Sie dabei Schmerzen?', 'Есть ли при этом боль?', K, 'A1', 'klinik_untersuchung', { exDe: 'Haben Sie dabei Schmerzen? – Nur beim Atmen.', exRu: 'Есть ли при этом боль? – Только при дыхании.' }),
-  p('Ich messe jetzt Ihren Blutdruck', 'Сейчас я измерю ваше давление', K, 'A1', 'klinik_untersuchung', { exDe: 'Ich messe jetzt Ihren Blutdruck, bitte den Arm frei machen.', exRu: 'Сейчас я измерю ваше давление, освободите руку.' }),
+  p('Ich messe jetzt Ihren Blutdruck', 'Сейчас я измерю ваше давление', K, 'A1', 'klinik_untersuchung', { exDe: 'Ich messe jetzt Ihren Blutdruck, bitte den Arm frei machen.', exRu: 'Сейчас я измерю ваше давление, освободите руку.', buildAlternatives: ['Ich messe Ihren Blutdruck jetzt'] }),
   p('Wir nehmen Ihnen Blut ab', 'Мы возьмём у вас кровь', K, 'A2', 'klinik_untersuchung', { exDe: 'Wir nehmen Ihnen Blut ab, das dauert eine Minute.', exRu: 'Мы возьмём у вас кровь, это займёт минуту.' }),
   p('Wir machen ein EKG', 'Мы делаем ЭКГ', K, 'A2', 'klinik_untersuchung', { exDe: 'Wir machen ein EKG, bitte liegen bleiben.', exRu: 'Мы делаем ЭКГ, пожалуйста, лежите.' }),
   p('Der Befund ist unauffällig', 'Заключение без отклонений', K, 'A2', 'klinik_untersuchung', { exDe: 'Der Befund ist unauffällig, Sie können nach Hause.', exRu: 'Заключение без отклонений, можете идти домой.' }),

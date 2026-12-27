@@ -637,6 +637,7 @@ export function makeBuild(entry, { withTraps = false } = {}) {
     tokens: shuffleDifferent([...parts.words, ...traps]),
     ...(traps.length ? { distractorTokens: traps } : {}),
     answer: text,
+    acceptedAnswers: Array.isArray(entry.buildAlternatives) ? entry.buildAlternatives.filter((value) => typeof value === 'string') : [],
     explain: `${text}${entry.ex?.de === text ? ` — ${entry.ex.ru}` : ` — ${entry.ru}`}`,
     speak: text,
     entryId: entry.id,
