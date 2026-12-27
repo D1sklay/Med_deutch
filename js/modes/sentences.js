@@ -35,10 +35,11 @@ export function buildSentenceRound(entries, level = 'normal') {
     const length = wordCount(sentence);
     if (length < config.minWords || length > config.maxWords) return false;
     if (level === 'easy' && (
-      /[?!]/.test(sentence)
+      /[?!,;]/.test(sentence)
       || /\\b(?:kann|kannst|können|könnt|muss|musst|müssen|müsst|darf|darfst|dürfen|soll|sollst|sollen|will|willst|wollen|möchte|möchten)\\b/i.test(sentence)
       || /\\b(?:nicht|kein|keine|keinen|keinem|keiner)\\b/i.test(sentence)
-      || /[,;]\\s*(?:weil|dass|ob|wenn|obwohl|damit|falls|bevor|nachdem)\\b/i.test(sentence)
+      || /\\b(?:weil|dass|ob|wenn|obwohl|damit|falls|bevor|nachdem|sobald|da)\\b/i.test(sentence)
+      || /\\b(?:und|oder|aber)\\b/i.test(sentence)
     )) return false;
     return true;
   });
