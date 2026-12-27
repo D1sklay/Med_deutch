@@ -15,6 +15,22 @@ import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 
+const strictSentenceKey = (value) => String(value || '')
+  .toLocaleLowerCase('de')
+  .replace(/[.,!?;:„“”"'()]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const strictSentenceIssues = (typed, expected) => {
+  const actual = strictSentenceKey(typed).split(' ').filter(Boolean);
+  const target = strictSentenceKey(expected).split(' ').filter(Boolean);
+  const issues = [];
+  for (let i = 0; i < Math.max(actual.length, target.length); i++) {
+    if (actual[i] !== target[i]) issues.push({ position: i + 1, actual: actual[i] || '—', expected: target[i] || '—' });
+  }
+  return issues;
+};
+
 const formulaWordKey = (value) => String(value || '')
   .replace(/[^A-Za-zÄÖÜäöüß]/g, '').toLowerCase();
 
@@ -139,7 +155,7 @@ export function runDrill(root, ctx, cfg) {
   let mistakes = restored ? restored.mistakes : [];
   let timeLeft = restored?.timed ? restored.timeLeft : seconds;
   let timer = null, endsAt = 0, finished = false;
-  let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null;
+  let buildTokens = [], buildUsed = [], buildUsedIdx = [], q = null, isChoice = false, keyHandler = null, typedDraft = String(restored?.typedDraft || '');
   let buildPunctuation = '', buildPunctuationSeparator = '';
   // Разбор токенов на основу и окончание плюс то, что пользователь вписал сам.
   let buildSplits = [], buildEndings = [];
@@ -176,7 +192,7 @@ export function runDrill(root, ctx, cfg) {
     saveActiveSession(sessionKey, {
       kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
       idx, correct, answered, mistakes, locked, scheduleSrs, backLabel, retryBuildOnce,
-      timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings,
+      timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings, typedDraft,
     });
   }
 
@@ -314,7 +330,7 @@ export function runDrill(root, ctx, cfg) {
         ? 'Напишите то, что слышите…'
         : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
-        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${placeholder}">
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${q.strictAnswer ? 'Напишите всё предложение по-немецки…' : placeholder}" value="${esc(q.strictAnswer && restored?.idx === idx ? typedDraft : '')}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
         ${ruleHintBlock}`;
@@ -426,6 +442,7 @@ export function runDrill(root, ctx, cfg) {
         inp.setSelectionRange(p + b.dataset.ins.length, p + b.dataset.ins.length);
       }));
       root.querySelector('#checkBtn')?.addEventListener('click', () => submit(root.querySelector('#answerInput').value));
+      root.querySelector('#answerInput')?.addEventListener('input', (e) => { if (q.strictAnswer) { typedDraft = e.target.value; persist(); } });
       root.querySelector('#hintBtn')?.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
         if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); }
@@ -611,7 +628,9 @@ export function runDrill(root, ctx, cfg) {
       ? pluralRes.ok
       : isChoice
         ? norm(typed) === norm(q.answer)
-        : buildResult
+        : q.strictAnswer
+          ? strictSentenceKey(typed) === strictSentenceKey(q.answer)
+          : buildResult
           ? buildResult.ok
           : checkAnswer(typed, q.answer).ok;
 
@@ -695,6 +714,8 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="diff">${checked.diff.map((x) => `<span class="${x.ok ? '' : 'bad'}">${esc(x.ch)}</span>`).join('')}</div>` : '';
     const warnHTML = (!ok && pluralRes?.message)
       ? `<div class="explain" style="color:var(--warn)">${esc(pluralRes.message)}</div>` : '';
+    const sentenceIssues = !ok && q.strictAnswer ? strictSentenceIssues(typed, q.answer) : [];
+    const sentenceIssuesHTML = sentenceIssues.length ? `<div class="explain" style="color:var(--warn)">Сверьте формы и порядок слов: ${sentenceIssues.map((issue) => `позиция ${issue.position}: «${esc(issue.actual)}» → «${esc(issue.expected)}»`).join('; ')}</div>` : '';
     const buildResult = q.kind === 'build' ? (buildEvaluation || currentBuildEvaluation()) : null;
     const endingIssues = !ok && buildResult ? buildResult.endingIssues : [];
     const endingHTML = endingIssues.length
@@ -721,11 +742,9 @@ export function runDrill(root, ctx, cfg) {
     const correctAnswerHTML = ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>` : '';
     const explainHTML = explainText ? answerTextHTML(explainText) : '';
     const currentGrammarHint = q.kind === 'build'
-      ? (q.grammarHintLocked
-        ? q.grammarHint
-        : (grammarHintFor(q.answer, q.entry) || q.grammarHint))
+      ? (q.grammarHintLocked ? q.grammarHint : (grammarHintFor(q.answer, q.entry) || q.grammarHint))
       : q.grammarHint;
-    const buildGrammarHintHTML = q.kind === 'build'
+    const buildGrammarHintHTML = q.kind === 'build' || q.strictAnswer
       ? grammarHintHTML(currentGrammarHint)
       : '';
     const exHTML = q.exDe
@@ -744,7 +763,7 @@ export function runDrill(root, ctx, cfg) {
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
-      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${warnHTML}${orderHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
+      ${!ok ? `<div class="explain">Правильный ответ: <strong>${answerHTML}</strong></div>${sentenceIssuesHTML}${warnHTML}${orderHTML}${endingHTML}${diffHTML}` : correctAnswerHTML}
       ${buildScoreHTML}
       ${retryNoteHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
