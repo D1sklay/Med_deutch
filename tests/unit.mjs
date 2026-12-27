@@ -53,6 +53,15 @@ const { buildTenseRound, GERMAN_TENSES } = await import('../js/modes/tenses.js')
 const { strictSentenceKey, strictSentenceIssues } = await import('../js/modes/drill.js');
 
 
+setKnownWords(VOCAB);
+
+let passed = 0;
+const test = (name, fn) => {
+  fn();
+  passed++;
+  console.log('  ✓', name);
+};
+
 test('режим времён требует ручного ввода и строго проверяет формы предложения', () => {
   const round = buildTenseRound('all', 'mixed');
   assert.equal(round.length, 32);
@@ -70,15 +79,6 @@ test('режим времён требует ручного ввода и стр
     { position: 2, actual: 'hat', expected: 'habe' },
   ]);
 });
-
-setKnownWords(VOCAB);
-
-let passed = 0;
-const test = (name, fn) => {
-  fn();
-  passed++;
-  console.log('  ✓', name);
-};
 
 console.log('1. answer.js — нормализация, опечатки и защита от ложных совпадений');
 test('ß ↔ ss, умлауты ae/oe/ue ↔ ä/ö/ü, ё ↔ е', () => {
