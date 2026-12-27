@@ -83,7 +83,7 @@ await check('тренировка времён: ручной ввод, стро�
   const answer = session?.questions?.[session.idx]?.answer;
   assert.ok(answer, 'не сохранился ответ активного задания');
   const input = view.querySelector('#answerInput');
-  input.value = answer.toLocaleUpperCase('de').replace(/[.,!?;:]$/, '');
+  input.value = answer.toLocaleLowerCase('de').replace(/[.,!?;:]$/, '');
   input.dispatchEvent(new window.Event('input', { bubbles: true }));
   click('#checkBtn');
   assert.ok(view.querySelector('#feedbackSlot .feedback.ok'), 'правильное предложение не принято');
