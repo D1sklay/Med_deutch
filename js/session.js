@@ -78,6 +78,7 @@ export function sanitizeQuestion(raw) {
     // ответ пишется в журнал грамматики (addGrammarMistake), а верный — чистит его.
     ruleId: text(raw.ruleId, 200),
     ruleTitle: text(raw.ruleTitle, 500),
+    strictAnswer: raw.strictAnswer === true,
   };
   if (Array.isArray(raw.options)) clean.options = stringArray(raw.options, 20);
   if (Array.isArray(raw.tokens)) clean.tokens = stringArray(raw.tokens, 100);
@@ -170,6 +171,7 @@ export function sanitizeSession(raw) {
     clean.answered = count(raw.answered);
     clean.mistakes = mistakes(raw.mistakes);
     clean.locked = Boolean(raw.locked);
+    clean.typedDraft = text(raw.typedDraft, 5000);
     // Ответ, который уже показан на экране: по нему после возврата
     // восстанавливается разбор, а не «пустой» вопрос без объяснения.
     if (isObject(raw.lastAnswer)) {
