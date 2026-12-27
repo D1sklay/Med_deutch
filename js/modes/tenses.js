@@ -196,16 +196,16 @@ const EXAMPLES = Object.freeze([
     verb: 'empfahl',
   },
   {
-    id: 'clinic-fever', track: 'klinik', source: 'Die Patientin hat Fieber.',
-    ru: 'У пациентки температура.',
+    id: 'clinic-recover', track: 'klinik', source: 'Die Patientin fühlt sich besser.',
+    ru: 'Пациентке становится лучше.',
     forms: {
-      präsens: 'Die Patientin hat Fieber.',
-      präteritum: 'Die Patientin hatte Fieber.',
-      perfekt: 'Die Patientin hat Fieber gehabt.',
-      plusquamperfekt: 'Bevor der Arzt eintraf, hatte die Patientin schon Fieber gehabt.',
+      präsens: 'Die Patientin fühlt sich besser.',
+      präteritum: 'Die Patientin fühlte sich besser.',
+      perfekt: 'Die Patientin hat sich besser gefühlt.',
+      plusquamperfekt: 'Bevor der Arzt eintraf, hatte sich die Patientin schon besser gefühlt.',
     },
     context: 'До прибытия врача.',
-    verb: 'hatte',
+    verb: 'fühlte',
   },
 ]);
 
