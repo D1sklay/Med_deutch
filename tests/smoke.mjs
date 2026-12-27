@@ -109,6 +109,30 @@ await check('единый режим показывает одну настро�
   store.clearActiveSession('drill:sentences');
 });
 
+await check('незавершённая старая тренировка переносится без потери позиции', async () => {
+  const store = await import('../js/store.js');
+  const { VOCAB } = await import('../js/data/index.js');
+  const { makeBuild } = await import('../js/exercises.js');
+  store.clearActiveSession('drill:sentences');
+  store.clearActiveSession('drill:build');
+  const entry = VOCAB.find((item) => item.type === 'phrase' && item.de.split(/\\s+/).length >= 3);
+  assert.ok(entry, 'нет фразы для проверки миграции');
+  const question = makeBuild(entry);
+  assert.ok(question, 'не удалось создать старый вопрос сборки');
+  assert.equal(store.saveActiveSession('drill:build', {
+    kind: 'drill', mode: 'build', title: 'Сборка фразы', questions: [question],
+    idx: 0, correct: 0, answered: 0, locked: false,
+  }), true, 'не удалось сохранить тестовую старую сессию');
+  go('sentences');
+  assert.ok(view.querySelector('#resumeBtn'), 'старая сессия не предложена к продолжению');
+  assert.equal(store.getActiveSession('drill:build'), null, 'старая сессия не очищена после миграции');
+  assert.equal(store.getActiveSession('drill:sentences')?.mode, 'sentences');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('[data-ti]'), 'мигрированная тренировка не восстановилась');
+  go('home');
+  store.clearActiveSession('drill:sentences');
+});
+
 await check('старые адреса сборки и Satzbau перенаправляются в единый режим', () => {
   go('build');
   assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес build не перенаправлен');
