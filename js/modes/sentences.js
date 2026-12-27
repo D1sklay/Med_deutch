@@ -1,6 +1,6 @@
 import { buildQuestions, buildTextFor, canAskBuild } from '../exercises.js';
 import { allEntries } from '../data/index.js';
-import { getActiveSession } from '../store.js';
+import { getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 import { SATZBAU_VERBS } from '../data/satzbau.js';
 import { makeSatzbauQuestions, makeSatzbauQuestion } from '../satzbau.js';
 import { shuffle } from '../answer.js';
@@ -67,7 +67,21 @@ export function renderSentenceLauncher(root, ctx) {
   let level = 'normal';
 
   const render = () => {
-    const saved = getActiveSession(SESSION_KEY);
+    let saved = getActiveSession(SESSION_KEY);
+    // Migrate old unfinished rounds without discarding their answers or position.
+    if (!saved) {
+      for (const legacyKey of ['drill:build', 'drill:satzbau']) {
+        const legacy = getActiveSession(legacyKey);
+        if (legacy?.kind === 'drill' && ['build', 'satzbau'].includes(legacy.mode)) {
+          const migrated = { ...legacy, mode: 'sentences' };
+          if (saveActiveSession(SESSION_KEY, migrated)) {
+            clearActiveSession(legacyKey);
+            saved = getActiveSession(SESSION_KEY);
+            break;
+          }
+        }
+      }
+    }
     const canResume = saved?.kind === 'drill' && saved.mode === 'sentences';
     const config = SENTENCE_LEVELS[level];
     root.innerHTML = `<div class="section">
