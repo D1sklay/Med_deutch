@@ -194,6 +194,18 @@ export function evaluateBuild({
     seen.add(item.tokenIndex);
   }
 
+  // Окончание привязано к плитке, а не к позиции: проверяем его даже при
+  // допустимом альтернативном порядке слов.
+  for (const item of selected) {
+    if (!item.split) continue;
+    if (item.ending.toLowerCase() !== String(item.split.ending || '').toLowerCase()) {
+      endingIssues.push({
+        type: 'ending', position: item.pos, tokenIndex: item.tokenIndex,
+        typed: item.ending, expected: `${item.split.stem}${item.split.ending}${item.split.suffix || ''}`,
+      });
+    }
+  }
+
   const length = Math.max(expected.length, selected.length);
   for (let pos = 0; pos < length; pos++) {
     const expectedToken = expected[pos];
@@ -213,12 +225,6 @@ export function evaluateBuild({
 
     const split = item.split;
     const endingOK = !split || item.ending.toLowerCase() === String(split.ending || '').toLowerCase();
-    if (!endingOK) {
-      endingIssues.push({
-        type: 'ending', position: pos, tokenIndex: item.tokenIndex,
-        typed: item.ending, expected: `${split.stem}${split.ending}${split.suffix || ''}`,
-      });
-    }
     if (endingOK && !orderIssues.some((issue) => issue.position === pos && issue.type === 'duplicate')) {
       correctPositions++;
     }
