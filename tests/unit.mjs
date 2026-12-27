@@ -680,6 +680,10 @@ test('единая тренировка фраз формирует сбалан
   ].includes(question.grammarHint?.title)),
   'лёгкий уровень не должен включать вопросы, отрицания и модальные преобразования');
   const normal = buildSentenceRound(VOCAB, 'normal');
+  const sequence = normal.slice(0, 8).map((question) => question.grammarHintLocked ? 'transform' : 'build');
+  for (let index = 1; index < sequence.length; index++) {
+    assert.notEqual(sequence[index], sequence[index - 1], 'сборка и преобразования должны чередоваться');
+  }
   const normalTitles = new Set(normal.map((question) => question.grammarHint?.title));
   for (const title of [
     'Порядок слов в утверждении',
