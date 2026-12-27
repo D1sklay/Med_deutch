@@ -750,7 +750,7 @@ test('grammarHintFor explains why German word order changes', () => {
 
   const yesNo = grammarHintFor('Geht der Patient heute?');
   assert.equal(yesNo.verb, 'Geht');
-  assert.match(yesNo.rule, /вопроса да\/нет/);
+  assert.match(yesNo.rule, /вопрос да\/нет/);
   assert.match(yesNo.rule, /V1/);
 
   const subordinate = grammarHintFor('Weil der Patient Fieber hat.');
