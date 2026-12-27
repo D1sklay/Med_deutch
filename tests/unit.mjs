@@ -1548,9 +1548,9 @@ test('тренировка времён: направления, баланс ч
   const all = buildTenseRound('all', 'mixed');
   const everyday = buildTenseRound('alltag', 'mixed');
   const clinic = buildTenseRound('klinik', 'mixed');
-  assert.equal(all.length, 16, 'общий раунд должен содержать 16 уникальных исходных фраз');
-  assert.equal(everyday.length, 8);
-  assert.equal(clinic.length, 8);
+  assert.equal(all.length, 32, 'общий раунд должен содержать 16 уникальных исходных фраз');
+  assert.equal(everyday.length, 16);
+  assert.equal(clinic.length, 16);
   assert.ok(everyday.every((q) => q.questionId.includes('everyday-')));
   assert.ok(clinic.every((q) => q.questionId.includes('clinic-')));
   for (const questions of [all, everyday, clinic]) {
@@ -1567,7 +1567,7 @@ test('тренировка времён: направления, баланс ч
     }
     assert.ok(Object.values(counts).every((count) => count > 0), 'в смешанном раунде должны быть все времена');
   }
-  assert.equal(buildTenseRound('alltag', 'perfekt').length, 8);
+  assert.equal(buildTenseRound('alltag', 'perfekt').length, 16);
   assert.ok(buildTenseRound('alltag', 'perfekt').every((q) => q.grammarHint.title.includes('Perfekt')));
   const samples = new Map([...all, ...buildTenseRound('klinik', 'perfekt'), ...buildTenseRound('klinik', 'plusquamperfekt')].map((q) => [q.questionId, q.answer]));
   assert.equal(samples.get('tense-clinic-measure-präteritum'), 'Die Pflegekraft maß den Blutdruck.');
