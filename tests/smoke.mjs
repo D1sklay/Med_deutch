@@ -111,14 +111,15 @@ await check('единый режим показывает одну настро�
 
 await check('незавершённая старая тренировка переносится без потери позиции', async () => {
   const store = await import('../js/store.js');
-  const { VOCAB } = await import('../js/data/index.js');
-  const { makeBuild } = await import('../js/exercises.js');
+
   store.clearActiveSession('drill:sentences');
   store.clearActiveSession('drill:build');
-  const entry = VOCAB.find((item) => makeBuild(item));
-  assert.ok(entry, 'нет карточки с фразой для проверки миграции');
-  const question = makeBuild(entry);
-  assert.ok(question, 'не удалось создать старый вопрос сборки');
+  const question = {
+    kind: 'build', prompt: 'Соберите немецкую фразу из слов',
+    answer: 'Der Arzt untersucht den Patienten.',
+    tokens: ['den Patienten', 'untersucht', 'Der Arzt'],
+    explain: 'Врач осматривает пациента',
+  };
   assert.equal(store.saveActiveSession('drill:build', {
     kind: 'drill', mode: 'build', title: 'Сборка фразы', questions: [question],
     idx: 0, correct: 0, answered: 0, locked: false,
