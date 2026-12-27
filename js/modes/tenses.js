@@ -172,7 +172,7 @@ const EXAMPLES = Object.freeze([
     verb: 'blieb',
   },
   {
-    id: 'clinic-blood', track: 'klinik', cue: 'Wir (Blut abnehmen).',
+    id: 'clinic-blood', track: 'klinik', cue: 'Wir (abnehmen) Blut.',
     ru: 'Мы берём кровь.',
     forms: {
       präsens: 'Wir nehmen Blut ab.',
