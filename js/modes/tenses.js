@@ -329,18 +329,6 @@ const EXAMPLES = Object.freeze([
     verb: 'klagte',
   },
   {
-    id: 'clinic-take', track: 'klinik', cue: 'Die Pflegekraft (nehmen) eine Blutprobe.',
-    ru: 'Медработник берёт образец крови.',
-    forms: {
-      präsens: 'Die Pflegekraft nimmt eine Blutprobe.',
-      präteritum: 'Die Pflegekraft nahm eine Blutprobe.',
-      perfekt: 'Die Pflegekraft hat eine Blutprobe genommen.',
-      plusquamperfekt: 'Bevor das Labor die Probe analysierte, hatte die Pflegekraft eine Blutprobe genommen.',
-    },
-    context: 'До анализа образца лабораторией.',
-    verb: 'nahm',
-  },
-  {
     id: 'clinic-show', track: 'klinik', cue: 'Der Patient (zeigen) der Ärztin seine Hand.',
     ru: 'Пациент показывает врачу свою руку.',
     forms: {
