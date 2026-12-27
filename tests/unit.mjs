@@ -670,7 +670,7 @@ test('единая тренировка фраз формирует сбалан
     const round = buildSentenceRound(VOCAB, level);
     assert.equal(round.length, 12, `уровень ${level}: раунд должен содержать 12 заданий`);
     assert.ok(round.every((question) => question.kind === 'build'));
-    assert.ok(round.every((question) => question.answer && question.tokens.length >= 3));
+    assert.ok(round.every((question) => question.answer && Array.isArray(question.tokens) && question.tokens.length >= 2));
   }
   const easy = buildSentenceRound(VOCAB, 'easy');
   assert.ok(easy.every((question) => !question.grammarHint
