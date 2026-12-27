@@ -50,6 +50,26 @@ const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzba
 const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
 const { buildSentenceRound, SENTENCE_LEVELS } = await import('../js/modes/sentences.js');
 const { buildTenseRound, GERMAN_TENSES } = await import('../js/modes/tenses.js');
+const { strictSentenceKey, strictSentenceIssues } = await import('../js/modes/drill.js');
+
+
+test('режим времён требует ручного ввода и строго проверяет формы предложения', () => {
+  const round = buildTenseRound('all', 'mixed');
+  assert.equal(round.length, 32);
+  assert.ok(round.every((q) => q.kind === 'type' && q.strictAnswer === true));
+  assert.ok(round.every((q) => !q.tokens), 'в режиме времён остались плитки');
+  const distribution = Object.fromEntries(Object.keys(GERMAN_TENSES).map((id) => [id, round.filter((q) => q.ruleId === `tense-${id}`).length]));
+  assert.deepEqual(Object.values(distribution), [8, 8, 8, 8]);
+  const perfekt = buildTenseRound('alltag', 'perfekt')[0];
+  assert.match(perfekt.answer, /\\b(habe|hast|hat|haben|habt|bin|bist|ist|sind|seid)\\b/);
+  assert.equal(strictSentenceKey('ICH HABE DEUTSCH GELERNT.'), strictSentenceKey('Ich habe Deutsch gelernt'));
+  assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich hat Deutsch gelernt'));
+  assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich habe Deutsch lernen'));
+  assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich habe gelernt Deutsch'));
+  assert.deepEqual(strictSentenceIssues('Ich hat Deutsch gelernt', 'Ich habe Deutsch gelernt'), [
+    { position: 2, actual: 'hat', expected: 'habe' },
+  ]);
+});
 
 setKnownWords(VOCAB);
 
