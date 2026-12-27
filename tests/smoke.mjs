@@ -117,7 +117,7 @@ await check('незавершённая старая тренировка пер
   const question = {
     kind: 'build', prompt: 'Соберите немецкую фразу из слов',
     answer: 'Der Arzt untersucht den Patienten.',
-    tokens: ['den Patienten', 'untersucht', 'Der Arzt'],
+    tokens: ['den', 'Patienten', 'untersucht', 'Der', 'Arzt'],
     explain: 'Врач осматривает пациента',
   };
   assert.equal(store.saveActiveSession('drill:build', {
