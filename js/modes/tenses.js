@@ -404,6 +404,41 @@ const EXAMPLES = Object.freeze([
 
 const TENSE_IDS = Object.keys(GERMAN_TENSES);
 
+const SENTENCE_TYPES = Object.freeze([
+  { id: 'affirmative', label: 'утвердительное' },
+  { id: 'negative', label: 'отрицательное' },
+  { id: 'question', label: 'вопросительное' },
+]);
+
+function applySentenceType(sentence, tense, type) {
+  const clean = sentence.trim().replace(/[.!?]+$/, '');
+  const words = clean.split(/\\s+/);
+  if (type === 'affirmative') return `${clean}.`;
+
+  if (type === 'question') {
+    // Plusquamperfekt already starts with a subordinate clause; after its comma
+    // the finite verb is in the correct V2 position for a yes/no question.
+    if (!/^Bevor\\b/i.test(clean) && words.length > 1) {
+      [words[0], words[1]] = [words[1], words[0]];
+    }
+    return `${words.join(' ')}?`;
+  }
+
+  // In compound tenses, nicht precedes the final participle. In simple
+  // tenses, place it after the finite verb; separable prefixes stay at the end.
+  if (tense === 'perfekt' || tense === 'plusquamperfekt') {
+    words.splice(words.length - 1, 0, 'nicht');
+  } else {
+    const separablePrefixes = new Set(['ab', 'an', 'auf', 'aus', 'ein', 'mit', 'vor', 'zu', 'zurück']);
+    if (separablePrefixes.has(words.at(-1)?.replace(/[.,!?]$/, ''))) {
+      words.splice(words.length - 1, 0, 'nicht');
+    } else {
+      words.splice(Math.min(2, words.length), 0, 'nicht');
+    }
+  }
+  return `${words.join(' ')}.`;
+}
+
 export function buildTenseRound(track = 'alltag', tense = 'mixed') {
   const selectedTrack = ['alltag', 'klinik', 'all'].includes(track) ? track : 'alltag';
   const selectedTense = tense === 'mixed' || TENSE_IDS.includes(tense) ? tense : 'mixed';
@@ -447,7 +482,22 @@ export function buildTenseRound(track = 'alltag', tense = 'mixed') {
       ruleTitle: grammar.label,
     };
   });
-  return shuffle(questions);
+  return shuffle(questions).map((question, index) => {
+    const sentenceType = SENTENCE_TYPES[index % SENTENCE_TYPES.length];
+    const tense = question.ruleId.slice('tense-'.length);
+    const answer = applySentenceType(question.answer, tense, sentenceType.id);
+    const typePrompt = sentenceType.id === 'affirmative'
+      ? 'утвердительное'
+      : sentenceType.id === 'negative' ? 'отрицательное' : 'вопросительное';
+    return {
+      ...question,
+      sentenceType: sentenceType.id,
+      answer,
+      prompt: question.prompt.replace('Составьте предложение', `Составьте ${typePrompt} предложение`),
+      sub: `${question.sub} · Тип: ${sentenceType.label}`,
+      explain: `${answer} — ${question.sub} (${sentenceType.label} предложение)`,
+    };
+  });
 }
 
 export function renderTensesLauncher(root, ctx) {
