@@ -358,7 +358,9 @@ await check('сборка фразы: конечный знак отдельно
   assert.equal(host.querySelector('#slot [data-build-punctuation]')?.textContent, '?');
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильный сбор с отдельным знаком не засчитан');
-  assert.ok(spoken.includes(made.answer), 'озвучка не использует исходную фразу со знаком');
+  assert.equal(spoken.length, 0, 'правильный ответ озвучился автоматически до попытки');
+  assert.equal(host.querySelector('#feedbackSlot [data-speak]')?.dataset.speak, made.answer,
+    'ручное прослушивание правильной фразы после ответа потеряно');
   ctx.cleanup?.();
   host.remove();
 });
@@ -434,7 +436,8 @@ await check('сборка фразы: подсказка по кнопке и р
   assert.equal(longQuestion.verb, 'dauert');
   assert.equal(longQuestion.verbIndex, 2, 'глагол после расширенной вопросительной фразы определён неверно');
   assert.doesNotMatch(longQuestion.rule, /глагол — на 2-м месте/);
-  assert.match(longQuestion.rule, /синтаксическую позицию определяют по группе/);
+  assert.match(longQuestion.rule, /вопросительная группа/);
+  assert.match(longQuestion.rule, /смысловые группы/);
   const unknownQuestion = grammarHintFor('Auf welcher Station liegt der Patient?');
   assert.equal(unknownQuestion.verb, undefined, 'нераспознанную конструкцию не следует выдавать за разобранную');
   assert.match(unknownQuestion.rule, /нераспознанной конструкции/);
@@ -449,7 +452,8 @@ await check('сборка фразы: подсказка по кнопке и р
   const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.', nounEntry);
   assert.equal(nounHint.verb, 'untersucht');
   assert.equal(nounHint.verbIndex, 2);
-  assert.match(nounHint.rule, /счёт слов здесь другой/);
+  assert.match(nounHint.rule, /единая подлежащая группа/);
+  assert.match(nounHint.rule, /V2/);
   for (const text of [
     'Der Verlauf nach dem Eingriff war unauffällig.',
     'Das Ziel der Therapie ist die Stabilisierung des Blutdrucks.',
@@ -508,9 +512,9 @@ await check('сборка фразы: подсказка по кнопке и р
   const wrongHint = feedback.querySelector('#buildGrammarHint');
   assert.ok(wrongHint, 'после ошибки нет грамматической подсказки');
   assert.equal(wrongHint.querySelector('.rule-hint__formula').textContent, 'Ich → verstehe → nicht');
-  assert.match(wrongHint.textContent, /Ich — подлежащее/);
-  assert.match(wrongHint.textContent, /2-е место/);
-  assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+  assert.match(wrongHint.textContent, /«Ich» — подлежащее/);
+  assert.match(wrongHint.textContent, /V2/);
+  assert.match(wrongHint.textContent, /nicht.*отрицает действие/);
   assert.match(feedback.textContent, /Порядок слов:/, 'нет пояснения о переставленных словах');
   assert.match(feedback.textContent, /data-build-score|Позиций верно:/, 'нет обратной связи по оценке позиций');
   const highlighted = wrongHint.querySelectorAll('[data-grammar-verb]');
@@ -525,7 +529,7 @@ await check('сборка фразы: подсказка по кнопке и р
   typeEndings();
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильная сборка не засчитана');
-  assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка показалась после правильного ответа');
+  assert.ok(host.querySelector('#buildGrammarHint'), 'после правильного ответа нет грамматического разбора');
   host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   host.remove();
 });
