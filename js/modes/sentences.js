@@ -80,7 +80,7 @@ export function buildSentenceRound(entries, level = 'normal') {
     const remaining = shuffle(transformations.filter((question) => !usedAnswers.has(question.answer)));
     selectedTransforms.push(...remaining.slice(0, config.transformCount - selectedTransforms.length));
   }
-  const questions = [];
+  let questions = [];
   while (selectedBuild.length || selectedTransforms.length) {
     if (selectedBuild.length) questions.push(selectedBuild.shift());
     if (selectedTransforms.length) questions.push(selectedTransforms.shift());
