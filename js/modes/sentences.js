@@ -47,12 +47,14 @@ export function buildSentenceRound(entries, level = 'normal', track = 'alltag') 
     )) return false;
     return true;
   });
-  const build = buildQuestions('build', candidates, config.buildCount, {
+  const buildTargetCount = track === 'alltag' ? ROUND_SIZE : config.buildCount;
+  const transformTargetCount = track === 'alltag' ? 0 : config.transformCount;
+  const build = buildQuestions('build', candidates, buildTargetCount, {
     withTraps: config.traps,
   });
 
   const transformations = [];
-  for (const verb of SATZBAU_VERBS) {
+  for (const verb of (track === 'alltag' ? [] : SATZBAU_VERBS)) {
     if (level === 'easy') {
       const questions = makeSatzbauQuestions({ verbId: verb.id });
       transformations.push(...questions.filter((question) => question.grammarHint?.title === 'Порядок слов в утверждении'));
@@ -61,12 +63,12 @@ export function buildSentenceRound(entries, level = 'normal', track = 'alltag') 
     }
   }
 
-  const selectedBuild = shuffle(build).slice(0, config.buildCount);
+  const selectedBuild = shuffle(build).slice(0, buildTargetCount);
   const buildAnswers = new Set(selectedBuild.map((question) => question.answer));
   const availableTransforms = transformations.filter((question) => !buildAnswers.has(question.answer));
   const selectedTransforms = [];
   if (level === 'easy') {
-    selectedTransforms.push(...shuffle(availableTransforms).slice(0, config.transformCount));
+    selectedTransforms.push(...shuffle(availableTransforms).slice(0, transformTargetCount));
   } else {
     // Every standard round deliberately touches the four core patterns;
     // the harder level adds two extra mixed transformations.
@@ -84,7 +86,7 @@ export function buildSentenceRound(entries, level = 'normal', track = 'alltag') 
     }
     const usedAnswers = new Set(selectedTransforms.map((question) => question.answer));
     const remaining = shuffle(availableTransforms.filter((question) => !usedAnswers.has(question.answer)));
-    selectedTransforms.push(...remaining.slice(0, config.transformCount - selectedTransforms.length));
+    selectedTransforms.push(...remaining.slice(0, transformTargetCount - selectedTransforms.length));
   }
   let questions = [];
   while (selectedBuild.length || selectedTransforms.length) {
