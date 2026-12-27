@@ -187,7 +187,7 @@ export function runDrill(root, ctx, cfg) {
     setKeyHandler(null);
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed && !resumedTimed) recordSprint(correct);
-    if (cfg.onFinish) return cfg.onFinish({ correct, answered, acc, mistakes });
+    const finishResult = { correct, answered, acc, mistakes };
     const finalTotal = retryBuildOnce ? scoringTotal : total;
     const pct = Math.round((correct / Math.max(1, timed ? answered : finalTotal)) * 100);
     root.innerHTML = `<div class="section">
@@ -228,6 +228,7 @@ export function runDrill(root, ctx, cfg) {
       const entries = ids.map((id) => ctx.getEntry(id)).filter(Boolean);
       ctx.startSession('mistakes', entries);
     });
+    cfg.onFinish?.(finishResult);
   }
 
   /** Возвращает пару «индекс плитки — окончание» без сдвига позиций. */

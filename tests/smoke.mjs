@@ -66,12 +66,12 @@ const fillEndings = (value = 'e') => {
 };
 
 console.log('1. Все разделы навигации');
-const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build','satzbau',
+const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','sentences',
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
 for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
 
 console.log('2. Упражнения');
-for (const mode of ['quiz','typing','build','dictation','article','plural','numbers','sprint','mistakes']) {
+for (const mode of ['quiz','typing','sentences','dictation','article','plural','numbers','sprint','mistakes']) {
   await check(`раунд ${mode}`, () => {
     go(mode);
     click('#startBtn');
@@ -93,31 +93,73 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
-await check('Satzbau фильтрует объекты и открывает преобразованный вопрос', async () => {
-  go('satzbau');
-  assert.ok(view.querySelector('#satzbauForm') && view.querySelector('#satzbauModal'), 'нет селекторов Satzbau');
-  const choose = (selector, value) => {
-    const select = view.querySelector(selector);
-    const dropdown = select.closest('.dropdown');
-    const trigger = dropdown.querySelector('.dropdown-trigger');
-    trigger.dispatchEvent(new window.Event('click', { bubbles: true }));
-    const option = dropdown.querySelector(`[data-val="${value}"]`);
-    assert.ok(option, `нет варианта ${value} в ${selector}`);
-    option.dispatchEvent(new window.Event('click', { bubbles: true }));
-  };
-  choose('#satzbauVerb', 'helfen');
-  const object = view.querySelector('#satzbauObject');
-  assert.deepEqual([...object.options].map((item) => item.value),
-    ['mix', 'helfen-patient', 'helfen-patientin', 'helfen-kollege']);
-  choose('#satzbauForm', 'question');
-  choose('#satzbauObject', 'helfen-patient');
+await check('единый режим показывает одну настройку сложности и запускает раунд', async () => {
+  go('sentences');
+  assert.ok(view.querySelector('[data-level="easy"]'), 'нет уровня «Легко»');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'нет уровня «Обычно»');
+  assert.ok(view.querySelector('[data-level="hard"]'), 'нет уровня «Сложнее»');
+  assert.equal(view.querySelector('[data-level="normal"]').getAttribute('aria-pressed'), 'true');
+  click('[data-level="easy"]');
+  assert.equal(view.querySelector('[data-level="easy"]').getAttribute('aria-pressed'), 'true');
   click('#startBtn');
-  assert.ok(view.querySelector('[data-ti]'), 'Satzbau не открыл сборку');
-  assert.match(view.querySelector('.q-prompt').textContent, /Вопрос/);
-  assert.equal(view.querySelector('#buildHintBox')?.hidden, true, 'подсказка Satzbau видна без запроса');
+  assert.ok(view.querySelector('[data-ti]'), 'единый режим не запустил упражнение сборки');
+  assert.match(view.querySelector('.q-prompt')?.textContent || '', /Соберите/, 'неверный тип задания');
   go('home');
   const store = await import('../js/store.js');
-  store.clearActiveSession('drill:satzbau');
+  store.clearActiveSession('drill:sentences');
+});
+
+await check('незавершённая старая тренировка переносится без потери позиции', async () => {
+  const store = await import('../js/store.js');
+
+  store.clearActiveSession('drill:sentences');
+  store.clearActiveSession('drill:build');
+  const question = {
+    kind: 'build', prompt: 'Соберите немецкую фразу из слов',
+    answer: 'Der Arzt untersucht den Patienten.',
+    tokens: ['den', 'Patienten', 'untersucht', 'Der', 'Arzt'],
+    explain: 'Врач осматривает пациента',
+  };
+  assert.equal(store.saveActiveSession('drill:build', {
+    kind: 'drill', mode: 'build', title: 'Сборка фразы', questions: [question],
+    idx: 0, correct: 0, answered: 0, locked: false,
+  }), true, 'не удалось сохранить тестовую старую сессию');
+  go('sentences');
+  assert.ok(view.querySelector('#resumeBtn'), 'старая сессия не предложена к продолжению');
+  assert.equal(store.getActiveSession('drill:build'), null, 'старая сессия не очищена после миграции');
+  assert.equal(store.getActiveSession('drill:sentences')?.mode, 'sentences');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('[data-ti]'), 'мигрированная тренировка не восстановилась');
+  go('home');
+  store.clearActiveSession('drill:sentences');
+});
+
+await check('старые адреса сборки и Satzbau перенаправляются в единый режим', () => {
+  go('build');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес build не перенаправлен');
+  go('satzbau');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес satzbau не перенаправлен');
+});
+
+await check('движок вызывает обработчик результата после показа итогов', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }),
+    toast: () => {},
+    getEntry: () => null,
+  }, {
+    mode: 'sentences-test', title: 'Проверка результата',
+    questions: [{ kind: 'choice', prompt: 'Тест', answer: 'ja', options: ['ja', 'nein'] }],
+    onFinish: (value) => { result = value; },
+  });
+  click('[data-opt="ja"]', host);
+  click('#nextBtn', host);
+  assert.equal(result?.acc, 100, 'обработчик не получил результат раунда');
+  assert.match(host.textContent, /итог/, 'итоговый экран не показан');
+  host.remove();
 });
 
 await check('дашборд новичка предлагает четыре реальные темы', async () => {

@@ -48,6 +48,7 @@ const { restoreQuestions, sanitizeQuestion, sanitizeSession } = await import('..
 const { sanitizeBuildSelection, composeBuildSelection, evaluateBuild, splitBuildText } = await import('../js/build.js');
 const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzbau.js');
 const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
+const { buildSentenceRound, SENTENCE_LEVELS } = await import('../js/modes/sentences.js');
 
 setKnownWords(VOCAB);
 
@@ -451,7 +452,7 @@ test('withRenderGuard возвращает true/false и не выпускает
   assert.equal(withRenderGuard(() => { throw err; }), false);
 });
 test('modeTitle знает все режимы приложения и не падает на неизвестном', () => {
-  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'build', 'satzbau', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
+  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'sentences', 'build', 'satzbau', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
     assert.ok(MODE_TITLES[mode], `нет подписи режима ${mode}`);
   }
   assert.equal(modeTitle('nope'), 'Раздел');
@@ -661,6 +662,42 @@ test('все curated Satzbau комбинации проходят strict сбо
     }
   }
   assert.equal(checked, 84);
+});
+
+test('единая тренировка фраз формирует сбалансированные раунды по сложности', () => {
+  assert.deepEqual(Object.keys(SENTENCE_LEVELS), ['easy', 'normal', 'hard']);
+  for (const level of ['easy', 'normal', 'hard']) {
+    const round = buildSentenceRound(VOCAB, level);
+    assert.equal(round.length, 12, `уровень ${level}: раунд должен содержать 12 заданий`);
+    assert.ok(round.every((question) => question.kind === 'build'));
+    assert.ok(round.every((question) => question.answer && Array.isArray(question.tokens) && question.tokens.length >= 2));
+  }
+  const easy = buildSentenceRound(VOCAB, 'easy');
+  assert.ok(easy.every((question) => ![
+    'Порядок слов в вопросе да / нет',
+    'Отрицание существительного',
+    'Конструкция с модальным глаголом',
+  ].includes(question.grammarHint?.title)),
+  'лёгкий уровень не должен включать вопросы, отрицания и модальные преобразования');
+  const normal = buildSentenceRound(VOCAB, 'normal');
+  const sequence = normal.map((question) => question.grammarHintLocked ? 'transform' : 'build');
+  const pairCount = Math.min(sequence.filter((type) => type === 'build').length,
+    sequence.filter((type) => type === 'transform').length);
+  assert.ok(pairCount > 0, 'обычный раунд должен содержать оба типа заданий');
+  for (let index = 1; index < pairCount * 2; index++) {
+    assert.notEqual(sequence[index], sequence[index - 1], 'сборка и преобразования должны чередоваться');
+  }
+  const normalTitles = new Set(normal.map((question) => question.grammarHint?.title));
+  for (const title of [
+    'Порядок слов в утверждении',
+    'Порядок слов в вопросе да / нет',
+    'Отрицание существительного',
+    'Конструкция с модальным глаголом',
+  ]) {
+    assert.ok(normalTitles.has(title), `обычный уровень пропустил форму: ${title}`);
+  }
+  assert.equal(buildSentenceRound(VOCAB, 'unknown').length, 12,
+    'неизвестный уровень должен безопасно переходить к обычному');
 });
 
 test('grammarHintFor распознаёт регулярные и короткие спрягаемые формы', () => {

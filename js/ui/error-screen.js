@@ -17,6 +17,7 @@ export const MODE_TITLES = {
   settings: 'Настройки',
   quiz: 'Квиз',
   typing: 'Ввод с клавиатуры',
+  sentences: 'Построение фраз',
   dictation: 'Диктант и аудирование',
   build: 'Сборка фразы',
   satzbau: 'Satzbau · преобразования',
