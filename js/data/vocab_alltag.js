@@ -489,4 +489,23 @@ export const VOCAB_ALLTAG = [
   p('Wie ist das Wetter heute?', 'Какая сегодня погода?', A, 'A1', 'alltag_freizeit', { exDe: 'Wie ist das Wetter heute? – Sonnig und warm.', exRu: '«Какая сегодня погода?» — «Солнечно и тепло».' }),
   p('Was machst du am Wochenende?', 'Что ты делаешь на выходных?', A, 'A1', 'alltag_freizeit', { exDe: 'Was machst du am Wochenende? – Ich wandere.', exRu: '«Что ты делаешь на выходных?» — «Иду в поход».' }),
 
+  // ── Дополнительные повседневные фразы и устойчивые сочетания ────────────
+  p('Ich bin gleich zurück', 'Я сейчас вернусь', A, 'A1', 'alltag_kommunikation'),
+  p('Das klingt gut', 'Звучит хорошо', A, 'A1', 'alltag_kommunikation'),
+  p('Ich habe heute keine Zeit', 'У меня сегодня нет времени', A, 'A1', 'alltag_zeit'),
+  p('Können wir später sprechen?', 'Можем поговорить позже?', A, 'A1', 'alltag_kommunikation'),
+  p('Ich bin unterwegs', 'Я в пути', A, 'A1', 'alltag_transport'),
+  p('Ich komme etwas später', 'Я приду немного позже', A, 'A1', 'alltag_zeit'),
+  p('Wo kann ich bezahlen?', 'Где я могу заплатить?', A, 'A1', 'alltag_essen'),
+  p('Können Sie mir bitte helfen?', 'Не могли бы вы мне помочь?', A, 'A1', 'alltag_kommunikation'),
+  p('Ich hätte gern einen Kaffee', 'Я бы хотел(а) кофе', A, 'A1', 'alltag_essen'),
+  p('Das weiß ich noch nicht', 'Я этого пока не знаю', A, 'A2', 'alltag_kommunikation'),
+  p('Ich bin damit einverstanden', 'Я с этим согласен / согласна', A, 'A2', 'alltag_kommunikation'),
+  p('Es kommt darauf an', 'Это зависит от обстоятельств', A, 'A2', 'alltag_kommunikation'),
+  p('eine Pause machen', 'делать перерыв', A, 'A1', 'alltag_kollokationen'),
+  p('einen Termin vereinbaren', 'договариваться о встрече / записываться', A, 'A2', 'alltag_kollokationen'),
+  p('eine Entscheidung treffen', 'принимать решение', A, 'A2', 'alltag_kollokationen'),
+  p('Bescheid sagen', 'сообщать / предупреждать', A, 'A2', 'alltag_kollokationen'),
+  p('sich Sorgen machen', 'беспокоиться', A, 'A2', 'alltag_kollokationen'),
+  p('in der Nähe wohnen', 'жить поблизости', A, 'A1', 'alltag_wohnen'),
 ];
