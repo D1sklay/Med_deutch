@@ -1,0 +1,125 @@
+import { buildQuestions, buildTextFor, canAskBuild } from '../exercises.js';
+import { allEntries } from '../data/index.js';
+import { getActiveSession } from '../store.js';
+import { SATZBAU_VERBS } from '../data/satzbau.js';
+import { makeSatzbauQuestions, makeSatzbauQuestion } from '../satzbau.js';
+import { shuffle } from '../answer.js';
+import { esc } from '../ui/common.js';
+import { icon } from '../ui/icons.js';
+import { runDrill } from './drill.js';
+
+const SESSION_KEY = 'drill:sentences';
+const ROUND_SIZE = 12;
+
+export const SENTENCE_LEVELS = Object.freeze({
+  easy: { label: 'Легко', minWords: 3, maxWords: 5, buildCount: 9, transformCount: 3, traps: false },
+  normal: { label: 'Обычно', minWords: 3, maxWords: 9, buildCount: 8, transformCount: 4, traps: false },
+  hard: { label: 'Сложнее', minWords: 5, maxWords: 16, buildCount: 6, transformCount: 6, traps: true },
+});
+
+const wordCount = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
+
+/**
+ * Builds a balanced round from ordinary sentence cards and curated,
+ * grammatically verified transformations. Every generated item still uses
+ * the existing strict build evaluator and session serializer.
+ */
+export function buildSentenceRound(entries, level = 'normal') {
+  const config = SENTENCE_LEVELS[level] || SENTENCE_LEVELS.normal;
+  const source = Array.isArray(entries) ? entries : [];
+  const candidates = source.filter((entry) => {
+    if (!canAskBuild(entry)) return false;
+    const length = wordCount(buildTextFor(entry));
+    return length >= config.minWords && length <= config.maxWords;
+  });
+  const build = buildQuestions('build', candidates, config.buildCount, {
+    withTraps: config.traps,
+  });
+
+  const transformations = [];
+  for (const verb of SATZBAU_VERBS) {
+    if (level === 'easy') {
+      const questions = makeSatzbauQuestions({ verbId: verb.id });
+      transformations.push(...questions.filter((question) => question.grammarHint?.title === 'Порядок слов в утверждении'));
+    } else {
+      transformations.push(...makeSatzbauQuestions({ verbId: verb.id }));
+    }
+  }
+
+  const selectedBuild = shuffle(build).slice(0, config.buildCount);
+  const selectedTransforms = shuffle(transformations).slice(0, config.transformCount);
+  let questions = shuffle([...selectedBuild, ...selectedTransforms]).slice(0, ROUND_SIZE);
+
+  // Small custom vocabularies may not contain enough sentences at the chosen
+  // level. Fill the round with verified transformations instead of failing.
+  if (questions.length < ROUND_SIZE) {
+    const used = new Set(questions.map((question) => question.answer));
+    const fallback = shuffle(transformations.filter((question) => !used.has(question.answer)));
+    questions = [...questions, ...fallback.slice(0, ROUND_SIZE - questions.length)];
+  }
+  return questions;
+}
+
+export function renderSentenceLauncher(root, ctx) {
+  root.onkeydown = null;
+  ctx.cleanup?.();
+  ctx.cleanup = null;
+  let level = 'normal';
+
+  const render = () => {
+    const saved = getActiveSession(SESSION_KEY);
+    const canResume = saved?.kind === 'drill' && saved.mode === 'sentences';
+    const config = SENTENCE_LEVELS[level];
+    root.innerHTML = `<div class="section">
+      <h1 class="page-head__title">${icon('blocks', 'head-ico')}<span>Построение фраз</span></h1>
+      <p class="lead">Собирайте немецкие предложения и тренируйте порядок слов. Типы заданий чередуются автоматически.</p>
+      <div class="card" style="max-width:680px">
+        <div class="small muted" style="margin-bottom:8px">Сложность</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap" role="group" aria-label="Сложность тренировки">
+          ${Object.entries(SENTENCE_LEVELS).map(([id, item]) => `<button type="button" class="btn sm ${id === level ? 'primary' : 'ghost'}" data-level="${id}" aria-pressed="${id === level}">${esc(item.label)}</button>`).join('')}
+        </div>
+        <p class="small muted" style="margin:12px 0 0">${level === 'easy'
+          ? 'Короткие предложения и базовый порядок слов.'
+          : level === 'hard'
+            ? 'Более длинные предложения, преобразования и дополнительные плитки.'
+            : 'Короткие и средние предложения, вопросы, отрицания и модальные глаголы.'}</p>
+        <div class="row" style="margin-top:18px;gap:10px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn primary" id="startBtn">${icon('play')} Начать · 12 заданий</button>
+          ${canResume ? '<button type="button" class="btn sm ghost" id="resumeBtn">Продолжить тренировку</button>' : ''}
+        </div>
+      </div>
+      <p class="small muted" style="margin-top:12px">После каждого ответа вы увидите правильный вариант и объяснение. Сложность можно менять перед следующим раундом.</p>
+    </div>`;
+
+    root.querySelectorAll('[data-level]').forEach((button) => button.addEventListener('click', () => {
+      level = button.dataset.level;
+      render();
+    }));
+    root.querySelector('#startBtn')?.addEventListener('click', () => start(false));
+    root.querySelector('#resumeBtn')?.addEventListener('click', () => start(true));
+  };
+
+  const start = (resume) => {
+    const questions = resume ? [] : buildSentenceRound(allEntries(ctx.getState().custom), level);
+    if (!resume && !questions.length) {
+      ctx.toast('Пока нет подходящих фраз. Добавьте карточки с примерами из трёх и более слов.');
+      return;
+    }
+    runDrill(root, ctx, {
+      questions,
+      mode: 'sentences',
+      sessionKey: SESSION_KEY,
+      resume,
+      title: 'Построение фраз',
+      subtitle: 'Сборка предложений и порядок слов',
+      icon: 'blocks',
+      scheduleSrs: false,
+      retryBuildOnce: true,
+      backLabel: 'К режиму',
+      onBack: render,
+      onRestart: () => start(false),
+    });
+  };
+
+  render();
+}
