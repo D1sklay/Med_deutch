@@ -1596,10 +1596,18 @@ test('тренировка времён: направления, баланс ч
       assert.equal(q.ruleId, `tense-${tense}`);
     }
     assert.ok(Object.values(counts).every((count) => count === questions.length / 4), 'в смешанном раунде времена должны распределяться поровну');
+    assert.deepEqual(
+      questions.map((q) => q.sentenceType),
+      questions.map((_, index) => ['affirmative', 'negative', 'question'][index % 3]),
+      'утвердительные, отрицательные и вопросительные предложения должны чередоваться',
+    );
+    assert.ok(questions.every((q) => q.prompt.includes(
+      q.sentenceType === 'affirmative' ? 'утвердительное' : q.sentenceType === 'negative' ? 'отрицательное' : 'вопросительное',
+    )), 'тип предложения должен быть указан в задании');
   }
   assert.equal(buildTenseRound('alltag', 'perfekt').length, 16);
   assert.ok(buildTenseRound('alltag', 'perfekt').every((q) => q.grammarHint.title.includes('Perfekt')));
-  const samples = new Map([...all, ...buildTenseRound('klinik', 'perfekt'), ...buildTenseRound('klinik', 'plusquamperfekt')].map((q) => [q.questionId, q.answer]));
+  const samples = new Map([...all, ...buildTenseRound('klinik', 'perfekt'), ...buildTenseRound('klinik', 'plusquamperfekt')].map((q) => [q.questionId, q.affirmativeAnswer]));
   assert.equal(samples.get('tense-clinic-measure-präteritum'), 'Die Pflegekraft maß den Blutdruck.');
   assert.equal(samples.get('tense-clinic-measure-perfekt'), 'Die Pflegekraft hat den Blutdruck gemessen.');
   assert.equal(samples.get('tense-clinic-measure-plusquamperfekt'), 'Bevor der Arzt kam, hatte die Pflegekraft den Blutdruck gemessen.');
