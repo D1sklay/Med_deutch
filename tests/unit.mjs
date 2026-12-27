@@ -452,7 +452,7 @@ test('withRenderGuard возвращает true/false и не выпускает
   assert.equal(withRenderGuard(() => { throw err; }), false);
 });
 test('modeTitle знает все режимы приложения и не падает на неизвестном', () => {
-  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'build', 'satzbau', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
+  for (const mode of ['home', 'lessons', 'cards', 'shadow', 'dialogues', 'grammar', 'reading', 'dictionary', 'settings', 'quiz', 'typing', 'dictation', 'sentences', 'build', 'satzbau', 'article', 'plural', 'numbers', 'sprint', 'mistakes']) {
     assert.ok(MODE_TITLES[mode], `нет подписи режима ${mode}`);
   }
   assert.equal(modeTitle('nope'), 'Раздел');
