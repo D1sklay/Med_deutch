@@ -493,8 +493,8 @@ test('buildQuestions генерирует валидные вопросы по �
   const negationBuild = makeBuild({ ...negationEntry, ex: null });
   assert.equal(negationBuild.answer, 'Ich verstehe nicht');
   assert.equal(negationBuild.grammarHint.formula, 'Ich → verstehe → nicht');
-  assert.match(negationBuild.grammarHint.rule, /Ich — подлежащее/);
-  assert.match(negationBuild.grammarHint.rule, /2-е место/);
+  assert.match(negationBuild.grammarHint.rule, /«Ich» — подлежащее/);
+  assert.match(negationBuild.grammarHint.rule, /V2/);
   assert.match(negationBuild.grammarHint.rule, /nicht/);
   const questionEntry = VOCAB.find((e) => e.id === 'basis__koennen_sie_das_wiederholen');
   assert.match(makeBuild({ ...questionEntry, ex: null }).grammarHint.title, /вопросе/);
