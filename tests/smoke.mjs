@@ -66,9 +66,28 @@ const fillEndings = (value = 'e') => {
 };
 
 console.log('1. Все разделы навигации');
-const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','sentences',
+const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','sentences','tenses',
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
 for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
+
+await check('тренировка времён: запуск, сборка и грамматический разбор', async () => {
+  go('tenses');
+  assert.ok(view.querySelector('[data-tense="mixed"]'), 'нет выбора смешанной тренировки');
+  assert.ok(view.querySelector('[data-tense="plusquamperfekt"]'), 'нет Plusquamperfekt');
+  click('#startTensesBtn');
+  assert.ok(view.querySelector('#tokens'), 'не открылось упражнение на сборку');
+  assert.ok(view.querySelector('#qCard')?.textContent.includes('Составьте предложение в'), 'нет инструкции преобразования времени');
+  for (const tile of [...view.querySelectorAll('#tokens [data-ti]')]) {
+    tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  fillEndings();
+  click('#checkBtn');
+  assert.ok(view.querySelector('[data-grammar-hint]'), 'после ответа нет объяснения времени');
+  assert.match(view.querySelector('[data-grammar-hint]').textContent, /Почему здесь/);
+  click('#nextBtn');
+  assert.ok(view.querySelector('#qCard'), 'следующее задание не показано');
+  go('home');
+});
 
 console.log('2. Упражнения');
 for (const mode of ['quiz','typing','sentences','dictation','article','plural','numbers','sprint','mistakes']) {

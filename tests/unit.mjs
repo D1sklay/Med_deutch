@@ -49,6 +49,7 @@ const { sanitizeBuildSelection, composeBuildSelection, evaluateBuild, splitBuild
 const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzbau.js');
 const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
 const { buildSentenceRound, SENTENCE_LEVELS } = await import('../js/modes/sentences.js');
+const { buildTenseRound, GERMAN_TENSES } = await import('../js/modes/tenses.js');
 
 setKnownWords(VOCAB);
 
@@ -1540,6 +1541,49 @@ test('в окне strong verb показывается перевод wehtun', (
   assert.match(getVerbTranslation('geschehen'), /происходить/);
   assert.match(getVerbTranslation('schließen'), /закрывать/);
   assert.match(getVerbTranslation('heißen'), /называться/);
+});
+
+
+test('тренировка времён: направления, баланс четырёх времён и корректные формы', () => {
+  const all = buildTenseRound('all', 'mixed');
+  const everyday = buildTenseRound('alltag', 'mixed');
+  const clinic = buildTenseRound('klinik', 'mixed');
+  assert.equal(all.length, 32, 'общий раунд должен содержать 32 преобразования для 16 исходных фраз');
+  assert.equal(everyday.length, 16);
+  assert.equal(clinic.length, 16);
+  assert.ok(everyday.every((q) => q.questionId.includes('everyday-')));
+  assert.ok(clinic.every((q) => q.questionId.includes('clinic-')));
+  for (const questions of [all, everyday, clinic]) {
+    const counts = Object.fromEntries(Object.keys(GERMAN_TENSES).map((id) => [id, 0]));
+    for (const q of questions) {
+      const tense = Object.keys(GERMAN_TENSES).find((id) => q.grammarHint.title === `Почему здесь ${GERMAN_TENSES[id].label}`);
+      assert.ok(tense, `неизвестное время в ${q.questionId}`);
+      counts[tense]++;
+      assert.equal(q.kind, 'build');
+      assert.equal(q.tokens.length, q.answer.split(/\s+/).length);
+      assert.ok(q.grammarHint.rule.length > 80, 'нужно объяснение причины, а не только формула');
+      assert.equal(q.grammarHintLocked, true);
+      assert.equal(q.ruleId, `tense-${tense}`);
+    }
+    assert.ok(Object.values(counts).every((count) => count === questions.length / 4), 'в смешанном раунде времена должны распределяться поровну');
+  }
+  assert.equal(buildTenseRound('alltag', 'perfekt').length, 16);
+  assert.ok(buildTenseRound('alltag', 'perfekt').every((q) => q.grammarHint.title.includes('Perfekt')));
+  const samples = new Map([...all, ...buildTenseRound('klinik', 'perfekt'), ...buildTenseRound('klinik', 'plusquamperfekt')].map((q) => [q.questionId, q.answer]));
+  assert.equal(samples.get('tense-clinic-measure-präteritum'), 'Die Pflegekraft maß den Blutdruck.');
+  assert.equal(samples.get('tense-clinic-measure-perfekt'), 'Die Pflegekraft hat den Blutdruck gemessen.');
+  assert.equal(samples.get('tense-clinic-measure-plusquamperfekt'), 'Bevor der Arzt kam, hatte die Pflegekraft den Blutdruck gemessen.');
+  assert.equal(samples.get('tense-everyday-drive-plusquamperfekt'), 'Bevor es dunkel wurde, war er nach Hause gefahren.');
+});
+
+test('подсказки времени сохраняются при сериализации незавершённой сессии', () => {
+  const question = buildTenseRound('klinik', 'plusquamperfekt')[0];
+  const clean = sanitizeQuestion(question);
+  assert.equal(clean.grammarHintLocked, true);
+  assert.equal(clean.grammarHint.title, question.grammarHint.title);
+  assert.equal(clean.grammarHint.rule, question.grammarHint.rule);
+  assert.equal(clean.ruleId, question.ruleId);
+  assert.equal(clean.ruleTitle, question.ruleTitle);
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);
