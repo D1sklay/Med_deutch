@@ -503,7 +503,7 @@ export const VOCAB_ALLTAG = [
   p('Ich bin damit einverstanden', 'Я с этим согласен / согласна', A, 'A2', 'alltag_kommunikation'),
   p('Es kommt darauf an', 'Это зависит от обстоятельств', A, 'A2', 'alltag_kommunikation'),
   p('eine Pause machen', 'делать перерыв', A, 'A1', 'alltag_kollokationen'),
-  p('einen Termin vereinbaren', 'договариваться о встрече / записываться', A, 'A2', 'alltag_kollokationen'),
+  p('einen Spaziergang machen', 'совершать прогулку', A, 'A1', 'alltag_kollokationen'),
   p('eine Entscheidung treffen', 'принимать решение', A, 'A2', 'alltag_kollokationen'),
   p('Bescheid sagen', 'сообщать / предупреждать', A, 'A2', 'alltag_kollokationen'),
   p('sich Sorgen machen', 'беспокоиться', A, 'A2', 'alltag_kollokationen'),
