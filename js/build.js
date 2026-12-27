@@ -242,7 +242,7 @@ export function evaluateBuild({
   // Альтернативный порядок принимается только если он явно внесён в корпус,
   // содержит тот же набор слов и совпадает целиком. Произвольные перестановки
   // не считаются правильными: они могут менять смысл или нарушать грамматику.
-  const normalizeSentence = (value) => String(value || '').trim().replace(/\\s+/g, ' ').toLocaleLowerCase('de');
+  const normalizeSentence = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de');
   const sameWords = (left, right) => {
     if (left.length !== right.length) return false;
     const remaining = [...right];
