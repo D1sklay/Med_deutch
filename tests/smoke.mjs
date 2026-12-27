@@ -66,12 +66,12 @@ const fillEndings = (value = 'e') => {
 };
 
 console.log('1. Все разделы навигации');
-const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build','satzbau',
+const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','sentences',
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
 for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
 
 console.log('2. Упражнения');
-for (const mode of ['quiz','typing','build','dictation','article','plural','numbers','sprint','mistakes']) {
+for (const mode of ['quiz','typing','sentences','dictation','article','plural','numbers','sprint','mistakes']) {
   await check(`раунд ${mode}`, () => {
     go(mode);
     click('#startBtn');
@@ -93,31 +93,27 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
   });
 }
 
-await check('Satzbau фильтрует объекты и открывает преобразованный вопрос', async () => {
-  go('satzbau');
-  assert.ok(view.querySelector('#satzbauForm') && view.querySelector('#satzbauModal'), 'нет селекторов Satzbau');
-  const choose = (selector, value) => {
-    const select = view.querySelector(selector);
-    const dropdown = select.closest('.dropdown');
-    const trigger = dropdown.querySelector('.dropdown-trigger');
-    trigger.dispatchEvent(new window.Event('click', { bubbles: true }));
-    const option = dropdown.querySelector(`[data-val="${value}"]`);
-    assert.ok(option, `нет варианта ${value} в ${selector}`);
-    option.dispatchEvent(new window.Event('click', { bubbles: true }));
-  };
-  choose('#satzbauVerb', 'helfen');
-  const object = view.querySelector('#satzbauObject');
-  assert.deepEqual([...object.options].map((item) => item.value),
-    ['mix', 'helfen-patient', 'helfen-patientin', 'helfen-kollege']);
-  choose('#satzbauForm', 'question');
-  choose('#satzbauObject', 'helfen-patient');
+await check('единый режим показывает одну настройку сложности и запускает раунд', async () => {
+  go('sentences');
+  assert.ok(view.querySelector('[data-level="easy"]'), 'нет уровня «Легко»');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'нет уровня «Обычно»');
+  assert.ok(view.querySelector('[data-level="hard"]'), 'нет уровня «Сложнее»');
+  assert.equal(view.querySelector('[data-level="normal"]').getAttribute('aria-pressed'), 'true');
+  click('[data-level="easy"]');
+  assert.equal(view.querySelector('[data-level="easy"]').getAttribute('aria-pressed'), 'true');
   click('#startBtn');
-  assert.ok(view.querySelector('[data-ti]'), 'Satzbau не открыл сборку');
-  assert.match(view.querySelector('.q-prompt').textContent, /Вопрос/);
-  assert.equal(view.querySelector('#buildHintBox')?.hidden, true, 'подсказка Satzbau видна без запроса');
+  assert.ok(view.querySelector('[data-ti]'), 'единый режим не запустил упражнение сборки');
+  assert.ok(view.querySelector('.q-prompt')?.textContent.includes('Соберите фразу'), 'неверный тип задания');
   go('home');
   const store = await import('../js/store.js');
-  store.clearActiveSession('drill:satzbau');
+  store.clearActiveSession('drill:sentences');
+});
+
+await check('старые адреса сборки и Satzbau перенаправляются в единый режим', () => {
+  go('build');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес build не перенаправлен');
+  go('satzbau');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес satzbau не перенаправлен');
 });
 
 await check('дашборд новичка предлагает четыре реальные темы', async () => {
