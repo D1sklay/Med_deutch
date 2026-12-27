@@ -358,8 +358,10 @@ export function runDrill(root, ctx, cfg) {
     bindSpeak(root, ctx);
     if (q.kind === 'build') renderSlot();
 
-    if (q.speak) {
-      // Диктант озвучивается всегда, остальные форматы — по autoSpeak.
+    if (q.speak && q.kind !== 'build') {
+      // Сборка фразы — задание на самостоятельное восстановление порядка слов:
+      // озвучивание правильного немецкого ответа до попытки раскрывает решение.
+      // Для остальных форматов сохраняем прежнее поведение autoSpeak.
       // Без setTimeout сохраняется мобильный user gesture.
       ctx.autoSpeak(q.speak, q.dictation, q.dictation);
     }
