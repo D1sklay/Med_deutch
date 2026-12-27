@@ -15,13 +15,13 @@ import { grammarHintFor } from '../exercises.js';
 
 const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 
-const strictSentenceKey = (value) => String(value || '')
+export const strictSentenceKey = (value) => String(value || '')
   .toLocaleLowerCase('de')
   .replace(/[.,!?;:„“”"'()]/g, ' ')
   .replace(/\s+/g, ' ')
   .trim();
 
-const strictSentenceIssues = (typed, expected) => {
+export const strictSentenceIssues = (typed, expected) => {
   const actual = strictSentenceKey(typed).split(' ').filter(Boolean);
   const target = strictSentenceKey(expected).split(' ').filter(Boolean);
   const issues = [];
@@ -780,6 +780,7 @@ export function runDrill(root, ctx, cfg) {
   }
 
   function next() {
+    typedDraft = '';
     idx++;
     if (timed && timeLeft <= 0) return finish();
     if (idx >= total) return finish();
