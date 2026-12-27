@@ -1,6 +1,6 @@
 import { buildQuestions, buildTextFor, canAskBuild } from '../exercises.js';
 import { allEntries } from '../data/index.js';
-import { getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
+import { getActiveSession, saveActiveSession, clearActiveSession, setSetting } from '../store.js';
 import { SATZBAU_VERBS } from '../data/satzbau.js';
 import { makeSatzbauQuestions } from '../satzbau.js';
 import { shuffle } from '../answer.js';
@@ -66,7 +66,8 @@ export function renderSentenceLauncher(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup?.();
   ctx.cleanup = null;
-  let level = 'normal';
+  const savedLevel = ctx.getSettings().sentenceLevel;
+  let level = Object.prototype.hasOwnProperty.call(SENTENCE_LEVELS, savedLevel) ? savedLevel : 'normal';
 
   const render = () => {
     let saved = getActiveSession(SESSION_KEY);
@@ -108,7 +109,11 @@ export function renderSentenceLauncher(root, ctx) {
     </div>`;
 
     root.querySelectorAll('[data-level]').forEach((button) => button.addEventListener('click', () => {
-      level = button.dataset.level;
+      level = Object.prototype.hasOwnProperty.call(SENTENCE_LEVELS, button.dataset.level)
+        ? button.dataset.level
+        : 'normal';
+      setSetting('sentenceLevel', level);
+      setSetting('sentenceStreak', 0);
       render();
     }));
     root.querySelector('#startBtn')?.addEventListener('click', () => start(false));
@@ -131,6 +136,29 @@ export function renderSentenceLauncher(root, ctx) {
       icon: 'blocks',
       scheduleSrs: false,
       retryBuildOnce: true,
+      onFinish: ({ acc }) => {
+        const levels = Object.keys(SENTENCE_LEVELS);
+        let streak = Number(ctx.getSettings().sentenceStreak) || 0;
+        if (acc >= 85) {
+          streak++;
+          if (streak >= 2 && level !== 'hard') {
+            level = levels[Math.min(levels.indexOf(level) + 1, levels.length - 1)];
+            streak = 0;
+            ctx.toast(`Отличный результат — следующий раунд: «${SENTENCE_LEVELS[level].label.toLowerCase()}»`);
+          } else {
+            ctx.toast(`Хороший результат · ${streak}/2 раунда до повышения сложности`);
+          }
+        } else if (acc < 50) {
+          level = levels[Math.max(0, levels.indexOf(level) - 1)];
+          streak = 0;
+          ctx.toast(`Упростили следующий раунд: «${SENTENCE_LEVELS[level].label.toLowerCase()}»`);
+        } else {
+          streak = 0;
+          ctx.toast('Сложность оставили без изменений');
+        }
+        setSetting('sentenceLevel', level);
+        setSetting('sentenceStreak', streak);
+      },
       backLabel: 'К режиму',
       onBack: render,
       onRestart: () => start(false),
