@@ -31,8 +31,16 @@ export function buildSentenceRound(entries, level = 'normal') {
   const source = Array.isArray(entries) ? entries : [];
   const candidates = source.filter((entry) => {
     if (!canAskBuild(entry)) return false;
-    const length = wordCount(buildTextFor(entry));
-    return length >= config.minWords && length <= config.maxWords;
+    const sentence = buildTextFor(entry);
+    const length = wordCount(sentence);
+    if (length < config.minWords || length > config.maxWords) return false;
+    if (level === 'easy' && (
+      /[?!]/.test(sentence)
+      || /\\b(?:kann|kannst|können|könnt|muss|musst|müssen|müsst|darf|darfst|dürfen|soll|sollst|sollen|will|willst|wollen|möchte|möchten)\\b/i.test(sentence)
+      || /\\b(?:nicht|kein|keine|keinen|keinem|keiner)\\b/i.test(sentence)
+      || /[,;]\\s*(?:weil|dass|ob|wenn|obwohl|damit|falls|bevor|nachdem)\\b/i.test(sentence)
+    )) return false;
+    return true;
   });
   const build = buildQuestions('build', candidates, config.buildCount, {
     withTraps: config.traps,
