@@ -18,6 +18,7 @@ import { renderLessons } from './modes/lessons.js';
 import { renderCards } from './modes/cards.js';
 import { renderDrillLauncher, DRILL_CONFIG } from './modes/drills.js';
 import { renderSentenceLauncher } from './modes/sentences.js';
+import { renderTensesLauncher } from './modes/tenses.js';
 import { renderShadow } from './modes/shadow.js';
 import { renderDialogues } from './modes/dialogues.js';
 import { renderGrammar } from './modes/grammar.js';
@@ -40,6 +41,7 @@ const NAV = [
     ['quiz', 'quiz', 'Квиз'],
     ['typing', 'keyboard', 'Ввод текста'],
     ['sentences', 'blocks', 'Построение фраз'],
+    ['tenses', 'clock', 'Времена немецкого'],
     ['dictation', 'headphones', 'Диктант'],
     ['article', 'palette', 'Артикли'],
     ['plural', 'repeat', 'Мн. число'],
@@ -359,6 +361,7 @@ function render() {
       case 'dictionary': renderDictionary(view, ctx); break;
       case 'settings': renderSettings(view, ctx); break;
       case 'sentences': renderSentenceLauncher(view, ctx); break;
+      case 'tenses': renderTensesLauncher(view, ctx); break;
       default:
         if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
         else renderDashboard(view, ctx);
