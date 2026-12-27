@@ -25,7 +25,9 @@ const wordCount = (text) => String(text || '').trim().split(/\s+/).filter(Boolea
  * the existing strict build evaluator and session serializer.
  */
 export function buildSentenceRound(entries, level = 'normal') {
-  const config = SENTENCE_LEVELS[level] || SENTENCE_LEVELS.normal;
+  const config = Object.prototype.hasOwnProperty.call(SENTENCE_LEVELS, level)
+    ? SENTENCE_LEVELS[level]
+    : SENTENCE_LEVELS.normal;
   const source = Array.isArray(entries) ? entries : [];
   const candidates = source.filter((entry) => {
     if (!canAskBuild(entry)) return false;
