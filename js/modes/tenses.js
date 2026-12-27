@@ -16,7 +16,7 @@ export const GERMAN_TENSES = Object.freeze({
 
 const EXAMPLES = Object.freeze([
   {
-    id: 'everyday-learn', track: 'alltag', source: 'Ich lerne Deutsch.',
+    id: 'everyday-learn', track: 'alltag', cue: 'Ich (lernen) Deutsch.',
     ru: 'Я учу немецкий.',
     forms: {
       präsens: 'Ich lerne Deutsch.',
@@ -28,7 +28,7 @@ const EXAMPLES = Object.freeze([
     verb: 'lernte',
   },
   {
-    id: 'everyday-buy', track: 'alltag', source: 'Wir kaufen Brot.',
+    id: 'everyday-buy', track: 'alltag', cue: 'Wir (kaufen) Brot.',
     ru: 'Мы покупаем хлеб.',
     forms: {
       präsens: 'Wir kaufen Brot.',
@@ -40,7 +40,7 @@ const EXAMPLES = Object.freeze([
     verb: 'kauften',
   },
   {
-    id: 'everyday-visit', track: 'alltag', source: 'Sie besucht ihre Freundin.',
+    id: 'everyday-visit', track: 'alltag', cue: 'Sie (besuchen) ihre Freundin.',
     ru: 'Она навещает подругу.',
     forms: {
       präsens: 'Sie besucht ihre Freundin.',
@@ -52,7 +52,7 @@ const EXAMPLES = Object.freeze([
     verb: 'besuchte',
   },
   {
-    id: 'everyday-drive', track: 'alltag', source: 'Er fährt nach Hause.',
+    id: 'everyday-drive', track: 'alltag', cue: 'Er (fahren) nach Hause.',
     ru: 'Он едет домой.',
     forms: {
       präsens: 'Er fährt nach Hause.',
@@ -64,7 +64,7 @@ const EXAMPLES = Object.freeze([
     verb: 'fuhr',
   },
   {
-    id: 'everyday-call', track: 'alltag', source: 'Ich rufe dich an.',
+    id: 'everyday-call', track: 'alltag', cue: 'Ich (anrufen) dich.',
     ru: 'Я тебе звоню.',
     forms: {
       präsens: 'Ich rufe dich an.',
@@ -76,7 +76,7 @@ const EXAMPLES = Object.freeze([
     verb: 'rief',
   },
   {
-    id: 'everyday-pause', track: 'alltag', source: 'Wir machen eine Pause.',
+    id: 'everyday-pause', track: 'alltag', cue: 'Wir (machen) eine Pause.',
     ru: 'Мы делаем перерыв.',
     forms: {
       präsens: 'Wir machen eine Pause.',
@@ -88,7 +88,7 @@ const EXAMPLES = Object.freeze([
     verb: 'machten',
   },
   {
-    id: 'everyday-coffee', track: 'alltag', source: 'Sie trinkt einen Kaffee.',
+    id: 'everyday-coffee', track: 'alltag', cue: 'Sie (trinken) einen Kaffee.',
     ru: 'Она пьёт кофе.',
     forms: {
       präsens: 'Sie trinkt einen Kaffee.',
@@ -100,7 +100,7 @@ const EXAMPLES = Object.freeze([
     verb: 'trank',
   },
   {
-    id: 'everyday-doctor', track: 'alltag', source: 'Ich gehe zum Arzt.',
+    id: 'everyday-doctor', track: 'alltag', cue: 'Ich (gehen) zum Arzt.',
     ru: 'Я иду к врачу.',
     forms: {
       präsens: 'Ich gehe zum Arzt.',
@@ -112,7 +112,7 @@ const EXAMPLES = Object.freeze([
     verb: 'ging',
   },
   {
-    id: 'clinic-examine', track: 'klinik', source: 'Der Arzt untersucht den Patienten.',
+    id: 'clinic-examine', track: 'klinik', cue: 'Der Arzt (untersuchen) den Patienten.',
     ru: 'Врач осматривает пациента.',
     forms: {
       präsens: 'Der Arzt untersucht den Patienten.',
@@ -124,7 +124,7 @@ const EXAMPLES = Object.freeze([
     verb: 'untersuchte',
   },
   {
-    id: 'clinic-measure', track: 'klinik', source: 'Die Pflegekraft misst den Blutdruck.',
+    id: 'clinic-measure', track: 'klinik', cue: 'Die Pflegekraft (messen) den Blutdruck.',
     ru: 'Медработник измеряет давление.',
     forms: {
       präsens: 'Die Pflegekraft misst den Blutdruck.',
@@ -136,7 +136,7 @@ const EXAMPLES = Object.freeze([
     verb: 'maß',
   },
   {
-    id: 'clinic-medication', track: 'klinik', source: 'Der Patient nimmt das Medikament.',
+    id: 'clinic-medication', track: 'klinik', cue: 'Der Patient (nehmen) das Medikament.',
     ru: 'Пациент принимает лекарство.',
     forms: {
       präsens: 'Der Patient nimmt das Medikament.',
@@ -148,7 +148,7 @@ const EXAMPLES = Object.freeze([
     verb: 'nahm',
   },
   {
-    id: 'clinic-report', track: 'klinik', source: 'Die Ärztin schreibt den Bericht.',
+    id: 'clinic-report', track: 'klinik', cue: 'Die Ärztin (schreiben) den Bericht.',
     ru: 'Врач пишет заключение.',
     forms: {
       präsens: 'Die Ärztin schreibt den Bericht.',
@@ -160,7 +160,7 @@ const EXAMPLES = Object.freeze([
     verb: 'schrieb',
   },
   {
-    id: 'clinic-stay', track: 'klinik', source: 'Der Patient bleibt im Krankenhaus.',
+    id: 'clinic-stay', track: 'klinik', cue: 'Der Patient (bleiben) im Krankenhaus.',
     ru: 'Пациент остаётся в больнице.',
     forms: {
       präsens: 'Der Patient bleibt im Krankenhaus.',
@@ -172,7 +172,7 @@ const EXAMPLES = Object.freeze([
     verb: 'blieb',
   },
   {
-    id: 'clinic-blood', track: 'klinik', source: 'Wir nehmen Blut ab.',
+    id: 'clinic-blood', track: 'klinik', cue: 'Wir (Blut abnehmen).',
     ru: 'Мы берём кровь.',
     forms: {
       präsens: 'Wir nehmen Blut ab.',
@@ -184,7 +184,7 @@ const EXAMPLES = Object.freeze([
     verb: 'nahmen',
   },
   {
-    id: 'clinic-recommend', track: 'klinik', source: 'Der Arzt empfiehlt eine Therapie.',
+    id: 'clinic-recommend', track: 'klinik', cue: 'Der Arzt (empfehlen) eine Therapie.',
     ru: 'Врач рекомендует терапию.',
     forms: {
       präsens: 'Der Arzt empfiehlt eine Therapie.',
@@ -196,7 +196,7 @@ const EXAMPLES = Object.freeze([
     verb: 'empfahl',
   },
   {
-    id: 'clinic-recover', track: 'klinik', source: 'Die Patientin fühlt sich besser.',
+    id: 'clinic-recover', track: 'klinik', cue: 'Die Patientin (sich besser fühlen).',
     ru: 'Пациентке становится лучше.',
     forms: {
       präsens: 'Die Patientin fühlt sich besser.',
@@ -234,8 +234,8 @@ export function buildTenseRound(track = 'alltag', tense = 'mixed') {
         ? 'подлежащее → haben / sein → … → Partizip II'
         : 'подлежащее → спрягаемый глагол → остальные члены предложения';
     const prompt = plusquam
-      ? `Перестройте в ${grammar.label}. Ситуация: ${item.context} Исходная фраза: ${item.source}`
-      : `Перестройте в ${grammar.label}: ${item.source}`;
+      ? `Составьте предложение в ${grammar.label}. Ситуация: ${item.context} Опора: ${item.cue}`
+      : `Составьте предложение в ${grammar.label}: ${item.cue}`;
     return {
       kind: 'build',
       questionId: `tense-${item.id}-${targetTense}`,
