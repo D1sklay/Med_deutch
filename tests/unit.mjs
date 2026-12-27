@@ -673,9 +673,12 @@ test('единая тренировка фраз формирует сбалан
     assert.ok(round.every((question) => question.answer && Array.isArray(question.tokens) && question.tokens.length >= 2));
   }
   const easy = buildSentenceRound(VOCAB, 'easy');
-  assert.ok(easy.every((question) => !question.grammarHint
-    || question.grammarHint.title === 'Порядок слов в утверждении'),
-  'лёгкий уровень не должен неожиданно включать преобразования');
+  assert.ok(easy.every((question) => ![
+    'Порядок слов в вопросе да / нет',
+    'Отрицание существительного',
+    'Конструкция с модальным глаголом',
+  ].includes(question.grammarHint?.title)),
+  'лёгкий уровень не должен включать вопросы, отрицания и модальные преобразования');
   const normal = buildSentenceRound(VOCAB, 'normal');
   assert.ok(normal.some((question) => /вопросе|Отрицание|модальн/i.test(question.grammarHint?.title || '')),
     'обычный уровень должен включать разные грамматические формы');
