@@ -149,17 +149,25 @@ export function renderSentenceLauncher(root, ctx) {
         let streak = Number(ctx.getSettings().sentenceStreak) || 0;
         if (acc >= 85) {
           streak++;
-          if (streak >= 2 && level !== 'hard') {
-            level = levels[Math.min(levels.indexOf(level) + 1, levels.length - 1)];
+          if (streak >= 2) {
+            if (level !== 'hard') {
+              level = levels[Math.min(levels.indexOf(level) + 1, levels.length - 1)];
+              ctx.toast(`Отличный результат — следующий раунд: «${SENTENCE_LEVELS[level].label.toLowerCase()}»`);
+            } else {
+              ctx.toast('Отлично! Вы уже на максимальном уровне сложности');
+            }
             streak = 0;
-            ctx.toast(`Отличный результат — следующий раунд: «${SENTENCE_LEVELS[level].label.toLowerCase()}»`);
           } else {
             ctx.toast(`Хороший результат · ${streak}/2 раунда до повышения сложности`);
           }
         } else if (acc < 50) {
-          level = levels[Math.max(0, levels.indexOf(level) - 1)];
+          if (level !== 'easy') {
+            level = levels[Math.max(0, levels.indexOf(level) - 1)];
+            ctx.toast(`Упростили следующий раунд: «${SENTENCE_LEVELS[level].label.toLowerCase()}»`);
+          } else {
+            ctx.toast('Оставили лёгкий уровень — закрепим основу');
+          }
           streak = 0;
-          ctx.toast(`Упростили следующий раунд: «${SENTENCE_LEVELS[level].label.toLowerCase()}»`);
         } else {
           streak = 0;
           ctx.toast('Сложность оставили без изменений');
