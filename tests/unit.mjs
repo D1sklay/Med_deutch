@@ -1548,7 +1548,7 @@ test('тренировка времён: направления, баланс ч
   const all = buildTenseRound('all', 'mixed');
   const everyday = buildTenseRound('alltag', 'mixed');
   const clinic = buildTenseRound('klinik', 'mixed');
-  assert.equal(all.length, 32, 'общий раунд должен содержать 16 уникальных исходных фраз');
+  assert.equal(all.length, 32, 'общий раунд должен содержать 32 преобразования для 16 исходных фраз');
   assert.equal(everyday.length, 16);
   assert.equal(clinic.length, 16);
   assert.ok(everyday.every((q) => q.questionId.includes('everyday-')));
@@ -1565,7 +1565,7 @@ test('тренировка времён: направления, баланс ч
       assert.equal(q.grammarHintLocked, true);
       assert.equal(q.ruleId, `tense-${tense}`);
     }
-    assert.ok(Object.values(counts).every((count) => count > 0), 'в смешанном раунде должны быть все времена');
+    assert.ok(Object.values(counts).every((count) => count === questions.length / 4), 'в смешанном раунде времена должны распределяться поровну');
   }
   assert.equal(buildTenseRound('alltag', 'perfekt').length, 16);
   assert.ok(buildTenseRound('alltag', 'perfekt').every((q) => q.grammarHint.title.includes('Perfekt')));
