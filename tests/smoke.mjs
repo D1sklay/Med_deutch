@@ -162,6 +162,34 @@ await check('движок вызывает обработчик результа
   host.remove();
 });
 
+await check('сборка фразы не озвучивает правильный ответ до попытки', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let autoSpeakCalls = 0;
+  const ctx = {
+    getSettings: () => ({ beep: false }),
+    toast: () => {},
+    getEntry: () => null,
+    autoSpeak: () => { autoSpeakCalls++; },
+    speak: () => {},
+  };
+  runDrill(host, ctx, {
+    mode: 'sentences-test',
+    title: 'Построение фраз',
+    questions: [{
+      kind: 'build',
+      prompt: 'Соберите предложение',
+      answer: 'Ich lerne Deutsch.',
+      tokens: ['Deutsch', 'Ich', 'lerne'],
+      speak: 'Ich lerne Deutsch.',
+    }],
+  });
+  assert.equal(autoSpeakCalls, 0, 'правильная фраза была озвучена до ответа');
+  ctx.cleanup?.();
+  host.remove();
+});
+
 await check('дашборд новичка предлагает четыре реальные темы', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   const { TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
