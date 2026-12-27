@@ -492,6 +492,7 @@ export function buildTenseRound(track = 'alltag', tense = 'mixed') {
     return {
       ...question,
       sentenceType: sentenceType.id,
+      affirmativeAnswer: question.answer,
       answer,
       prompt: question.prompt.replace('Составьте предложение', `Составьте ${typePrompt} предложение`),
       sub: `${question.sub} · Тип: ${sentenceType.label}`,
