@@ -1,4 +1,3 @@
-import { shuffle } from '../answer.js';
 import { getActiveSession, setSetting } from '../store.js';
 import { esc } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
@@ -403,7 +402,6 @@ const EXAMPLES = Object.freeze([
 ]);
 
 const TENSE_IDS = Object.keys(GERMAN_TENSES);
-const wordTokens = (sentence) => String(sentence).match(/[A-Za-zÄÖÜäöüß]+(?:['’-][A-Za-zÄÖÜäöüß]+)*[.,!?;:]?/gu) || [];
 
 export function buildTenseRound(track = 'alltag', tense = 'mixed') {
   const selectedTrack = ['alltag', 'klinik', 'all'].includes(track) ? track : 'alltag';
@@ -430,12 +428,12 @@ export function buildTenseRound(track = 'alltag', tense = 'mixed') {
       ? `Составьте предложение в ${grammar.label}. Ситуация: ${item.context} Опора: ${item.cue}`
       : `Составьте предложение в ${grammar.label}: ${item.cue}`;
     return {
-      kind: 'build',
+      kind: 'type',
+      strictAnswer: true,
       questionId: `tense-${item.id}-${targetTense}`,
       prompt,
       sub: item.ru,
       answer: target,
-      tokens: shuffle(wordTokens(target)),
       explain: `${target} — ${item.ru}`,
       grammarHintLocked: true,
       grammarHint: {
@@ -512,7 +510,6 @@ export function renderTensesLauncher(root, ctx) {
       subtitle: 'Präsens · Präteritum · Perfekt · Plusquamperfekt',
       icon: 'clock',
       scheduleSrs: false,
-      retryBuildOnce: true,
       backLabel: 'К временам',
       onBack: render,
       onRestart: () => start(false),
