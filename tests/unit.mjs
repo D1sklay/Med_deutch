@@ -163,7 +163,7 @@ test('importData отвергает мусор и очищает поврежд�
       { id: 'bad"id onclick="x', de: 'der Testwort', ru: 'тест', article: 'das', track: 'bad', level: 'Z9', topic: 'bad' },
       { de: '' },
     ],
-    settings: { rate: 99, newPerSession: 500, reviewPerSession: 0, theme: 'nope' },
+    settings: { rate: 99, newPerSession: 500, reviewPerSession: 0, theme: 'nope', sentenceTrack: 'klinik' },
   }));
   const st = store.getState();
   assert.equal(st.srs.x1.state, 'new');
@@ -181,6 +181,7 @@ test('importData отвергает мусор и очищает поврежд�
   assert.equal(st.settings.newPerSession, 60);
   assert.equal(st.settings.reviewPerSession, 1);
   assert.equal(st.settings.theme, 'night');
+  assert.equal(st.settings.sentenceTrack, 'klinik', 'направление тренировки не сохраняется при импорте');
   assert.ok(res && typeof res === 'object');
 });
 test('журнал грамматики: хранит вопрос, не дублирует, чистится верным ответом и санитизируется', () => {
