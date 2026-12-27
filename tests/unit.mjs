@@ -1587,8 +1587,10 @@ test('тренировка времён: направления, баланс ч
       const tense = Object.keys(GERMAN_TENSES).find((id) => q.grammarHint.title === `Почему здесь ${GERMAN_TENSES[id].label}`);
       assert.ok(tense, `неизвестное время в ${q.questionId}`);
       counts[tense]++;
-      assert.equal(q.kind, 'build');
-      assert.equal(q.tokens.length, q.answer.split(/\s+/).length);
+      assert.equal(q.kind, 'type');
+      assert.equal(q.strictAnswer, true);
+      assert.equal(q.tokens, undefined, 'в режиме времён не должно быть набора плиток');
+
       assert.ok(q.grammarHint.rule.length > 80, 'нужно объяснение причины, а не только формула');
       assert.equal(q.grammarHintLocked, true);
       assert.equal(q.ruleId, `tense-${tense}`);
