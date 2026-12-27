@@ -1,3 +1,4 @@
+import { shuffle } from '../answer.js';
 import { getActiveSession, setSetting } from '../store.js';
 import { esc } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
