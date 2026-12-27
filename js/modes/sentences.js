@@ -58,7 +58,28 @@ export function buildSentenceRound(entries, level = 'normal') {
   }
 
   const selectedBuild = shuffle(build).slice(0, config.buildCount);
-  const selectedTransforms = shuffle(transformations).slice(0, config.transformCount);
+  const selectedTransforms = [];
+  if (level === 'easy') {
+    selectedTransforms.push(...shuffle(transformations).slice(0, config.transformCount));
+  } else {
+    // Every standard round deliberately touches the four core patterns;
+    // the harder level adds two extra mixed transformations.
+    const coreForms = [
+      'Порядок слов в утверждении',
+      'Порядок слов в вопросе да / нет',
+      'Отрицание существительного',
+      'Конструкция с модальным глаголом',
+    ];
+    for (const title of coreForms) {
+      const candidatesForForm = transformations.filter((question) => question.grammarHint?.title === title);
+      const picked = shuffle(candidatesForForm).find((question) =>
+        !selectedTransforms.some((item) => item.answer === question.answer));
+      if (picked) selectedTransforms.push(picked);
+    }
+    const usedAnswers = new Set(selectedTransforms.map((question) => question.answer));
+    const remaining = shuffle(transformations.filter((question) => !usedAnswers.has(question.answer)));
+    selectedTransforms.push(...remaining.slice(0, config.transformCount - selectedTransforms.length));
+  }
   let questions = shuffle([...selectedBuild, ...selectedTransforms]).slice(0, ROUND_SIZE);
 
   // Small custom vocabularies may not contain enough sentences at the chosen
