@@ -5,7 +5,7 @@ import { icon } from '../ui/icons.js';
 import { runDrill } from './drill.js';
 
 const SESSION_KEY = 'drill:tenses';
-const ROUND_SIZE = 8;
+const ROUND_SIZE = 16;
 
 export const GERMAN_TENSES = Object.freeze({
   präsens: { label: 'Präsens', ru: 'Настоящее', short: 'сейчас', formula: 'спрягаемый глагол в Präsens' },
@@ -207,6 +207,211 @@ const EXAMPLES = Object.freeze([
     context: 'До прибытия врача.',
     verb: 'fühlte',
   },
+
+  {
+    id: 'everyday-cook', track: 'alltag', cue: 'Ich (kochen) heute Abend eine Suppe.',
+    ru: 'Сегодня вечером я готовлю суп.',
+    forms: {
+      präsens: 'Ich koche heute Abend eine Suppe.',
+      präteritum: 'Ich kochte gestern Abend eine Suppe.',
+      perfekt: 'Ich habe gestern Abend eine Suppe gekocht.',
+      plusquamperfekt: 'Bevor meine Gäste kamen, hatte ich eine Suppe gekocht.',
+    },
+    context: 'До прихода гостей.',
+    verb: 'kochte',
+  },
+  {
+    id: 'everyday-forget', track: 'alltag', cue: 'Ich (vergessen) oft meinen Schlüssel.',
+    ru: 'Я часто забываю ключ.',
+    forms: {
+      präsens: 'Ich vergesse oft meinen Schlüssel.',
+      präteritum: 'Ich vergaß gestern meinen Schlüssel.',
+      perfekt: 'Ich habe gestern meinen Schlüssel vergessen.',
+      plusquamperfekt: 'Bevor ich zur Arbeit fuhr, hatte ich meinen Schlüssel vergessen.',
+    },
+    context: 'До поездки на работу.',
+    verb: 'vergaß',
+  },
+  {
+    id: 'everyday-wait', track: 'alltag', cue: 'Wir (warten) auf den Bus.',
+    ru: 'Мы ждём автобус.',
+    forms: {
+      präsens: 'Wir warten auf den Bus.',
+      präteritum: 'Wir warteten auf den Bus.',
+      perfekt: 'Wir haben auf den Bus gewartet.',
+      plusquamperfekt: 'Bevor der Bus endlich kam, hatten wir lange gewartet.',
+    },
+    context: 'До того, как наконец приехал автобус.',
+    verb: 'warteten',
+  },
+  {
+    id: 'everyday-find', track: 'alltag', cue: 'Sie (finden) eine interessante Wohnung.',
+    ru: 'Она находит интересную квартиру.',
+    forms: {
+      präsens: 'Sie findet eine interessante Wohnung.',
+      präteritum: 'Sie fand eine interessante Wohnung.',
+      perfekt: 'Sie hat eine interessante Wohnung gefunden.',
+      plusquamperfekt: 'Bevor sie den Mietvertrag unterschrieb, hatte sie eine Wohnung gefunden.',
+    },
+    context: 'До подписания договора аренды.',
+    verb: 'fand',
+  },
+  {
+    id: 'everyday-write', track: 'alltag', cue: 'Er (schreiben) seiner Mutter eine Nachricht.',
+    ru: 'Он пишет матери сообщение.',
+    forms: {
+      präsens: 'Er schreibt seiner Mutter eine Nachricht.',
+      präteritum: 'Er schrieb seiner Mutter eine Nachricht.',
+      perfekt: 'Er hat seiner Mutter eine Nachricht geschrieben.',
+      plusquamperfekt: 'Bevor er das Haus verließ, hatte er seiner Mutter geschrieben.',
+    },
+    context: 'До выхода из дома.',
+    verb: 'schrieb',
+  },
+  {
+    id: 'everyday-sleep', track: 'alltag', cue: 'Das Kind (schlafen) schon.',
+    ru: 'Ребёнок уже спит.',
+    forms: {
+      präsens: 'Das Kind schläft schon.',
+      präteritum: 'Das Kind schlief schon.',
+      perfekt: 'Das Kind hat schon geschlafen.',
+      plusquamperfekt: 'Als die Eltern nach Hause kamen, hatte das Kind schon geschlafen.',
+    },
+    context: 'До возвращения родителей.',
+    verb: 'schlief',
+  },
+  {
+    id: 'everyday-clean', track: 'alltag', cue: 'Wir (aufräumen) die Küche.',
+    ru: 'Мы убираем кухню.',
+    forms: {
+      präsens: 'Wir räumen die Küche auf.',
+      präteritum: 'Wir räumten die Küche auf.',
+      perfekt: 'Wir haben die Küche aufgeräumt.',
+      plusquamperfekt: 'Bevor unsere Freunde ankamen, hatten wir die Küche aufgeräumt.',
+    },
+    context: 'До прихода друзей.',
+    verb: 'räumten',
+  },
+  {
+    id: 'everyday-arrive', track: 'alltag', cue: 'Der Zug (ankommen) pünktlich.',
+    ru: 'Поезд прибывает вовремя.',
+    forms: {
+      präsens: 'Der Zug kommt pünktlich an.',
+      präteritum: 'Der Zug kam pünktlich an.',
+      perfekt: 'Der Zug ist pünktlich angekommen.',
+      plusquamperfekt: 'Bevor wir am Bahnhof ankamen, war der Zug schon angekommen.',
+    },
+    context: 'До нашего прибытия на вокзал.',
+    verb: 'kam',
+  },
+  {
+    id: 'clinic-ask', track: 'klinik', cue: 'Die Ärztin (fragen) den Patienten nach Schmerzen.',
+    ru: 'Врач спрашивает пациента о боли.',
+    forms: {
+      präsens: 'Die Ärztin fragt den Patienten nach Schmerzen.',
+      präteritum: 'Die Ärztin fragte den Patienten nach Schmerzen.',
+      perfekt: 'Die Ärztin hat den Patienten nach Schmerzen gefragt.',
+      plusquamperfekt: 'Bevor die Untersuchung begann, hatte die Ärztin den Patienten nach Schmerzen gefragt.',
+    },
+    context: 'До начала обследования.',
+    verb: 'fragte',
+  },
+  {
+    id: 'clinic-feel', track: 'klinik', cue: 'Der Patient (klagen) über Übelkeit.',
+    ru: 'Пациент жалуется на тошноту.',
+    forms: {
+      präsens: 'Der Patient klagt über Übelkeit.',
+      präteritum: 'Der Patient klagte über Übelkeit.',
+      perfekt: 'Der Patient hat über Übelkeit geklagt.',
+      plusquamperfekt: 'Bevor die Ärztin eintraf, hatte der Patient über Übelkeit geklagt.',
+    },
+    context: 'До прихода врача.',
+    verb: 'klagte',
+  },
+  {
+    id: 'clinic-take', track: 'klinik', cue: 'Die Pflegekraft (nehmen) eine Blutprobe.',
+    ru: 'Медработник берёт образец крови.',
+    forms: {
+      präsens: 'Die Pflegekraft nimmt eine Blutprobe.',
+      präteritum: 'Die Pflegekraft nahm eine Blutprobe.',
+      perfekt: 'Die Pflegekraft hat eine Blutprobe genommen.',
+      plusquamperfekt: 'Bevor das Labor die Probe analysierte, hatte die Pflegekraft eine Blutprobe genommen.',
+    },
+    context: 'До анализа образца лабораторией.',
+    verb: 'nahm',
+  },
+  {
+    id: 'clinic-show', track: 'klinik', cue: 'Der Patient (zeigen) der Ärztin seine Hand.',
+    ru: 'Пациент показывает врачу свою руку.',
+    forms: {
+      präsens: 'Der Patient zeigt der Ärztin seine Hand.',
+      präteritum: 'Der Patient zeigte der Ärztin seine Hand.',
+      perfekt: 'Der Patient hat der Ärztin seine Hand gezeigt.',
+      plusquamperfekt: 'Bevor die Ärztin die Hand untersuchte, hatte der Patient sie ihr gezeigt.',
+    },
+    context: 'До осмотра руки врачом.',
+    verb: 'zeigte',
+  },
+  {
+    id: 'clinic-prescribe', track: 'klinik', cue: 'Der Arzt (verschreiben) ein Medikament.',
+    ru: 'Врач назначает лекарство.',
+    forms: {
+      präsens: 'Der Arzt verschreibt ein Medikament.',
+      präteritum: 'Der Arzt verschrieb ein Medikament.',
+      perfekt: 'Der Arzt hat ein Medikament verschrieben.',
+      plusquamperfekt: 'Bevor der Patient die Apotheke verließ, hatte der Arzt ein Medikament verschrieben.',
+    },
+    context: 'До ухода пациента из аптеки.',
+    verb: 'verschrieb',
+  },
+  {
+    id: 'clinic-wait', track: 'klinik', cue: 'Die Patientin (warten) auf das Ergebnis.',
+    ru: 'Пациентка ждёт результат.',
+    forms: {
+      präsens: 'Die Patientin wartet auf das Ergebnis.',
+      präteritum: 'Die Patientin wartete auf das Ergebnis.',
+      perfekt: 'Die Patientin hat auf das Ergebnis gewartet.',
+      plusquamperfekt: 'Bevor die Ärztin zurückkam, hatte die Patientin auf das Ergebnis gewartet.',
+    },
+    context: 'До возвращения врача.',
+    verb: 'wartete',
+  },
+  {
+    id: 'clinic-explain', track: 'klinik', cue: 'Die Ärztin (erklären) die Behandlung.',
+    ru: 'Врач объясняет лечение.',
+    forms: {
+      präsens: 'Die Ärztin erklärt die Behandlung.',
+      präteritum: 'Die Ärztin erklärte die Behandlung.',
+      perfekt: 'Die Ärztin hat die Behandlung erklärt.',
+      plusquamperfekt: 'Bevor der Patient zustimmte, hatte die Ärztin die Behandlung erklärt.',
+    },
+    context: 'До согласия пациента.',
+    verb: 'erklärte',
+  },
+  {
+    id: 'clinic-improve', track: 'klinik', cue: 'Die Atmung (werden) ruhiger.',
+    ru: 'Дыхание становится спокойнее.',
+    forms: {
+      präsens: 'Die Atmung wird ruhiger.',
+      präteritum: 'Die Atmung wurde ruhiger.',
+      perfekt: 'Die Atmung ist ruhiger geworden.',
+      plusquamperfekt: 'Als der Arzt eintraf, war die Atmung bereits ruhiger geworden.',
+    },
+    context: 'К моменту прибытия врача.',
+    verb: 'wurde',
+  },
+  {
+    id: 'clinic-discharge', track: 'klinik', cue: 'Der Patient (verlassen) das Krankenhaus.',
+    ru: 'Пациент покидает больницу.',
+    forms: {
+      präsens: 'Der Patient verlässt das Krankenhaus.',
+      präteritum: 'Der Patient verließ das Krankenhaus.',
+      perfekt: 'Der Patient hat das Krankenhaus verlassen.',
+      plusquamperfekt: 'Bevor der Arzt den Bericht fertigstellte, hatte der Patient das Krankenhaus verlassen.',
+    },
+    context: 'До того, как врач закончил отчёт.',
+    verb: 'verließ',
+  },
 ]);
 
 const TENSE_IDS = Object.keys(GERMAN_TENSES);
@@ -287,7 +492,7 @@ export function renderTensesLauncher(root, ctx) {
           ? 'В раунде встретятся все четыре времени. Plusquamperfekt всегда дан с контекстом, чтобы было понятно, какое событие произошло раньше.'
           : `${GERMAN_TENSES[tense].ru}. ${GERMAN_TENSES[tense].short}.`}</p>
         <div class="row" style="margin-top:18px;gap:10px;flex-wrap:wrap;align-items:center">
-          <button type="button" class="btn primary" id="startTensesBtn">${icon('play')} Начать · ${track === 'all' ? 16 : ROUND_SIZE} заданий</button>
+          <button type="button" class="btn primary" id="startTensesBtn">${icon('play')} Начать · ${track === 'all' ? 32 : ROUND_SIZE} заданий</button>
           ${canResume ? '<button type="button" class="btn sm ghost" id="resumeTensesBtn">Продолжить тренировку</button>' : ''}
         </div>
       </div>
