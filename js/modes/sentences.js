@@ -58,9 +58,11 @@ export function buildSentenceRound(entries, level = 'normal') {
   }
 
   const selectedBuild = shuffle(build).slice(0, config.buildCount);
+  const buildAnswers = new Set(selectedBuild.map((question) => question.answer));
+  const availableTransforms = transformations.filter((question) => !buildAnswers.has(question.answer));
   const selectedTransforms = [];
   if (level === 'easy') {
-    selectedTransforms.push(...shuffle(transformations).slice(0, config.transformCount));
+    selectedTransforms.push(...shuffle(availableTransforms).slice(0, config.transformCount));
   } else {
     // Every standard round deliberately touches the four core patterns;
     // the harder level adds two extra mixed transformations.
@@ -71,13 +73,13 @@ export function buildSentenceRound(entries, level = 'normal') {
       'Конструкция с модальным глаголом',
     ];
     for (const title of coreForms) {
-      const candidatesForForm = transformations.filter((question) => question.grammarHint?.title === title);
+      const candidatesForForm = availableTransforms.filter((question) => question.grammarHint?.title === title);
       const picked = shuffle(candidatesForForm).find((question) =>
         !selectedTransforms.some((item) => item.answer === question.answer));
       if (picked) selectedTransforms.push(picked);
     }
     const usedAnswers = new Set(selectedTransforms.map((question) => question.answer));
-    const remaining = shuffle(transformations.filter((question) => !usedAnswers.has(question.answer)));
+    const remaining = shuffle(availableTransforms.filter((question) => !usedAnswers.has(question.answer)));
     selectedTransforms.push(...remaining.slice(0, config.transformCount - selectedTransforms.length));
   }
   let questions = [];
@@ -91,7 +93,7 @@ export function buildSentenceRound(entries, level = 'normal') {
   // level. Fill the round with verified transformations instead of failing.
   if (questions.length < ROUND_SIZE) {
     const used = new Set(questions.map((question) => question.answer));
-    const fallback = shuffle(transformations.filter((question) => !used.has(question.answer)));
+    const fallback = shuffle(availableTransforms.filter((question) => !used.has(question.answer)));
     questions = [...questions, ...fallback.slice(0, ROUND_SIZE - questions.length)];
   }
   return questions;
