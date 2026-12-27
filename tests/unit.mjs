@@ -733,6 +733,34 @@ test('grammarHintFor распознаёт регулярные и коротки
     assert.equal(grammarHintFor(text).verb, undefined, `вынесенная группа не объявлена подлежащим: ${text}`);
   }
 });
+test('grammarHintFor explains why German word order changes', () => {
+  const fronted = grammarHintFor('Heute gehe ich zum Arzt.');
+  assert.equal(fronted.verb, 'gehe');
+  assert.match(fronted.rule, /Vorfeld/);
+  assert.match(fronted.rule, /второй синтаксической позиции/);
+  assert.match(fronted.rule, /инверсия/);
+
+  const wQuestion = grammarHintFor('Wie viel kostet das?');
+  assert.equal(wQuestion.verb, 'kostet');
+  assert.match(wQuestion.rule, /вопросительная группа/);
+  assert.match(wQuestion.rule, /смысловых групп/);
+
+  const yesNo = grammarHintFor('Geht der Patient heute?');
+  assert.equal(yesNo.verb, 'Geht');
+  assert.match(yesNo.rule, /вопроса да\/нет/);
+  assert.match(yesNo.rule, /V1/);
+
+  const subordinate = grammarHintFor('Weil der Patient Fieber hat.');
+  assert.equal(subordinate.verb, 'hat');
+  assert.match(subordinate.rule, /зависимую придаточную часть/);
+  assert.match(subordinate.rule, /уходит в конец/);
+
+  const modal = grammarHintFor('Ich kann heute kommen.');
+  assert.equal(modal.verb, 'kann');
+  assert.match(modal.rule, /глагольной рамки/);
+  assert.match(modal.rule, /инфинитив/);
+});
+
 test('build.js — строгая оценка порядка, окончаний и восстановление пары индексов', () => {
   const answer = 'Ich verstehe nicht.';
   const tokens = ['nicht', 'verstehe', 'Ich'];
