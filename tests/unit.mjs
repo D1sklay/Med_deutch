@@ -1560,7 +1560,7 @@ test('тренировка времён: направления, баланс ч
       assert.ok(tense, `неизвестное время в ${q.questionId}`);
       counts[tense]++;
       assert.equal(q.kind, 'build');
-      assert.equal(q.tokens.length, q.answer.split(/\\s+/).length);
+      assert.equal(q.tokens.length, q.answer.split(/\s+/).length);
       assert.ok(q.grammarHint.rule.length > 80, 'нужно объяснение причины, а не только формула');
       assert.equal(q.grammarHintLocked, true);
       assert.equal(q.ruleId, `tense-${tense}`);
