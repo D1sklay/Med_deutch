@@ -725,7 +725,7 @@ export function runDrill(root, ctx, cfg) {
         ? q.grammarHint
         : (grammarHintFor(q.answer, q.entry) || q.grammarHint))
       : q.grammarHint;
-    const buildGrammarHintHTML = (!ok && q.kind === 'build')
+    const buildGrammarHintHTML = q.kind === 'build'
       ? grammarHintHTML(currentGrammarHint)
       : '';
     const exHTML = q.exDe
