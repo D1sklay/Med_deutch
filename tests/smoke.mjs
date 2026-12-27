@@ -140,6 +140,27 @@ await check('старые адреса сборки и Satzbau перенапр�
   assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес satzbau не перенаправлен');
 });
 
+await check('движок вызывает обработчик результата после показа итогов', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }),
+    toast: () => {},
+    getEntry: () => null,
+  }, {
+    mode: 'sentences-test', title: 'Проверка результата',
+    questions: [{ kind: 'choice', prompt: 'Тест', answer: 'ja', options: ['ja', 'nein'] }],
+    onFinish: (value) => { result = value; },
+  });
+  click('[data-opt="ja"]', host);
+  click('#nextBtn', host);
+  assert.equal(result?.acc, 100, 'обработчик не получил результат раунда');
+  assert.match(host.textContent, /итог/, 'итоговый экран не показан');
+  host.remove();
+});
+
 await check('дашборд новичка предлагает четыре реальные темы', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   const { TOPICS } = await import(path.join(ROOT, 'js/data/index.js'));
