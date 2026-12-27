@@ -14,7 +14,7 @@ const FILES = [
   './js/data/lessons.js', './js/data/dialogues.js', './js/data/texts.js', './js/data/grammar.js',
   './js/ui/common.js', './js/ui/icons.js', './js/ui/themes.js', './js/ui/select.js', './js/ui/error-screen.js', './js/ui/deep-link.js',
   './js/modes/drill.js', './js/modes/dashboard.js', './js/modes/lessons.js', './js/modes/cards.js',
-  './js/modes/drills.js', './js/modes/satzbau.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
+  './js/modes/drills.js', './js/modes/satzbau.js', './js/modes/sentences.js', './js/modes/shadow.js', './js/modes/dialogues.js', './js/modes/grammar.js',
   './js/modes/reading.js', './js/modes/dictionary.js', './js/modes/settings.js',
 ];
 
