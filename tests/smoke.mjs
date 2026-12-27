@@ -76,7 +76,7 @@ await check('тренировка времён: запуск, сборка и г
   assert.ok(view.querySelector('[data-tense="plusquamperfekt"]'), 'нет Plusquamperfekt');
   click('#startTensesBtn');
   assert.ok(view.querySelector('#tokens'), 'не открылось упражнение на сборку');
-  assert.ok(view.querySelector('#qCard')?.textContent.includes('Перестройте в'), 'нет инструкции преобразования времени');
+  assert.ok(view.querySelector('#qCard')?.textContent.includes('Составьте предложение в'), 'нет инструкции преобразования времени');
   for (const tile of [...view.querySelectorAll('#tokens [data-ti]')]) {
     tile.dispatchEvent(new window.Event('click', { bubbles: true }));
   }
