@@ -17,7 +17,7 @@ const UMLAUTS = ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'];
 
 export const strictSentenceKey = (value) => String(value || '')
   .toLocaleLowerCase('de')
-  .replace(/[.,!?;:„“”"'()]/g, ' ')
+  .replace(/\p{P}/gu, ' ')
   .replace(/\s+/g, ' ')
   .trim();
 
@@ -440,6 +440,7 @@ export function runDrill(root, ctx, cfg) {
         inp.value = inp.value.slice(0, p) + b.dataset.ins + inp.value.slice(inp.selectionEnd ?? p);
         inp.focus();
         inp.setSelectionRange(p + b.dataset.ins.length, p + b.dataset.ins.length);
+        if (q.strictAnswer) { typedDraft = inp.value; persist(); }
       }));
       root.querySelector('#checkBtn')?.addEventListener('click', () => submit(root.querySelector('#answerInput').value));
       root.querySelector('#answerInput')?.addEventListener('input', (e) => { if (q.strictAnswer) { typedDraft = e.target.value; persist(); } });
