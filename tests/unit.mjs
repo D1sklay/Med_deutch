@@ -744,6 +744,9 @@ test('grammarHintFor explains why German word order changes', () => {
   assert.equal(wQuestion.verb, 'kostet');
   assert.match(wQuestion.rule, /вопросительная группа/);
   assert.match(wQuestion.rule, /смысловых групп/);
+  const subjectQuestion = grammarHintFor('Wer hilft dem Patienten?');
+  assert.match(subjectQuestion.rule, /может быть подлежащим/,
+    'разбор не должен ошибочно утверждать, что подлежащее всегда стоит после глагола');
 
   const yesNo = grammarHintFor('Geht der Patient heute?');
   assert.equal(yesNo.verb, 'Geht');
