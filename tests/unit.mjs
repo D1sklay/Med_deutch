@@ -70,7 +70,7 @@ test('режим времён требует ручного ввода и стр
   const distribution = Object.fromEntries(Object.keys(GERMAN_TENSES).map((id) => [id, round.filter((q) => q.ruleId === `tense-${id}`).length]));
   assert.deepEqual(Object.values(distribution), [8, 8, 8, 8]);
   const perfekt = buildTenseRound('alltag', 'perfekt')[0];
-  assert.match(perfekt.answer, /\\b(habe|hast|hat|haben|habt|bin|bist|ist|sind|seid)\\b/);
+  assert.match(perfekt.answer, /\b(habe|hast|hat|haben|habt|bin|bist|ist|sind|seid)\b/);
   assert.equal(strictSentenceKey('ICH HABE DEUTSCH GELERNT.'), strictSentenceKey('Ich habe Deutsch gelernt'));
   assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich hat Deutsch gelernt'));
   assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich habe Deutsch lernen'));
