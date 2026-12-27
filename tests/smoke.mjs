@@ -440,7 +440,7 @@ await check('сборка фразы: подсказка по кнопке и р
   assert.match(longQuestion.rule, /смысловые группы/);
   const unknownQuestion = grammarHintFor('Auf welcher Station liegt der Patient?');
   assert.equal(unknownQuestion.verb, undefined, 'нераспознанную конструкцию не следует выдавать за разобранную');
-  assert.match(unknownQuestion.rule, /не распознана/);
+  assert.match(unknownQuestion.rule, /нераспознанной конструкции/);
   assert.doesNotMatch(unknownQuestion.rule, /2-е место|2-м месте/);
   for (const text of ['Ihr Blutdruck liegt heute bei 140 zu 90.', 'Ihr behandelnder Arzt entscheidet über die weiteren Schritte.']) {
     const hint = grammarHintFor(text);
