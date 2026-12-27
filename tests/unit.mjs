@@ -680,8 +680,15 @@ test('единая тренировка фраз формирует сбалан
   ].includes(question.grammarHint?.title)),
   'лёгкий уровень не должен включать вопросы, отрицания и модальные преобразования');
   const normal = buildSentenceRound(VOCAB, 'normal');
-  assert.ok(normal.some((question) => /вопросе|Отрицание|модальн/i.test(question.grammarHint?.title || '')),
-    'обычный уровень должен включать разные грамматические формы');
+  const normalTitles = new Set(normal.map((question) => question.grammarHint?.title));
+  for (const title of [
+    'Порядок слов в утверждении',
+    'Порядок слов в вопросе да / нет',
+    'Отрицание существительного',
+    'Конструкция с модальным глаголом',
+  ]) {
+    assert.ok(normalTitles.has(title), `обычный уровень пропустил форму: ${title}`);
+  }
   assert.equal(buildSentenceRound(VOCAB, 'unknown').length, 12,
     'неизвестный уровень должен безопасно переходить к обычному');
 });
