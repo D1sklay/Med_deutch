@@ -48,6 +48,7 @@ const { restoreQuestions, sanitizeQuestion, sanitizeSession } = await import('..
 const { sanitizeBuildSelection, composeBuildSelection, evaluateBuild, splitBuildText } = await import('../js/build.js');
 const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzbau.js');
 const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
+const { buildSentenceRound, SENTENCE_LEVELS } = await import('../js/modes/sentences.js');
 
 setKnownWords(VOCAB);
 
@@ -661,6 +662,25 @@ test('все curated Satzbau комбинации проходят strict сбо
     }
   }
   assert.equal(checked, 84);
+});
+
+test('единая тренировка фраз формирует сбалансированные раунды по сложности', () => {
+  assert.deepEqual(Object.keys(SENTENCE_LEVELS), ['easy', 'normal', 'hard']);
+  for (const level of ['easy', 'normal', 'hard']) {
+    const round = buildSentenceRound(VOCAB, level);
+    assert.equal(round.length, 12, `уровень ${level}: раунд должен содержать 12 заданий`);
+    assert.ok(round.every((question) => question.kind === 'build'));
+    assert.ok(round.every((question) => question.answer && question.tokens.length >= 3));
+  }
+  const easy = buildSentenceRound(VOCAB, 'easy');
+  assert.ok(easy.every((question) => !question.grammarHint
+    || question.grammarHint.title === 'Порядок слов в утверждении'),
+  'лёгкий уровень не должен неожиданно включать преобразования');
+  const normal = buildSentenceRound(VOCAB, 'normal');
+  assert.ok(normal.some((question) => /вопросе|Отрицание|модальн/i.test(question.grammarHint?.title || '')),
+    'обычный уровень должен включать разные грамматические формы');
+  assert.equal(buildSentenceRound(VOCAB, 'unknown').length, 12,
+    'неизвестный уровень должен безопасно переходить к обычному');
 });
 
 test('grammarHintFor распознаёт регулярные и короткие спрягаемые формы', () => {
