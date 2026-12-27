@@ -78,6 +78,14 @@ test('режим времён требует ручного ввода и стр
   assert.deepEqual(strictSentenceIssues('Ich hat Deutsch gelernt', 'Ich habe Deutsch gelernt'), [
     { position: 2, actual: 'hat', expected: 'habe' },
   ]);
+  const sanitized = sanitizeQuestion({ kind: 'type', strictAnswer: true, answer: 'Ich habe gelernt.' });
+  assert.equal(sanitized.strictAnswer, true, 'строгий режим не переживает сериализацию');
+  const session = sanitizeSession({
+    kind: 'drill', mode: 'tenses', questions: [{ kind: 'type', strictAnswer: true, answer: 'Ich habe gelernt.' }],
+    typedDraft: 'Ich ha',
+  });
+  assert.equal(session.typedDraft, 'Ich ha', 'черновик не переживает сериализацию сессии');
+
 });
 
 console.log('1. answer.js — нормализация, опечатки и защита от ложных совпадений');
