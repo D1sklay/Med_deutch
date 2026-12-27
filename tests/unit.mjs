@@ -1570,10 +1570,10 @@ test('тренировка времён: направления, баланс ч
   assert.equal(buildTenseRound('alltag', 'perfekt').length, 8);
   assert.ok(buildTenseRound('alltag', 'perfekt').every((q) => q.grammarHint.title.includes('Perfekt')));
   const samples = new Map([...all, ...buildTenseRound('klinik', 'perfekt'), ...buildTenseRound('klinik', 'plusquamperfekt')].map((q) => [q.questionId, q.answer]));
-  assert.equal(samples.get('clinic-measure-präteritum'), 'Die Pflegekraft maß den Blutdruck.');
-  assert.equal(samples.get('clinic-measure-perfekt'), 'Die Pflegekraft hat den Blutdruck gemessen.');
-  assert.equal(samples.get('clinic-measure-plusquamperfekt'), 'Bevor der Arzt kam, hatte die Pflegekraft den Blutdruck gemessen.');
-  assert.equal(samples.get('everyday-drive-plusquamperfekt'), 'Bevor es dunkel wurde, war er nach Hause gefahren.');
+  assert.equal(samples.get('tense-clinic-measure-präteritum'), 'Die Pflegekraft maß den Blutdruck.');
+  assert.equal(samples.get('tense-clinic-measure-perfekt'), 'Die Pflegekraft hat den Blutdruck gemessen.');
+  assert.equal(samples.get('tense-clinic-measure-plusquamperfekt'), 'Bevor der Arzt kam, hatte die Pflegekraft den Blutdruck gemessen.');
+  assert.equal(samples.get('tense-everyday-drive-plusquamperfekt'), 'Bevor es dunkel wurde, war er nach Hause gefahren.');
 });
 
 test('подсказки времени сохраняются при сериализации незавершённой сессии', () => {
