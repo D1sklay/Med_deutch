@@ -164,7 +164,7 @@ export function composeBuildSelection({
  * обратной связью, а не заменой бинарной отметки «Верно» в общей статистике.
  */
 export function evaluateBuild({
-  answer = '', tokens = [], usedIdx = [], endings = [], splits = [], punctuation = '', separator = '',
+  answer = '', acceptedAnswers = [], tokens = [], usedIdx = [], endings = [], splits = [], punctuation = '', separator = '',
 } = {}) {
   const sourceTokens = Array.isArray(tokens) ? tokens : [];
   const sourceIndices = Array.isArray(usedIdx) ? usedIdx : [];
@@ -229,10 +229,40 @@ export function evaluateBuild({
     && selected.every((item) => Number.isInteger(item.tokenIndex)
       && item.tokenIndex >= 0 && item.tokenIndex < sourceTokens.length)
     && seen.size === selected.length;
-  const ok = complete && orderIssues.length === 0 && endingIssues.length === 0
-    && correctPositions === expected.length;
+  const typed = composeBuildSelection({
+    tokens: sourceTokens, usedIdx: sourceIndices, endings: sourceEndings, splits: sourceSplits,
+    punctuation, separator,
+  });
+  // Альтернативный порядок принимается только если он явно внесён в корпус,
+  // содержит тот же набор слов и совпадает целиком. Произвольные перестановки
+  // не считаются правильными: они могут менять смысл или нарушать грамматику.
+  const normalizeSentence = (value) => String(value || '').trim().replace(/\\s+/g, ' ').toLocaleLowerCase('de');
+  const sameWords = (left, right) => {
+    if (left.length !== right.length) return false;
+    const remaining = [...right];
+    return left.every((word) => {
+      const index = remaining.indexOf(word);
+      if (index < 0) return false;
+      remaining.splice(index, 1);
+      return true;
+    });
+  };
+  const alternativeMatch = complete && endingIssues.length === 0
+    && Array.isArray(acceptedAnswers)
+    && acceptedAnswers.some((candidate) => {
+      const candidateParts = splitBuildText(candidate);
+      return sameWords(expected, candidateParts.words)
+        && normalizeSentence(typed) === normalizeSentence(candidate);
+    });
+  const ok = alternativeMatch || (complete && orderIssues.length === 0 && endingIssues.length === 0
+    && correctPositions === expected.length);
+  if (alternativeMatch) {
+    orderIssues.length = 0;
+    correctPositions = expected.length;
+  }
   return {
     ok,
+    acceptedAlternative: Boolean(alternativeMatch),
     complete,
     // Лишняя плитка — тоже позиция ответа. Если считать только ожидаемую
     // длину, правильный префикс плюс лишнее слово могло бы показать 100%
@@ -240,10 +270,7 @@ export function evaluateBuild({
     score: length ? Math.round((correctPositions / length) * 100) : 0,
     correctPositions,
     totalPositions: length,
-    typed: composeBuildSelection({
-      tokens: sourceTokens, usedIdx: sourceIndices, endings: sourceEndings, splits: sourceSplits,
-      punctuation, separator,
-    }),
+    typed,
     orderIssues,
     endingIssues,
   };
