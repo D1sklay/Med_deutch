@@ -50,6 +50,8 @@ const { makeSatzbauQuestion, makeSatzbauQuestions } = await import('../js/satzba
 const { SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects } = await import('../js/data/satzbau.js');
 const { buildSentenceRound, SENTENCE_LEVELS } = await import('../js/modes/sentences.js');
 const { buildTenseRound, GERMAN_TENSES } = await import('../js/modes/tenses.js');
+const { strictSentenceKey, strictSentenceIssues } = await import('../js/modes/drill.js');
+
 
 setKnownWords(VOCAB);
 
@@ -59,6 +61,32 @@ const test = (name, fn) => {
   passed++;
   console.log('  ✓', name);
 };
+
+test('режим времён требует ручного ввода и строго проверяет формы предложения', () => {
+  const round = buildTenseRound('all', 'mixed');
+  assert.equal(round.length, 32);
+  assert.ok(round.every((q) => q.kind === 'type' && q.strictAnswer === true));
+  assert.ok(round.every((q) => !q.tokens), 'в режиме времён остались плитки');
+  const distribution = Object.fromEntries(Object.keys(GERMAN_TENSES).map((id) => [id, round.filter((q) => q.ruleId === `tense-${id}`).length]));
+  assert.deepEqual(Object.values(distribution), [8, 8, 8, 8]);
+  const perfekt = buildTenseRound('alltag', 'perfekt')[0];
+  assert.match(perfekt.answer, /\b(habe|hast|hat|haben|habt|bin|bist|ist|sind|seid)\b/);
+  assert.equal(strictSentenceKey('ICH HABE DEUTSCH GELERNT.'), strictSentenceKey('Ich habe Deutsch gelernt'));
+  assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich hat Deutsch gelernt'));
+  assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich habe Deutsch lernen'));
+  assert.notEqual(strictSentenceKey('Ich habe Deutsch gelernt'), strictSentenceKey('Ich habe gelernt Deutsch'));
+  assert.deepEqual(strictSentenceIssues('Ich hat Deutsch gelernt', 'Ich habe Deutsch gelernt'), [
+    { position: 2, actual: 'hat', expected: 'habe' },
+  ]);
+  const sanitized = sanitizeQuestion({ kind: 'type', strictAnswer: true, answer: 'Ich habe gelernt.' });
+  assert.equal(sanitized.strictAnswer, true, 'строгий режим не переживает сериализацию');
+  const session = sanitizeSession({
+    kind: 'drill', mode: 'tenses', questions: [{ kind: 'type', strictAnswer: true, answer: 'Ich habe gelernt.' }],
+    typedDraft: 'Ich ha',
+  });
+  assert.equal(session.typedDraft, 'Ich ha', 'черновик не переживает сериализацию сессии');
+
+});
 
 console.log('1. answer.js — нормализация, опечатки и защита от ложных совпадений');
 test('ß ↔ ss, умлауты ae/oe/ue ↔ ä/ö/ü, ё ↔ е', () => {
@@ -1559,8 +1587,10 @@ test('тренировка времён: направления, баланс ч
       const tense = Object.keys(GERMAN_TENSES).find((id) => q.grammarHint.title === `Почему здесь ${GERMAN_TENSES[id].label}`);
       assert.ok(tense, `неизвестное время в ${q.questionId}`);
       counts[tense]++;
-      assert.equal(q.kind, 'build');
-      assert.equal(q.tokens.length, q.answer.split(/\s+/).length);
+      assert.equal(q.kind, 'type');
+      assert.equal(q.strictAnswer, true);
+      assert.equal(q.tokens, undefined, 'в режиме времён не должно быть набора плиток');
+
       assert.ok(q.grammarHint.rule.length > 80, 'нужно объяснение причины, а не только формула');
       assert.equal(q.grammarHintLocked, true);
       assert.equal(q.ruleId, `tense-${tense}`);

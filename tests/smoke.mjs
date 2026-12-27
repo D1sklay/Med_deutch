@@ -70,23 +70,36 @@ const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
 for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
 
-await check('тренировка времён: запуск, сборка и грамматический разбор', async () => {
+await check('тренировка времён: ручной ввод, строгая проверка и восстановление черновика', async () => {
+  const store = await import('../js/store.js');
   go('tenses');
   assert.ok(view.querySelector('[data-tense="mixed"]'), 'нет выбора смешанной тренировки');
   assert.ok(view.querySelector('[data-tense="plusquamperfekt"]'), 'нет Plusquamperfekt');
   click('#startTensesBtn');
-  assert.ok(view.querySelector('#tokens'), 'не открылось упражнение на сборку');
+  assert.ok(view.querySelector('#answerInput'), 'нет поля ручного ввода');
+  assert.equal(view.querySelector('#tokens'), null, 'в режиме времён остались плитки');
   assert.ok(view.querySelector('#qCard')?.textContent.includes('Составьте предложение в'), 'нет инструкции преобразования времени');
-  for (const tile of [...view.querySelectorAll('#tokens [data-ti]')]) {
-    tile.dispatchEvent(new window.Event('click', { bubbles: true }));
-  }
-  fillEndings();
+  const session = store.getActiveSession('drill:tenses');
+  const answer = session?.questions?.[session.idx]?.answer;
+  assert.ok(answer, 'не сохранился ответ активного задания');
+  const input = view.querySelector('#answerInput');
+  input.value = answer.toLocaleLowerCase('de').replace(/[.,!?;:]$/, '');
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
   click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.ok'), 'правильное предложение не принято');
   assert.ok(view.querySelector('[data-grammar-hint]'), 'после ответа нет объяснения времени');
   assert.match(view.querySelector('[data-grammar-hint]').textContent, /Почему здесь/);
   click('#nextBtn');
-  assert.ok(view.querySelector('#qCard'), 'следующее задание не показано');
+  assert.ok(view.querySelector('#answerInput'), 'следующее задание не показано');
+  const draft = view.querySelector('#answerInput');
+  draft.value = 'Ich habe';
+  draft.dispatchEvent(new window.Event('input', { bubbles: true }));
   go('home');
+  go('tenses');
+  click('#resumeTensesBtn');
+  assert.equal(view.querySelector('#answerInput')?.value, 'Ich habe', 'черновик не восстановился');
+  go('home');
+  store.clearActiveSession('drill:tenses');
 });
 
 console.log('2. Упражнения');
