@@ -162,7 +162,7 @@ await check('движок вызывает обработчик результа
   host.remove();
 });
 
-await check('сборка фразы не озвучивает правильный ответ до попытки', async () => {
+await check('сборка фразы не озвучивает правильный ответ до попытки и показывает разбор после ответа', async () => {
   const { runDrill } = await import('../js/modes/drill.js');
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -180,12 +180,16 @@ await check('сборка фразы не озвучивает правильн�
     questions: [{
       kind: 'build',
       prompt: 'Соберите предложение',
-      answer: 'Ich lerne Deutsch.',
-      tokens: ['Deutsch', 'Ich', 'lerne'],
-      speak: 'Ich lerne Deutsch.',
+      answer: 'Ich bin Arzt.',
+      tokens: ['Arzt', 'Ich', 'bin'],
+      speak: 'Ich bin Arzt.',
     }],
   });
   assert.equal(autoSpeakCalls, 0, 'правильная фраза была озвучена до ответа');
+  for (const index of [1, 2, 0]) click(`[data-ti="${index}"]`, host);
+  click('#checkBtn', host);
+  assert.ok(host.querySelector('[data-grammar-hint]'), 'грамматический разбор не показан после правильного ответа');
+  assert.match(host.querySelector('[data-grammar-hint]').textContent, /V2/, 'разбор не объясняет позицию спрягаемого глагола');
   ctx.cleanup?.();
   host.remove();
 });
