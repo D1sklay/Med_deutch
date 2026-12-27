@@ -24,7 +24,7 @@ const wordCount = (text) => String(text || '').trim().split(/\s+/).filter(Boolea
  * grammatically verified transformations. Every generated item still uses
  * the existing strict build evaluator and session serializer.
  */
-export function buildSentenceRound(entries, level = 'normal', track = 'alltag') {
+export function buildSentenceRound(entries, level = 'normal', track = 'all') {
   const config = Object.prototype.hasOwnProperty.call(SENTENCE_LEVELS, level)
     ? SENTENCE_LEVELS[level]
     : SENTENCE_LEVELS.normal;
