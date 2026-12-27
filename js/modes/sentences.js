@@ -2,7 +2,7 @@ import { buildQuestions, buildTextFor, canAskBuild } from '../exercises.js';
 import { allEntries } from '../data/index.js';
 import { getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 import { SATZBAU_VERBS } from '../data/satzbau.js';
-import { makeSatzbauQuestions, makeSatzbauQuestion } from '../satzbau.js';
+import { makeSatzbauQuestions } from '../satzbau.js';
 import { shuffle } from '../answer.js';
 import { esc } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
