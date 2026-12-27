@@ -80,7 +80,12 @@ export function buildSentenceRound(entries, level = 'normal') {
     const remaining = shuffle(transformations.filter((question) => !usedAnswers.has(question.answer)));
     selectedTransforms.push(...remaining.slice(0, config.transformCount - selectedTransforms.length));
   }
-  let questions = shuffle([...selectedBuild, ...selectedTransforms]).slice(0, ROUND_SIZE);
+  const questions = [];
+  while (selectedBuild.length || selectedTransforms.length) {
+    if (selectedBuild.length) questions.push(selectedBuild.shift());
+    if (selectedTransforms.length) questions.push(selectedTransforms.shift());
+  }
+  questions.splice(ROUND_SIZE);
 
   // Small custom vocabularies may not contain enough sentences at the chosen
   // level. Fill the round with verified transformations instead of failing.
