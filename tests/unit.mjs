@@ -680,8 +680,11 @@ test('единая тренировка фраз формирует сбалан
   ].includes(question.grammarHint?.title)),
   'лёгкий уровень не должен включать вопросы, отрицания и модальные преобразования');
   const normal = buildSentenceRound(VOCAB, 'normal');
-  const sequence = normal.slice(0, 8).map((question) => question.grammarHintLocked ? 'transform' : 'build');
-  for (let index = 1; index < sequence.length; index++) {
+  const sequence = normal.map((question) => question.grammarHintLocked ? 'transform' : 'build');
+  const pairCount = Math.min(sequence.filter((type) => type === 'build').length,
+    sequence.filter((type) => type === 'transform').length);
+  assert.ok(pairCount > 0, 'обычный раунд должен содержать оба типа заданий');
+  for (let index = 1; index < pairCount * 2; index++) {
     assert.notEqual(sequence[index], sequence[index - 1], 'сборка и преобразования должны чередоваться');
   }
   const normalTitles = new Set(normal.map((question) => question.grammarHint?.title));
