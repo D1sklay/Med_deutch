@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import { markDone, isDone, getState, enrollCard, addMistake, clearMistake, getActiveSession } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { buildQuestions } from '../exercises.js';
-import { esc, entryCardHTML, bindSpeak, bindClickable, progressBar, speakBtn } from '../ui/common.js';
+import { esc, entryCardHTML, bindSpeak, bindClickable, progressBar, speakBtn, bindFavorites } from '../ui/common.js';
 import { runDrill } from './drill.js';
 import { bindDeepLinkButtons, deepLinkButtonHTML, syncHash } from '../ui/deep-link.js';
 
@@ -96,7 +96,7 @@ export function renderLessons(root, ctx) {
       ${l.phonetics ? `<div class="card" style="margin-bottom:16px"><h3>Буквы и звуки</h3>
         <div class="list">${l.phonetics.map(([k, v]) => `<div class="list-row"><strong style="min-width:120px">${esc(k)}</strong><span class="small muted">${esc(v)}</span></div>`).join('')}</div></div>` : ''}
       ${entries.length ? `<h2>Слова и фразы урока</h2>
-        <div class="grid cols2" style="margin-bottom:18px">${entries.map((e) => entryCardHTML(e, ctx, { showTopic: false })).join('')}</div>` : ''}
+        <div class="grid cols2" style="margin-bottom:18px">${entries.map((e) => entryCardHTML(e, ctx, { showTopic: false, favorite: true })).join('')}</div>` : ''}
       <div class="card">
         <div class="tip" style="margin-top:0">${icon('lightbulb', 'tip-ico')} ${esc(l.takeaway)}</div>
         <p class="small muted" style="margin:12px 0 0">Как устроен урок: сначала знакомство — каждое слово с переводом и примером, затем отработка с подсказкой перед вопросом, и в конце контроль без подсказок: вопрос повторяется, пока вы не ответите верно.</p>
@@ -107,6 +107,7 @@ export function renderLessons(root, ctx) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
+    bindFavorites(root, ctx);
     root.querySelector('#backLessons').addEventListener('click', list);
     bindDeepLinkButtons(root, ctx, 'lessons', l.id);
 
@@ -145,7 +146,7 @@ export function renderLessons(root, ctx) {
         </div>
         <h1 style="margin-top:12px;font-size:22px">${esc(l.title)}</h1>
         ${progressBar(pct, `Слово ${i + 1} из ${entries.length}`)}
-        <div style="margin-top:16px">${entryCardHTML(entry, ctx, { showTopic: false })}</div>
+        <div style="margin-top:16px">${entryCardHTML(entry, ctx, { showTopic: false, favorite: true })}</div>
         <div class="row" style="margin-top:16px;flex-wrap:wrap">
           <button class="btn" id="prevWord" ${i === 0 ? 'disabled' : ''}>← Назад</button>
           <button class="btn primary" id="nextWord">${last ? 'К отработке →' : 'Дальше →'}</button>
@@ -153,6 +154,7 @@ export function renderLessons(root, ctx) {
         <p class="small muted" style="margin-top:10px">Сначала слово, перевод и пример — вопросы будут после знакомства. <span class="kbd">→</span> дальше, <span class="kbd">←</span> назад.</p>
       </div>`;
       bindSpeak(root, ctx);
+      bindFavorites(root, ctx);
       const goNext = () => (last ? startPractice(false) : preview(i + 1));
       root.querySelector('#previewBack').addEventListener('click', () => openLesson(l.id));
       root.querySelector('#prevWord').addEventListener('click', () => preview(Math.max(0, i - 1)));

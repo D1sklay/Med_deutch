@@ -1047,6 +1047,88 @@ await check('словарь: импорт сразу в избранное', asy
   setSelect('select[data-filter="favorite"]', 'all');
   store.resetAll();
   go('home');
+
+await check('избранное прямо в упражнении: звёздочка не отправляет ответ', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { allEntries } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  go('quiz');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  const star = view.querySelector('.q-card') ? null : view.querySelector('[data-fav]');
+  const btn = star || view.querySelector('[data-fav]');
+  assert.ok(btn, 'в упражнении нет звёздочки избранного');
+  const id = btn.dataset.fav;
+  assert.ok(allEntries(store.getState().custom).some((e) => e.id === id), 'звёздочка ссылается на неизвестное слово');
+  assert.equal(store.isFavorite(id), false, 'слово уже в избранном до нажатия');
+  const toast = document.getElementById('toast');
+
+  btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.isFavorite(id), true, 'слово не добавилось в избранное');
+  assert.equal(btn.getAttribute('aria-pressed'), 'true', 'звёздочка не обновила состояние');
+  assert.ok(btn.classList.contains('active'), 'звёздочка не подсвечена');
+  assert.equal(toast.textContent, 'Добавлено в избранное', 'нет подтверждения действия');
+  // Нажатие на звёздочку — не ответ: разбор не показан, кнопка проверки на месте.
+  assert.equal(view.querySelector('#feedbackSlot').textContent.trim(), '', 'нажатие на звёздочку отправило ответ');
+  assert.ok(view.querySelector('#checkBtn') || view.querySelector('[data-opt]'), 'вопрос сломался после нажатия');
+
+  btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.isFavorite(id), false, 'слово не убралось из избранного');
+  assert.equal(btn.getAttribute('aria-pressed'), 'false', 'снятие избранного не отразилось');
+  assert.equal(toast.textContent, 'Убрано из избранного', 'нет подтверждения снятия');
+  store.resetAll();
+  go('home');
+});
+
+await check('избранное на карточке повторения: звёздочка не переворачивает карточку', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('cards');
+  click('#startBtn');
+  const flash = view.querySelector('#flashcard');
+  assert.ok(flash, 'сессия повторения не началась');
+  const btn = flash.querySelector('[data-fav]');
+  assert.ok(btn, 'на карточке нет звёздочки избранного');
+  const id = btn.dataset.fav;
+  btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.isFavorite(id), true, 'слово с карточки не попало в избранное');
+  assert.ok(btn.classList.contains('active'), 'звёздочка не подсвечена');
+  // Карточка осталась закрытой: кнопка «Показать ответ» на месте, оценок нет.
+  assert.ok(view.querySelector('#flipBtn'), 'клик по звёздочке перевернул карточку');
+  assert.equal(view.querySelector('[data-rate]'), null, 'появились оценки без ответа');
+  assert.ok(flash.contains(btn), 'перерисовка потеряла звёздочку');
+  // Обычный клик по карточке по-прежнему переворачивает её.
+  flash.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(view.querySelector('[data-rate]'), 'карточка перестала переворачиваться');
+  assert.ok(view.querySelector('#flashcard [data-fav]'), 'после переворота звёздочка пропала');
+  store.resetAll();
+  go('home');
+});
+
+await check('звёздочка избранного на шаге знакомства в уроке', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { LESSONS } = await import(path.join(ROOT, 'js/data/lessons.js'));
+  const { allEntries } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  go('lessons');
+  click('.lesson-tile');
+  const btn = view.querySelector('[data-fav]');
+  assert.ok(btn, 'в списке слов урока нет звёздочки');
+  click('#startLesson');
+  assert.ok(view.textContent.includes('Знакомство'), 'не показан шаг знакомства');
+  const stepBtn = view.querySelector('[data-fav]');
+  assert.ok(stepBtn, 'на шаге знакомства нет звёздочки избранного');
+  const id = stepBtn.dataset.fav;
+  assert.ok(allEntries(store.getState().custom).some((e) => e.id === id), 'звёздочка шага ссылается на неизвестное слово');
+  stepBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(store.isFavorite(id), true, 'слово урока не добавилось в избранное');
+  // Переход к следующему слову не сбрасывает избранное.
+  click('#nextWord');
+  assert.ok(store.isFavorite(id), 'избранное потерялось при переходе к следующему слову');
+  assert.ok(LESSONS.length > 0);
+  store.resetAll();
+  go('home');
+});
 });
 
 await check('диалоги: выбор реплики и разбор', () => {

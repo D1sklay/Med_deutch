@@ -1,4 +1,4 @@
-import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar, answerTextHTML } from '../ui/common.js';
+import { currentEntries, esc, filtersHTML, bindFilters, speakBtn, bindSpeak, progressBar, answerTextHTML, favoriteBtnHTML, bindFavorites } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { shuffle } from '../answer.js';
 import { selectPrioritizedEntries } from '../exercises.js';
@@ -126,7 +126,10 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
     root.innerHTML = `<div class="section" style="max-width:700px;margin:0 auto">
       <div class="row between" style="margin-bottom:10px">
         <div class="row"><button class="btn sm ghost" id="backShadow">← К режиму</button><h1 style="font-size:20px;margin:0">Shadowing</h1></div>
-        <span class="pill">${i + 1} / ${items.length} · ${icon('flame')} ${done} повторено</span>
+        <div class="row">
+          ${favoriteBtnHTML(item.entry?.id, { label: 'это слово' })}
+          <span class="pill">${i + 1} / ${items.length} · ${icon('flame')} ${done} повторено</span>
+        </div>
       </div>
       ${progressBar((i / items.length) * 100)}
       <div class="card q-card" style="margin-top:16px">
@@ -147,6 +150,7 @@ function start(root, ctx, items, backFn, { resume = false } = {}) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
+    bindFavorites(root, ctx);
     root.querySelector('#backShadow').addEventListener('click', leave);
     root.querySelector('#micBtn').addEventListener('click', () => listen(curGen));
     root.querySelector('#selfCheckBtn')?.addEventListener('click', () => {
