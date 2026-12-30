@@ -17,6 +17,8 @@ import { renderDashboard } from './modes/dashboard.js';
 import { renderLessons } from './modes/lessons.js';
 import { renderCards } from './modes/cards.js';
 import { renderDrillLauncher, DRILL_CONFIG } from './modes/drills.js';
+import { renderSentenceLauncher } from './modes/sentences.js';
+import { renderTensesLauncher } from './modes/tenses.js';
 import { renderShadow } from './modes/shadow.js';
 import { renderDialogues } from './modes/dialogues.js';
 import { renderGrammar } from './modes/grammar.js';
@@ -38,7 +40,8 @@ const NAV = [
   { group: 'Тренировки', items: [
     ['quiz', 'quiz', 'Квиз'],
     ['typing', 'keyboard', 'Ввод текста'],
-    ['build', 'blocks', 'Сборка фразы'],
+    ['sentences', 'blocks', 'Построение фраз'],
+    ['tenses', 'clock', 'Времена немецкого'],
     ['dictation', 'headphones', 'Диктант'],
     ['article', 'palette', 'Артикли'],
     ['plural', 'repeat', 'Мн. число'],
@@ -64,7 +67,8 @@ const BOTTOM = [
   ['__menu', 'more', 'Ещё'],
 ];
 
-const VALID_MODES = new Set(NAV.flatMap((g) => g.items).map(([id]) => id));
+const VALID_MODES = new Set([...NAV.flatMap((g) => g.items).map(([id]) => id), 'build', 'satzbau']);
+const LEGACY_SENTENCE_MODES = new Set(['build', 'satzbau']);
 const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '', favorite: 'all' });
 const modeFilters = new Map();
 
@@ -155,7 +159,7 @@ const ctx = {
   go: (mode, id) => {
     stopSpeaking();
     cancelRecognition();
-    const safeMode = VALID_MODES.has(mode) ? mode : 'home';
+    const safeMode = LEGACY_SENTENCE_MODES.has(mode) ? 'sentences' : VALID_MODES.has(mode) ? mode : 'home';
     // Второй аргумент даёт deep link: #lessons/l07, #dialogues/d03.
     const target = id ? `#${safeMode}/${id}` : `#${safeMode}`;
     if (location.hash === target) render();
@@ -172,10 +176,11 @@ const ctx = {
     const run = () => {
       const qs = buildQuestions(mode === 'mistakes' ? 'quiz' : mode, pool, Math.min(15, pool.length), {
         pool: allEntries(getState().custom),
+        withTraps: mode === 'build',
       });
       if (!qs.length) { ctx.toast('Нет вопросов для этой выборки'); return; }
       ctx.cleanup?.();
-      runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
+      runDrill(view, ctx, { icon: 'bandage', questions: qs, mode, title: 'Разбор ошибок', scheduleSrs: true, retryBuildOnce: mode === 'build', backLabel: 'К обзору', onRestart: run, onBack: () => ctx.go('home') });
     };
     run();
   },
@@ -299,6 +304,7 @@ function updateBadges() {
 function currentMode() {
   // Хэш может нести deep link (#lessons/l07): режим — часть до слэша.
   const m = (location.hash || '#home').slice(1).split('/')[0];
+  if (LEGACY_SENTENCE_MODES.has(m)) return 'sentences';
   return VALID_MODES.has(m) ? m : 'home';
 }
 
@@ -354,6 +360,8 @@ function render() {
       case 'reading': renderReading(view, ctx); break;
       case 'dictionary': renderDictionary(view, ctx); break;
       case 'settings': renderSettings(view, ctx); break;
+      case 'sentences': renderSentenceLauncher(view, ctx); break;
+      case 'tenses': renderTensesLauncher(view, ctx); break;
       default:
         if (DRILL_CONFIG[mode]) renderDrillLauncher(view, ctx, mode);
         else renderDashboard(view, ctx);

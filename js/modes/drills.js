@@ -5,6 +5,7 @@ import { esc, filtersHTML, bindFilters, currentEntries, entryWordHTML, speakBtn,
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
 import { icon } from '../ui/icons.js';
+import { renderSatzbauLauncher } from './satzbau.js';
 
 export const DRILL_CONFIG = {
   quiz: {
@@ -20,6 +21,11 @@ export const DRILL_CONFIG = {
   build: {
     title: 'Сборка фразы',
     subtitle: 'Соберите предложение из перемешанных слов: глагол даётся без окончания — впишите его сами. Тренируются порядок слов и спряжение.',
+    icon: 'blocks',
+  },
+  satzbau: {
+    title: 'Satzbau · преобразования',
+    subtitle: 'Преобразуйте утверждение в вопрос, отрицание или конструкцию с модальным глаголом. Объекты подбираются только из проверенного списка выбранного глагола.',
     icon: 'blocks',
   },
   dictation: {
@@ -55,6 +61,10 @@ export const DRILL_CONFIG = {
 };
 
 export function renderDrillLauncher(root, ctx, mode) {
+  if (mode === 'satzbau') {
+    renderSatzbauLauncher(root, ctx, mode, DRILL_CONFIG[mode]);
+    return;
+  }
   root.onkeydown = null;
   ctx.cleanup = null;
   const cfg = DRILL_CONFIG[mode];
@@ -183,7 +193,9 @@ export function renderDrillLauncher(root, ctx, mode) {
           const dir = box.querySelector('#typeDir')?.value || 'ru_de';
           qs = buildQuestions('typing', used, Math.min(count, used.length), { showHints: getSettings().showHints, direction: dir });
         } else {
-          qs = buildQuestions(mode, used, Math.min(count, used.length), {});
+          qs = buildQuestions(mode, used, Math.min(count, used.length), {
+            withTraps: mode === 'build',
+          });
         }
         return qs;
       };
@@ -204,6 +216,7 @@ export function renderDrillLauncher(root, ctx, mode) {
           subtitle: cfg.subtitle,
           icon: cfg.icon,
           scheduleSrs: mode === 'quiz' || mode === 'typing' || mode === 'dictation',
+          retryBuildOnce: mode === 'build',
           timed: mode === 'sprint',
           seconds: 60,
           backLabel: 'К режиму',

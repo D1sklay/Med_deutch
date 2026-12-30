@@ -9,7 +9,10 @@ const stringArray = (value, max = 200) => Array.isArray(value)
 const FORBIDDEN_IDS = new Set(['__proto__', 'prototype', 'constructor']);
 const safeId = (value) => {
   const id = text(value, 300);
-  return id && !FORBIDDEN_IDS.has(id) ? id : '';
+  // Object.prototype тоже имеет собственные имена (toString, valueOf и др.).
+  // Они не должны попадать в lookup по обычному объекту BY_ID.
+  const prototypeName = Object.prototype.hasOwnProperty.call(Object.prototype, id);
+  return id && !FORBIDDEN_IDS.has(id) && !prototypeName ? id : '';
 };
 
 const hint = (value) => {
@@ -19,6 +22,9 @@ const hint = (value) => {
     formula: text(value.formula, 2000),
     rule: text(value.rule, 5000),
   };
+  const verb = text(value.verb, 1000);
+  if (verb) clean.verb = verb;
+  if (Number.isInteger(value.verbIndex)) clean.verbIndex = value.verbIndex;
   return clean.title || clean.formula || clean.rule ? clean : null;
 };
 
@@ -72,9 +78,22 @@ export function sanitizeQuestion(raw) {
     // ответ пишется в журнал грамматики (addGrammarMistake), а верный — чистит его.
     ruleId: text(raw.ruleId, 200),
     ruleTitle: text(raw.ruleTitle, 500),
+    strictAnswer: raw.strictAnswer === true,
   };
   if (Array.isArray(raw.options)) clean.options = stringArray(raw.options, 20);
   if (Array.isArray(raw.tokens)) clean.tokens = stringArray(raw.tokens, 100);
+  if (Array.isArray(raw.distractorTokens)) clean.distractorTokens = stringArray(raw.distractorTokens, 20);
+  // Идентификатор нужен для того, чтобы повтор ошибки не путался с исходным
+  // вопросом после восстановления очереди. Старые сохранения просто получают
+  // идентификаторы при загрузке, их поля не требуются.
+  const questionId = safeId(raw.questionId);
+  const retryOf = safeId(raw.retryOf);
+  if (questionId) clean.questionId = questionId;
+  if (retryOf) clean.retryOf = retryOf;
+  if (raw.isRetry === true) clean.isRetry = true;
+  if (Number.isFinite(raw.retryCount) && raw.retryCount >= 0) clean.retryCount = Math.floor(raw.retryCount);
+  if (raw.retryScheduled === true) clean.retryScheduled = true;
+  if (raw.grammarHintLocked === true) clean.grammarHintLocked = true;
   const ruleHint = hint(raw.ruleHint);
   const grammarHint = hint(raw.grammarHint);
   if (ruleHint) clean.ruleHint = ruleHint;
@@ -95,7 +114,15 @@ export function serializeQuestions(questions) {
 
 /** Восстанавливает связь вопроса с карточкой из текущего корпуса. */
 export function restoreQuestions(questions, getEntry) {
-  return serializeQuestions(questions).map((question) => {
+  const source = Array.isArray(questions) ? questions.slice(0, 200) : [];
+  // safeId также отклоняет имена prototype. Не теряем исходный битый id при
+  // санитизации: иначе guard ниже не увидел бы его и оставил бы вопрос без
+  // карточки вместо того, чтобы удалить привязанную к несуществующей карточке.
+  const validSource = source.filter((raw) => {
+    if (!isObject(raw)) return true;
+    return [raw.entryId, raw.entry?.id].every((id) => !id || Boolean(safeId(id)));
+  });
+  return serializeQuestions(validSource).map((question) => {
     const id = question.entryId || question.entry?.id;
     const currentEntry = id && typeof getEntry === 'function' ? getEntry(id) : null;
     // Вопрос привязан к карточке, которой больше нет (своё слово удалили или
@@ -144,6 +171,7 @@ export function sanitizeSession(raw) {
     clean.answered = count(raw.answered);
     clean.mistakes = mistakes(raw.mistakes);
     clean.locked = Boolean(raw.locked);
+    clean.typedDraft = text(raw.typedDraft, 5000);
     // Ответ, который уже показан на экране: по нему после возврата
     // восстанавливается разбор, а не «пустой» вопрос без объяснения.
     if (isObject(raw.lastAnswer)) {
@@ -158,6 +186,7 @@ export function sanitizeSession(raw) {
       ? raw.buildEndings.slice(0, 200).map((item) => text(item, 32))
       : [];
     clean.scheduleSrs = Boolean(raw.scheduleSrs);
+    clean.retryBuildOnce = Boolean(raw.retryBuildOnce);
     clean.timed = Boolean(raw.timed);
     clean.seconds = Math.max(1, Math.min(3600, count(raw.seconds, 60)));
     clean.timeLeft = Math.max(0, Math.min(clean.seconds, count(raw.timeLeft, clean.seconds)));

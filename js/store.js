@@ -54,6 +54,9 @@ function defaults() {
       showHints: true,
       autoSpeak: true,
       beep: true,
+      sentenceLevel: 'normal',
+      sentenceStreak: 0,
+      sentenceTrack: 'alltag',
     },
     stats: {
       days: {},              // 'YYYY-MM-DD' -> { answers, correct, sessions }
@@ -302,6 +305,9 @@ function sanitizeState(parsed) {
     if (typeof ps.showHints === 'boolean') base.settings.showHints = ps.showHints;
     if (typeof ps.autoSpeak === 'boolean') base.settings.autoSpeak = ps.autoSpeak;
     if (typeof ps.beep === 'boolean') base.settings.beep = ps.beep;
+    if (['easy', 'normal', 'hard'].includes(ps.sentenceLevel)) base.settings.sentenceLevel = ps.sentenceLevel;
+    if (isFiniteNum(ps.sentenceStreak)) base.settings.sentenceStreak = Math.max(0, Math.min(5, Math.round(ps.sentenceStreak)));
+    if (['alltag', 'klinik', 'all'].includes(ps.sentenceTrack)) base.settings.sentenceTrack = ps.sentenceTrack;
   }
 
   // stats

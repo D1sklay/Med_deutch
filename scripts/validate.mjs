@@ -15,6 +15,9 @@ import { LESSONS } from '../js/data/lessons.js';
 import { DIALOGUES } from '../js/data/dialogues.js';
 import { TEXTS } from '../js/data/texts.js';
 import { GRAMMAR_RULES } from '../js/data/grammar.js';
+import { SATZBAU_FORMS, SATZBAU_MODALS, SATZBAU_OBJECTS, SATZBAU_VERBS, filterCompatibleObjects, getSatzbauObject } from '../js/data/satzbau.js';
+import { makeSatzbauQuestion } from '../js/satzbau.js';
+import { splitBuildText } from '../js/build.js';
 import { norm } from '../js/answer.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -195,6 +198,60 @@ for (const r of GRAMMAR_RULES) {
   }
 }
 
+// 5б. Curated Satzbau: фильтр объектов и все четыре преобразования должны быть
+// непротиворечивыми, а не просто не падать во время рендера.
+const satzbauObjectIds = new Set();
+for (const object of SATZBAU_OBJECTS) {
+  if (!object.id || satzbauObjectIds.has(object.id)) fail(`Satzbau: повторный или пустой object id ${object.id}`);
+  satzbauObjectIds.add(object.id);
+  if (!object.de || !object.negative || !object.ru) fail(`Satzbau: неполный объект ${object.id}`);
+  if (!['Akkusativ', 'Dativ'].includes(object.case)) fail(`Satzbau: неизвестный падеж у ${object.id}: ${object.case}`);
+}
+const satzbauVerbIds = new Set();
+let satzbauCount = 0;
+for (const verb of SATZBAU_VERBS) {
+  if (!verb.id || satzbauVerbIds.has(verb.id)) fail(`Satzbau: повторный или пустой verb id ${verb.id}`);
+  satzbauVerbIds.add(verb.id);
+  if (!verb.subject?.id || !verb.subject.de || !verb.subject.afterVerb || !verb.finite) {
+    fail(`Satzbau: неполные данные подлежащего/глагола ${verb.id}`);
+  }
+  if (filterCompatibleObjects(verb.id).length !== verb.objectIds.length) {
+    fail(`Satzbau: объектный фильтр не совпадает с objectIds у ${verb.id}`);
+  }
+  for (const objectId of verb.objectIds) {
+    const object = getSatzbauObject(objectId);
+    if (!object) {
+      fail(`Satzbau: битая ссылка ${verb.id} -> ${objectId}`);
+      continue;
+    }
+    for (const form of SATZBAU_FORMS) {
+      const question = makeSatzbauQuestion({ verbId: verb.id, objectId, form: form.id });
+      satzbauCount++;
+      if (!question?.answer || !question.tokens?.length || !question.grammarHint?.rule) {
+        fail(`Satzbau: пустой вопрос ${verb.id}/${objectId}/${form.id}`);
+        continue;
+      }
+      const parts = splitBuildText(question.answer);
+      const remaining = [...question.tokens];
+      for (const word of parts.words) {
+        const at = remaining.indexOf(word);
+        if (at < 0) fail(`Satzbau: правильная плитка ${word} потерялась в ${question.answer}`);
+        else remaining.splice(at, 1);
+      }
+    }
+  }
+}
+for (const modal of SATZBAU_MODALS) {
+  for (const verb of SATZBAU_VERBS) {
+    if (!modal.forms[verb.subject.id]) fail(`Satzbau: у ${modal.id} нет формы для ${verb.subject.id}`);
+  }
+}
+for (const object of SATZBAU_OBJECTS) {
+  if (!SATZBAU_VERBS.some((verb) => verb.objectIds.includes(object.id))) {
+    fail(`Satzbau: объект ${object.id} ни к одному глаголу не привязан`);
+  }
+}
+
 // 6. Источники корпуса: у w()/p() шестой аргумент — либо строка-тип/подсказка,
 // либо объект настроек, и тогда седьмого аргумента быть не должно: helpers.js
 // молча игнорирует хвостовую подсказку, и она теряется (так пропали подсказки
@@ -230,3 +287,4 @@ console.log(`  Уроки:      ${LESSONS.length} (A0: ${LESSONS.filter((l) => l
 console.log(`  Диалоги:    ${DIALOGUES.length} (${DIALOGUES.reduce((s, d) => s + d.lines.length, 0)} реплик)`);
 console.log(`  Тексты:     ${TEXTS.length}`);
 console.log(`  Грамматика: ${GRAMMAR_RULES.length} правил (${genCount} сгенерированных вопросов проверено)`);
+console.log(`  Satzbau:    ${SATZBAU_VERBS.length} глаголов, ${SATZBAU_OBJECTS.length} объектов (${satzbauCount} вопросов проверено)`);

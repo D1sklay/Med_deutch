@@ -66,12 +66,44 @@ const fillEndings = (value = 'e') => {
 };
 
 console.log('1. Все разделы навигации');
-const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','build',
+const MODES = ['home','lessons','cards','dictionary','reading','quiz','typing','sentences','tenses',
   'dictation','article','plural','numbers','grammar','mistakes','sprint','shadow','dialogues','settings'];
 for (const mode of MODES) await check(`раздел ${mode}`, () => go(mode));
 
+await check('тренировка времён: ручной ввод, строгая проверка и восстановление черновика', async () => {
+  const store = await import('../js/store.js');
+  go('tenses');
+  assert.ok(view.querySelector('[data-tense="mixed"]'), 'нет выбора смешанной тренировки');
+  assert.ok(view.querySelector('[data-tense="plusquamperfekt"]'), 'нет Plusquamperfekt');
+  click('#startTensesBtn');
+  assert.ok(view.querySelector('#answerInput'), 'нет поля ручного ввода');
+  assert.equal(view.querySelector('#tokens'), null, 'в режиме времён остались плитки');
+  assert.ok(view.querySelector('#qCard')?.textContent.includes('Составьте предложение в'), 'нет инструкции преобразования времени');
+  const session = store.getActiveSession('drill:tenses');
+  const answer = session?.questions?.[session.idx]?.answer;
+  assert.ok(answer, 'не сохранился ответ активного задания');
+  const input = view.querySelector('#answerInput');
+  input.value = answer.toLocaleLowerCase('de').replace(/[.,!?;:]$/, '');
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.ok'), 'правильное предложение не принято');
+  assert.ok(view.querySelector('[data-grammar-hint]'), 'после ответа нет объяснения времени');
+  assert.match(view.querySelector('[data-grammar-hint]').textContent, /Почему здесь/);
+  click('#nextBtn');
+  assert.ok(view.querySelector('#answerInput'), 'следующее задание не показано');
+  const draft = view.querySelector('#answerInput');
+  draft.value = 'Ich habe';
+  draft.dispatchEvent(new window.Event('input', { bubbles: true }));
+  go('home');
+  go('tenses');
+  click('#resumeTensesBtn');
+  assert.equal(view.querySelector('#answerInput')?.value, 'Ich habe', 'черновик не восстановился');
+  go('home');
+  store.clearActiveSession('drill:tenses');
+});
+
 console.log('2. Упражнения');
-for (const mode of ['quiz','typing','build','dictation','article','plural','numbers','sprint','mistakes']) {
+for (const mode of ['quiz','typing','sentences','dictation','article','plural','numbers','sprint','mistakes']) {
   await check(`раунд ${mode}`, () => {
     go(mode);
     click('#startBtn');
@@ -92,6 +124,107 @@ for (const mode of ['quiz','typing','build','dictation','article','plural','numb
     }
   });
 }
+
+await check('единый режим показывает одну настройку сложности и запускает раунд', async () => {
+  go('sentences');
+  assert.ok(view.querySelector('[data-level="easy"]'), 'нет уровня «Легко»');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'нет уровня «Обычно»');
+  assert.ok(view.querySelector('[data-level="hard"]'), 'нет уровня «Сложнее»');
+  assert.equal(view.querySelector('[data-level="normal"]').getAttribute('aria-pressed'), 'true');
+  click('[data-level="easy"]');
+  assert.equal(view.querySelector('[data-level="easy"]').getAttribute('aria-pressed'), 'true');
+  click('#startBtn');
+  assert.ok(view.querySelector('[data-ti]'), 'единый режим не запустил упражнение сборки');
+  assert.match(view.querySelector('.q-prompt')?.textContent || '', /Соберите/, 'неверный тип задания');
+  go('home');
+  const store = await import('../js/store.js');
+  store.clearActiveSession('drill:sentences');
+});
+
+await check('незавершённая старая тренировка переносится без потери позиции', async () => {
+  const store = await import('../js/store.js');
+
+  store.clearActiveSession('drill:sentences');
+  store.clearActiveSession('drill:build');
+  const question = {
+    kind: 'build', prompt: 'Соберите немецкую фразу из слов',
+    answer: 'Der Arzt untersucht den Patienten.',
+    tokens: ['den', 'Patienten', 'untersucht', 'Der', 'Arzt'],
+    explain: 'Врач осматривает пациента',
+  };
+  assert.equal(store.saveActiveSession('drill:build', {
+    kind: 'drill', mode: 'build', title: 'Сборка фразы', questions: [question],
+    idx: 0, correct: 0, answered: 0, locked: false,
+  }), true, 'не удалось сохранить тестовую старую сессию');
+  go('sentences');
+  assert.ok(view.querySelector('#resumeBtn'), 'старая сессия не предложена к продолжению');
+  assert.equal(store.getActiveSession('drill:build'), null, 'старая сессия не очищена после миграции');
+  assert.equal(store.getActiveSession('drill:sentences')?.mode, 'sentences');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('[data-ti]'), 'мигрированная тренировка не восстановилась');
+  go('home');
+  store.clearActiveSession('drill:sentences');
+});
+
+await check('старые адреса сборки и Satzbau перенаправляются в единый режим', () => {
+  go('build');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес build не перенаправлен');
+  go('satzbau');
+  assert.ok(view.querySelector('[data-level="normal"]'), 'старый адрес satzbau не перенаправлен');
+});
+
+await check('движок вызывает обработчик результата после показа итогов', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }),
+    toast: () => {},
+    getEntry: () => null,
+  }, {
+    mode: 'sentences-test', title: 'Проверка результата',
+    questions: [{ kind: 'choice', prompt: 'Тест', answer: 'ja', options: ['ja', 'nein'] }],
+    onFinish: (value) => { result = value; },
+  });
+  click('[data-opt="ja"]', host);
+  click('#nextBtn', host);
+  assert.equal(result?.acc, 100, 'обработчик не получил результат раунда');
+  assert.match(host.textContent, /итог/, 'итоговый экран не показан');
+  host.remove();
+});
+
+await check('сборка фразы не озвучивает правильный ответ до попытки и показывает разбор после ответа', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let autoSpeakCalls = 0;
+  const ctx = {
+    getSettings: () => ({ beep: false }),
+    toast: () => {},
+    getEntry: () => null,
+    autoSpeak: () => { autoSpeakCalls++; },
+    speak: () => {},
+  };
+  runDrill(host, ctx, {
+    mode: 'sentences-test',
+    title: 'Построение фраз',
+    questions: [{
+      kind: 'build',
+      prompt: 'Соберите предложение',
+      answer: 'Ich bin Arzt.',
+      tokens: ['Arzt', 'Ich', 'bin'],
+      speak: 'Ich bin Arzt.',
+    }],
+  });
+  assert.equal(autoSpeakCalls, 0, 'правильная фраза была озвучена до ответа');
+  for (const index of [1, 2, 0]) click(`[data-ti="${index}"]`, host);
+  click('#checkBtn', host);
+  assert.ok(host.querySelector('[data-grammar-hint]'), 'грамматический разбор не показан после правильного ответа');
+  assert.match(host.querySelector('[data-grammar-hint]').textContent, /V2/, 'разбор не объясняет позицию спрягаемого глагола');
+  ctx.cleanup?.();
+  host.remove();
+});
 
 await check('дашборд новичка предлагает четыре реальные темы', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
@@ -257,7 +390,9 @@ await check('сборка фразы: конечный знак отдельно
   assert.equal(host.querySelector('#slot [data-build-punctuation]')?.textContent, '?');
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильный сбор с отдельным знаком не засчитан');
-  assert.ok(spoken.includes(made.answer), 'озвучка не использует исходную фразу со знаком');
+  assert.equal(spoken.length, 0, 'правильный ответ озвучился автоматически до попытки');
+  assert.equal(host.querySelector('#feedbackSlot [data-speak]')?.dataset.speak, made.answer,
+    'ручное прослушивание правильной фразы после ответа потеряно');
   ctx.cleanup?.();
   host.remove();
 });
@@ -322,7 +457,7 @@ await check('сборка фразы: глагол ставится осново
   host.remove();
 });
 
-await check('сборка фразы: грамматическая подсказка только после ошибки', async () => {
+await check('сборка фразы: подсказка по кнопке и разбор после ошибки', async () => {
   const [{ runDrill }, { grammarHintFor }] = await Promise.all([
     import('../js/modes/drill.js'),
     import('../js/exercises.js'),
@@ -333,7 +468,8 @@ await check('сборка фразы: грамматическая подска�
   assert.equal(longQuestion.verb, 'dauert');
   assert.equal(longQuestion.verbIndex, 2, 'глагол после расширенной вопросительной фразы определён неверно');
   assert.doesNotMatch(longQuestion.rule, /глагол — на 2-м месте/);
-  assert.match(longQuestion.rule, /синтаксическую позицию определяют по группе/);
+  assert.match(longQuestion.rule, /вопросительная группа/);
+  assert.match(longQuestion.rule, /смысловые группы/);
   const unknownQuestion = grammarHintFor('Auf welcher Station liegt der Patient?');
   assert.equal(unknownQuestion.verb, undefined, 'нераспознанную конструкцию не следует выдавать за разобранную');
   assert.match(unknownQuestion.rule, /нераспознанной конструкции/);
@@ -348,7 +484,8 @@ await check('сборка фразы: грамматическая подска�
   const nounHint = grammarHintFor('Der Arzt untersucht den Patienten.', nounEntry);
   assert.equal(nounHint.verb, 'untersucht');
   assert.equal(nounHint.verbIndex, 2);
-  assert.match(nounHint.rule, /счёт слов здесь другой/);
+  assert.match(nounHint.rule, /единая подлежащая группа/);
+  assert.match(nounHint.rule, /V2/);
   for (const text of [
     'Der Verlauf nach dem Eingriff war unauffällig.',
     'Das Ziel der Therapie ist die Stabilisierung des Blutdrucks.',
@@ -378,6 +515,16 @@ await check('сборка фразы: грамматическая подска�
     autoSpeak: () => false, speak: () => true, toast: () => {}, getEntry: () => null,
   }, { mode: 'build', title: 'Сборка фразы', questions });
 
+  const preHintBox = host.querySelector('#buildHintBox');
+  assert.ok(preHintBox, 'нет контейнера подсказки сборки');
+  assert.equal(preHintBox.hidden, true, 'подсказка раскрылась без запроса');
+  assert.equal(host.querySelector('#buildGrammarHint'), null, 'автоподсказка появилась до ответа');
+  host.querySelector('#buildHintBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(preHintBox.hidden, false, 'кнопка не открыла подсказку');
+  assert.ok(host.querySelector('#buildHintContent'), 'в подсказке нет правила');
+  host.querySelector('#buildHintBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(preHintBox.hidden, true, 'повторный клик не закрыл подсказку');
+
   const chooseAll = () => {
     for (const token of [...host.querySelectorAll('#tokens [data-ti]')]) {
       token.dispatchEvent(new window.Event('click', { bubbles: true }));
@@ -397,9 +544,11 @@ await check('сборка фразы: грамматическая подска�
   const wrongHint = feedback.querySelector('#buildGrammarHint');
   assert.ok(wrongHint, 'после ошибки нет грамматической подсказки');
   assert.equal(wrongHint.querySelector('.rule-hint__formula').textContent, 'Ich → verstehe → nicht');
-  assert.match(wrongHint.textContent, /Ich — подлежащее/);
-  assert.match(wrongHint.textContent, /2-е место/);
-  assert.match(wrongHint.textContent, /nicht.*отрицает глагол/);
+  assert.match(wrongHint.textContent, /«Ich» — подлежащее/);
+  assert.match(wrongHint.textContent, /V2/);
+  assert.match(wrongHint.textContent, /nicht.*отрицает действие/);
+  assert.match(feedback.textContent, /Порядок слов:/, 'нет пояснения о переставленных словах');
+  assert.match(feedback.textContent, /data-build-score|Позиций верно:/, 'нет обратной связи по оценке позиций');
   const highlighted = wrongHint.querySelectorAll('[data-grammar-verb]');
   assert.equal(highlighted.length, 2, 'не подсвечены обозначение и сам глагол');
   assert.equal(highlighted[0].textContent, 'verstehe');
@@ -412,8 +561,164 @@ await check('сборка фразы: грамматическая подска�
   typeEndings();
   host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильная сборка не засчитана');
-  assert.equal(host.querySelector('#buildGrammarHint'), null, 'подсказка показалась после правильного ответа');
+  assert.ok(host.querySelector('#buildGrammarHint'), 'после правильного ответа нет грамматического разбора');
   host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.remove();
+});
+
+await check('сборка: ошибка возвращается один раз без изменения первой оценки', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const makeQuestion = () => ({
+    kind: 'build', prompt: 'Соберите фразу', answer: 'Hallo Welt',
+    tokens: ['Welt', 'falsch', 'Hallo'], distractorTokens: ['falsch'],
+  });
+  const runScenario = (retryCorrect) => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    let result = null;
+    const ctx = {
+      getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+      toast: () => {}, getEntry: () => null,
+    };
+    runDrill(host, ctx, {
+      mode: 'build', title: 'Повтор', persist: false, retryBuildOnce: true,
+      questions: [makeQuestion()], onFinish: (value) => { result = value; },
+    });
+    const press = (text) => {
+      const button = [...host.querySelectorAll('#tokens [data-ti]')]
+        .find((item) => !item.classList.contains('used') && item.textContent === text);
+      assert.ok(button, `нет плитки ${text}`);
+      button.dispatchEvent(new window.Event('click', { bubbles: true }));
+    };
+    const check = () => host.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+    const next = () => host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+    // Первая попытка намеренно содержит лишнюю плитку.
+    press('falsch'); press('Hallo'); press('Welt'); check();
+    assert.ok(host.querySelector('#feedbackSlot .feedback.bad'));
+    next();
+    assert.match(host.textContent, /Повтор ошибки/, 'ошибка не вернулась');
+    if (retryCorrect) {
+      press('Hallo'); press('Welt'); check();
+      assert.ok(host.querySelector('#feedbackSlot .feedback.ok'), 'правильный повтор не распознан');
+    } else {
+      press('falsch'); press('Hallo'); press('Welt'); check();
+      assert.ok(host.querySelector('#feedbackSlot .feedback.bad'));
+    }
+    next();
+    assert.ok(result, 'раунд не завершился после одного повтора');
+    assert.equal(result.correct, 0, 'повтор увеличил число верных первых попыток');
+    assert.equal(result.answered, 1, 'повтор изменил число оценённых попыток');
+    assert.equal(result.mistakes.length, 1, 'повтор продублировал ошибку');
+    ctx.cleanup?.();
+    host.remove();
+  };
+  runScenario(true);
+  runScenario(false);
+});
+
+await check('повтор сборки восстанавливается без дублирования оценки', async () => {
+  const [{ runDrill }, store] = await Promise.all([
+    import('../js/modes/drill.js'), import('../js/store.js'),
+  ]);
+  store.resetAll();
+  const sessionKey = 'test:retry-resume';
+  const question = {
+    kind: 'build', prompt: 'Соберите фразу', answer: 'Hallo Welt',
+    tokens: ['Welt', 'falsch', 'Hallo'], distractorTokens: ['falsch'],
+  };
+  const makeCtx = () => ({
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null,
+  });
+  const firstHost = document.createElement('div');
+  document.body.appendChild(firstHost);
+  const firstCtx = makeCtx();
+  runDrill(firstHost, firstCtx, {
+    mode: 'build', title: 'Повтор', sessionKey, retryBuildOnce: true, questions: [question],
+  });
+  const press = (host, text) => {
+    const button = [...host.querySelectorAll('#tokens [data-ti]')]
+      .find((item) => !item.classList.contains('used') && item.textContent === text);
+    assert.ok(button, `нет плитки ${text}`);
+    button.dispatchEvent(new window.Event('click', { bubbles: true }));
+  };
+  press(firstHost, 'falsch'); press(firstHost, 'Hallo'); press(firstHost, 'Welt');
+  firstHost.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const saved = store.getActiveSession(sessionKey);
+  assert.equal(saved.answered, 1);
+  assert.equal(saved.questions.length, 2, 'после ошибки не добавлен один повтор');
+  assert.equal(saved.questions[1].isRetry, true);
+  assert.equal(saved.retryBuildOnce, true);
+  firstCtx.cleanup?.();
+  firstHost.remove();
+
+  const resumedHost = document.createElement('div');
+  document.body.appendChild(resumedHost);
+  let result = null;
+  runDrill(resumedHost, makeCtx(), {
+    mode: 'build', title: 'Повтор', sessionKey, retryBuildOnce: true, resume: true, questions: [],
+    onFinish: (value) => { result = value; },
+  });
+  assert.ok(resumedHost.querySelector('#feedbackSlot .feedback'), 'разбор первой попытки не восстановлен');
+  assert.equal(store.getActiveSession(sessionKey).answered, 1, 'resume посчитал ответ дважды');
+  resumedHost.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.match(resumedHost.textContent, /Повтор ошибки/);
+  press(resumedHost, 'Hallo'); press(resumedHost, 'Welt');
+  resumedHost.querySelector('#checkBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  resumedHost.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(result, 'восстановленный раунд не завершился');
+  assert.equal(result.correct, 0);
+  assert.equal(result.answered, 1);
+  assert.equal(store.getActiveSession(sessionKey), null, 'завершённая сессия не очищена');
+  store.resetAll();
+  resumedHost.remove();
+});
+
+await check('timed ошибка сохраняет прежний список ошибок', async () => {
+  const { runDrill } = await import('../js/modes/drill.js');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null,
+  }, {
+    mode: 'sprint', title: 'Спринт', timed: true, seconds: 60, persist: false,
+    questions: [{ kind: 'choice', prompt: 'Выберите ответ', options: ['а', 'б'], answer: 'а' }],
+    onFinish: (value) => { result = value; },
+  });
+  host.querySelector('[data-opt="б"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(host.querySelector('#feedbackSlot .feedback.bad'));
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(result?.mistakes.length, 1, 'timed ошибка потерялась из списка');
+  host.remove();
+});
+
+await check('repeatUntilCorrect урока сохраняет оценку повторов', async () => {
+  const [{ runDrill }, store] = await Promise.all([
+    import('../js/modes/drill.js'), import('../js/store.js'),
+  ]);
+  store.resetAll();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null,
+  }, {
+    mode: 'lessons', title: 'Контроль', repeatUntilCorrect: true, persist: false,
+    questions: [{ kind: 'choice', prompt: 'Выберите ответ', options: ['а', 'б'], answer: 'а' }],
+    onFinish: (value) => { result = value; },
+  });
+  host.querySelector('[data-opt="б"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.querySelector('[data-opt="а"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  host.querySelector('#nextBtn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(result?.correct, 1);
+  assert.equal(result?.answered, 2, 'повтор урока больше не считается отдельной попыткой');
+  assert.equal(result?.acc, 50);
+  assert.equal(result?.mistakes.length, 1);
+  store.resetAll();
   host.remove();
 });
 

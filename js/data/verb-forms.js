@@ -29,6 +29,7 @@ add('müssen', ['muss', 'musst', 'muss', 'müssen', 'müsst', 'müssen'], past('
 add('dürfen', ['darf', 'darfst', 'darf', 'dürfen', 'dürft', 'dürfen'], past('durfte', 'durften'), 'gedurft');
 add('sollen', ['soll', 'sollst', 'soll', 'sollen', 'sollt', 'sollen'], past('sollte', 'sollten'), 'gesollt');
 add('wollen', ['will', 'willst', 'will', 'wollen', 'wollt', 'wollen'], past('wollte', 'wollten'), 'gewollt');
+add('mögen', ['möchte', 'möchtest', 'möchte', 'möchten', 'möchtet', 'möchten'], past('mochte', 'mochten', 'mochtest', 'mochtet'), 'gemocht');
 add('wissen', ['weiß', 'weißt', 'weiß', 'wissen', 'wisst', 'wissen'], past('wusste', 'wussten'), 'gewusst');
 // Имперсональный глагол: используются только формы es.
 add('geschehen', [null, null, 'geschieht', null, null, null], [null, null, 'geschah', null, null, null], 'geschehen', 'sein', 'Только форма es: es geschieht / es geschah.');
