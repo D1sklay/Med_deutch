@@ -948,6 +948,107 @@ await check('урок: контроль без подсказок повторя
   assert.ok(store.isDone('doneLessons', lesson.id), 'урок не отмечен пройденным');
 });
 
+await check('словарь: импорт списка слов из вставленного текста', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('dictionary');
+  assert.ok(view.querySelector('#toggleImport'), 'нет кнопки импорта списка');
+  click('#toggleImport');
+  const area = view.querySelector('#importData');
+  assert.ok(area, 'нет поля для вставки данных');
+  const TAB = String.fromCharCode(9), NL = String.fromCharCode(10);
+  const line = (de, ru) => de + TAB + ru;
+  area.value = [line('der Übergabezettel', 'лист передачи смены'), line('Ich vertrage keine Nüsse', 'я не переношу орехи'), line('der Befund', 'результат обследования')].join(NL);
+  area.dispatchEvent(new window.Event('input', { bubbles: true }));
+  // «der Befund» уже есть в корпусе — он не должен попасть в предпросмотр.
+  assert.equal(view.querySelector('#importCount').textContent, '2 карточки', 'предпросмотр считает неверно');
+  assert.ok(view.querySelector('#importPreview').textContent.includes('der Übergabezettel'), 'в предпросмотре нет слова');
+  assert.match(view.querySelector('#importSummary').textContent, /уже есть в словаре: 1/);
+  assert.equal(view.querySelector('#importRun').textContent, 'Импортировать (2)');
+  click('#importRun');
+  const custom = store.getState().custom;
+  assert.equal(custom.length, 2, 'импортировались не все карточки');
+  const noun = custom.find((e) => e.de === 'der Übergabezettel');
+  assert.ok(noun, 'существительное потерялось');
+  assert.equal(noun.article, 'der');
+  assert.equal(noun.stem, 'Übergabezettel');
+  assert.equal(noun.type, 'noun');
+  assert.equal(noun.topic, 'alltag_kommunikation', 'тема по умолчанию не применилась');
+  assert.equal(noun.level, 'A1');
+  const phrase = custom.find((e) => e.de === 'Ich vertrage keine Nüsse');
+  assert.equal(phrase.type, 'phrase');
+  assert.equal(phrase.ru, 'я не переношу орехи');
+
+  // Повторный импорт тех же строк не должен плодить дубли.
+  const area2 = view.querySelector('#importData');
+  assert.ok(area2, 'после импорта блок закрылся');
+  area2.value = [line('der Übergabezettel', 'лист передачи смены'), line('die Nachtdienstliste', 'список ночных смен')].join(NL);
+  area2.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(view.querySelector('#importCount').textContent, '1 карточка');
+  assert.match(view.querySelector('#importSummary').textContent, /уже есть в словаре: 1/);
+  click('#importRun');
+  assert.equal(store.getState().custom.length, 3, 'дубль добавился повторно');
+
+  // Свои разделители: точка с запятой между карточками, двоеточие внутри.
+  const pickRadio = (selector) => {
+    const el = view.querySelector(selector);
+    assert.ok(el, `нет переключателя ${selector}`);
+    // linkedom не снимает отметку с соседей по group — делаем это вручную.
+    view.querySelectorAll(`input[name="${el.name}"]`).forEach((input) => { input.checked = input === el; });
+    el.dispatchEvent(new window.Event('change', { bubbles: true }));
+    return el;
+  };
+  pickRadio('input[name="cardSep"][value="custom"]');
+  const cardInput = view.querySelector('#cardSepCustom');
+  cardInput.value = ' | ';
+  cardInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  pickRadio('input[name="termSep"][value="custom"]');
+  const termInput = view.querySelector('#termSepCustom');
+  termInput.value = ':';
+  termInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const area3 = view.querySelector('#importData');
+  area3.value = 'das Pflasterpäckchen: упаковка пластырей | das Wartezimmerfenster: окно в зале ожидания';
+  area3.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(view.querySelector('#importCount').textContent, '2 карточки', 'свои разделители не применились');
+  click('#importRun');
+  const afterCustom = store.getState().custom;
+  assert.equal(afterCustom.length, 5);
+  assert.ok(afterCustom.some((e) => e.de === 'das Pflasterpäckchen' && e.article === 'das'));
+  assert.ok(afterCustom.some((e) => e.de === 'das Wartezimmerfenster' && e.stem === 'Wartezimmerfenster'));
+  store.resetAll();
+  go('home');
+});
+
+await check('словарь: импорт сразу в избранное', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('dictionary');
+  click('#toggleImport');
+  const area = view.querySelector('#importData');
+  const TAB = String.fromCharCode(9), NL = String.fromCharCode(10);
+  area.value = ['der Übergabezettel' + TAB + 'лист передачи смены', 'die Nachtdienstliste' + TAB + 'список ночных смен'].join(NL);
+  area.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.match(view.querySelector('#importFav').textContent, /избранное \(2\)/, 'кнопка избранного не показывает количество');
+  click('#importFav');
+  const custom = store.getState().custom;
+  assert.equal(custom.length, 2);
+  for (const entry of custom) {
+    assert.ok(store.isFavorite(entry.id), `карточка ${entry.de} не попала в избранное`);
+  }
+  // Фильтр «Избранные» в словаре показывает только что добавленное.
+  go('dictionary');
+  assert.ok(view.querySelector('select[data-filter="favorite"]'), 'в фильтрах нет выбора избранных');
+  setSelect('select[data-filter="favorite"]', 'favorites');
+  const favoritesList = view.querySelector('#resultsMount').textContent;
+  // Артикль и слово в карточке — отдельные элементы, поэтому ищем только основу.
+  assert.ok(favoritesList.includes('Übergabezettel'), 'избранные карточки не видны в фильтре');
+  assert.ok(favoritesList.includes('Nachtdienstliste'), 'вторая избранная карточка потерялась');
+  assert.equal(view.querySelector('#shownCounter').textContent, 'Показано 2 из 2', 'в фильтр избранных попало лишнее');
+  setSelect('select[data-filter="favorite"]', 'all');
+  store.resetAll();
+  go('home');
+});
+
 await check('диалоги: выбор реплики и разбор', () => {
   go('dialogues');
   click('.dlg-tile');
