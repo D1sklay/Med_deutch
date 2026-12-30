@@ -1,6 +1,6 @@
 import { reviewCard, summarize, isDue, isNewCard, newCardState } from '../srs.js';
 import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistake, getSettings, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
-import { esc, filtersHTML, bindFilters, currentEntries, deHTML, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, progressBar } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, currentEntries, deHTML, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, progressBar, favoriteBtnHTML, bindFavorites } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { selectPrioritizedEntries } from '../exercises.js';
 
@@ -175,7 +175,10 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
         `<span class="dot${qi === i ? ' now' : qi < i ? ' on' : ''}">${qi + 1}</span>`).join('')}</div>` : ''}
       ${progressBar((done / sessionMax) * 100)}
       <div class="card flashcard" id="flashcard">
-        <div class="card-face-label">${icon(toGerman ? 'keyboard' : 'reading')} ${toGerman ? 'ВСПОМНИТЕ ПО-НЕМЕЦКИ' : 'ВСПОМНИТЕ ПЕРЕВОД'}</div>
+        <div class="row between" style="align-items:flex-start;margin-bottom:18px">
+          <div class="card-face-label" style="margin-bottom:0">${icon(toGerman ? 'keyboard' : 'reading')} ${toGerman ? 'ВСПОМНИТЕ ПО-НЕМЕЦКИ' : 'ВСПОМНИТЕ ПЕРЕВОД'}</div>
+          ${favoriteBtnHTML(entry.id, { label: 'это слово' })}
+        </div>
         <div class="${toGerman ? 'card-front-ru' : 'word-de lg'}">${toGerman ? esc(front) : deHTML(entry)}</div>
         ${flipped ? `<div class="back" style="margin-top:18px;width:100%">${backHTML}</div>`
           : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · <span class="kbd">T</span> озвучка</div>`}
@@ -184,8 +187,10 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
       <div class="row small muted" style="justify-content:center;margin-top:14px"><span><span class="kbd">1</span>–<span class="kbd">4</span> оценка после открытия</span></div>
     </div>`;
     bindSpeak(root, ctx);
+    bindFavorites(root, ctx);
     root.querySelector('#flashcard').addEventListener('click', (e) => {
-      if (e.target.closest('[data-speak], [data-verb-forms]')) return;
+      // Звёздочка избранного живёт на карточке, но переворачивать её не должна.
+      if (e.target.closest('[data-speak], [data-verb-forms], [data-fav]')) return;
       flip();
     });
     root.querySelector('#flipBtn')?.addEventListener('click', flip);
@@ -197,6 +202,8 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
     const onKey = (e) => {
       if (e.repeat) return;
       const tag = document.activeElement?.tagName;
+      // Фокус на звёздочке: пробел и Enter должны нажимать её, а не переворачивать карточку.
+      if (document.activeElement?.dataset?.fav) return;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (tag === 'BUTTON' && !root.contains(document.activeElement)) return;
       const k = e.key;

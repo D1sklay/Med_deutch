@@ -2,7 +2,7 @@ import { allEntries, TOPICS, LEVELS } from '../data/index.js';
 import { icon } from '../ui/icons.js';
 import { getState, getCardState, addCustomCard, addCustomCards, deleteCustomCard, enrollCard, getLastSaveError, toggleFavorite, isFavorite } from '../store.js';
 import { isAnchored, formatSpan } from '../srs.js';
-import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries } from '../ui/common.js';
+import { esc, filtersHTML, bindFilters, deHTML, entryCardHTML, bindSpeak, currentEntries, favoriteBtnHTML } from '../ui/common.js';
 import { parseWordList, TERM_SEPARATORS, CARD_SEPARATORS } from '../word-import.js';
 
 export function renderDictionary(root, ctx) {
@@ -35,7 +35,7 @@ export function renderDictionary(root, ctx) {
     box.innerHTML = `
       <div class="row" style="margin-bottom:12px"><span class="pill" id="shownCounter">Показано ${shown.length} из ${all.length}</span></div>
       <div class="grid cols2">${shown.map((e) => `<div>
-        ${entryCardHTML(e, ctx, { showTopic: true, actions: `<button class="btn sm favorite-btn${isFavorite(e.id) ? ' active' : ''}" data-fav="${esc(e.id)}" aria-pressed="${isFavorite(e.id)}" title="${isFavorite(e.id) ? 'Убрать из избранного' : 'Добавить в избранное'}" aria-label="${isFavorite(e.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">★</button>${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
+        ${entryCardHTML(e, ctx, { showTopic: true, actions: `${favoriteBtnHTML(e.id)}${statusBadge(e.id)}${e.custom ? `<button class="btn sm danger" data-del="${esc(e.id)}" title="Удалить">✕</button>` : ''}<button class="btn sm" data-add="${esc(e.id)}" title="Отправить в повторение">${icon('plus', 'mini-ico')}</button>` })}
       </div>`).join('')}</div>
       ${all.length > shown.length ? `<div class="center" style="margin-top:20px"><button class="btn" id="moreBtn">Показать ещё 40</button></div>` : ''}`;
     bindSpeak(box, ctx);

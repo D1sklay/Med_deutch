@@ -1,5 +1,5 @@
 import { TOPICS, TRACKS, LEVELS, filterEntries, allEntries } from '../data/index.js';
-import { getState } from '../store.js';
+import { getState, isFavorite, toggleFavorite, getLastSaveError } from '../store.js';
 import { icon } from './icons.js';
 import { closeAllDropdowns, syncSelectEl } from './select.js';
 import { answerTextHTML, verbFormsButtonHTML } from '../verb-forms.js';
@@ -58,7 +58,53 @@ export function bindClickable(el, fn) {
   });
 }
 
-export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {}) {
+/**
+ * Кнопка-звёздочка для избранного. Нужна в разных местах — в словаре, на
+ * карточке повторения, в упражнениях и на шаге урока, — поэтому разметка
+ * живёт здесь, а обработчик подключает bindFavorites().
+ */
+export function favoriteBtnHTML(id, { label = '' } = {}) {
+  if (!id) return '';
+  const on = isFavorite(id);
+  const text = on ? 'Убрать из избранного' : 'Добавить в избранное';
+  const suffix = label ? ` · ${label}` : '';
+  return `<button class="btn sm favorite-btn${on ? ' active' : ''}" data-fav="${esc(id)}" aria-pressed="${on}" title="${text}${suffix}" aria-label="${text}${suffix}">★</button>`;
+}
+
+/**
+ * Включает звёздочки внутри root. Состояние обновляем у всех кнопок с тем же
+ * id: на экране их может быть несколько (подсказка перед вопросом и шапка).
+ * Клик не должен всплывать к родителям — карточка повторения по клику
+ * переворачивается, и звёздочка не должна её переворачивать.
+ */
+export function bindFavorites(root, ctx) {
+  root.querySelectorAll('[data-fav]').forEach((btn) => {
+    if (btn.dataset.favBound === '1') return;
+    btn.dataset.favBound = '1';
+    btn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const id = btn.dataset.fav;
+      if (!id) return;
+      toggleFavorite(id);
+      const on = isFavorite(id);
+      const text = on ? 'Убрать из избранного' : 'Добавить в избранное';
+      root.querySelectorAll('[data-fav]').forEach((other) => {
+        if (other.dataset.fav !== id) return;
+        other.classList.toggle('active', on);
+        other.setAttribute('aria-pressed', String(on));
+        other.setAttribute('title', text);
+        other.setAttribute('aria-label', text);
+      });
+      const failed = getLastSaveError();
+      ctx?.toast?.(failed
+        ? 'Избранное изменено, но браузер не сохранил данные'
+        : on ? 'Добавлено в избранное' : 'Убрано из избранного');
+    });
+  });
+}
+
+export function entryCardHTML(entry, ctx, { showTopic = true, actions = '', favorite = false } = {}) {
   const plural = entry.plural && entry.plural !== '-'
     ? `<div class="small muted">мн.: <span class="gender-die">die ${esc(entry.plural)}</span></div>` : '';
   const ex = entry.ex
@@ -71,7 +117,7 @@ export function entryCardHTML(entry, ctx, { showTopic = true, actions = '' } = {
         <div class="word-ru">${esc(entry.ru)}</div>
         ${plural}
       </div>
-      <div class="row">${speakBtn(entry.de, ctx)}${actions}</div>
+      <div class="row">${favorite ? favoriteBtnHTML(entry.id) : ''}${speakBtn(entry.de, ctx)}${actions}</div>
     </div>
     ${ex}${tip}
     ${showTopic ? `<div class="row tiny muted" style="margin-top:12px"><span class="pill">${esc(TOPICS[entry.topic]?.label || entry.topic)}</span><span class="pill">${esc(entry.level)}</span>${entry.custom ? '<span class="pill accent">моё</span>' : ''}</div>` : ''}

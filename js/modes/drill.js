@@ -3,7 +3,7 @@ import { checkPluralAnswer } from '../plural.js';
 import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
-import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML } from '../ui/common.js';
+import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML, favoriteBtnHTML, bindFavorites } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { serializeQuestions, restoreQuestions } from '../session.js';
 import {
@@ -261,6 +261,16 @@ export function runDrill(root, ctx, cfg) {
     });
   }
 
+  /**
+   * Избранное доступно прямо в упражнении: id берём у вопроса, а если его нет
+   * (старые сохранённые сессии, снимок entry) — ищем слово в корпусе.
+   */
+  function favoriteEntryId() {
+    if (q?.entry?.id) return q.entry.id;
+    if (q?.entryId && ctx.getEntry?.(q.entryId)) return q.entryId;
+    return '';
+  }
+
   function show() {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
@@ -340,6 +350,7 @@ export function runDrill(root, ctx, cfg) {
       <div class="row between" style="margin-bottom:10px">
         <h1 class="page-head__title" style="font-size:20px">${icon(modeIcon, 'head-ico')}<span>${esc(title)}</span></h1>
         <div class="row">
+          ${favoriteBtnHTML(favoriteEntryId(), { label: 'это слово' })}
           ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill" aria-label="Вопрос ${idx + 1} из ${total}">${idx + 1} / ${total}</span>`}
           <span class="pill accent" aria-label="Верных ответов: ${correct}">${icon('check')} ${correct}</span>
         </div>
@@ -355,7 +366,7 @@ export function runDrill(root, ctx, cfg) {
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
         ${cfg.showEntryCard && q.entry ? `<div class="q-hint-card" style="margin-bottom:14px">
           <div class="small muted" style="margin-bottom:6px">Слово и пример — подсказка перед вопросом</div>
-          ${entryCardHTML(q.entry, ctx, { showTopic: false })}
+          ${entryCardHTML(q.entry, ctx, { showTopic: false, favorite: true })}
         </div>` : ''}
         ${q.isRetry ? '<div class="pill accent" style="margin-bottom:10px">Повтор ошибки · без переоценки</div>' : ''}
         <div class="q-prompt">${q.promptHTML || esc(q.prompt)}</div>
@@ -372,6 +383,14 @@ export function runDrill(root, ctx, cfg) {
       </div>
     </div>`;
     bindSpeak(root, ctx);
+    bindFavorites(root, ctx);
+    // После звёздочки возвращаем курсор в поле ответа: она не должна отнимать
+    // фокус у ввода, иначе следующий символ уходит «в никуда».
+    root.querySelectorAll('[data-fav]').forEach((btn) => btn.addEventListener('click', () => {
+      if (locked) return;
+      const field = root.querySelector('#answerInput');
+      if (field && !field.disabled && !('ontouchstart' in window)) field.focus();
+    }));
     if (q.kind === 'build') renderSlot();
 
     if (q.speak && q.kind !== 'build') {
