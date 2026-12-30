@@ -41,6 +41,7 @@ const { answerTextHTML } = await import('../js/verb-forms.js');
 const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
 const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
+const { parseWordList, TERM_SEPARATORS, CARD_SEPARATORS, splitArticle } = await import('../js/word-import.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
 const { DIALOGUES } = await import('../js/data/dialogues.js');
 const { LEGACY_ID_MAP } = await import('../js/data/helpers.js');
@@ -1161,6 +1162,57 @@ test('в окне strong verb показывается перевод wehtun', (
   assert.match(getVerbTranslation('geschehen'), /происходить/);
   assert.match(getVerbTranslation('schließen'), /закрывать/);
   assert.match(getVerbTranslation('heißen'), /называться/);
+});
+
+console.log('12. word-import.js — импорт списка слов в словарь');
+test('импорт: табуляция и перевод строки по умолчанию', () => {
+  const { rows, skipped, duplicates } = parseWordList('der Befund\tрезультат обследования\nIch habe Schmerzen\tУ меня боли\n');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(duplicates, []);
+  assert.equal(rows[0].de, 'der Befund');
+  assert.equal(rows[0].ru, 'результат обследования');
+  assert.equal(rows[0].article, 'der');
+  assert.equal(rows[0].stem, 'Befund');
+  assert.equal(rows[0].type, 'noun');
+  assert.equal(rows[1].de, 'Ich habe Schmerzen');
+  assert.equal(rows[1].type, 'phrase');
+  assert.equal(rows[1].article, '');
+});
+test('импорт: запятая между словом и переводом, точка с запятой между карточками', () => {
+  const { rows } = parseWordList('Hallo, привет; Tschüss, пока', { termSep: ',', cardSep: ';' });
+  assert.deepEqual(rows.map((r) => [r.de, r.ru, r.type]), [['Hallo', 'привет', 'word'], ['Tschüss', 'пока', 'word']]);
+});
+test('импорт: свои разделители, CRLF и лишние пробелы', () => {
+  const { rows } = parseWordList('  die Wunde  :  рана  \r\nder Zahn : зуб', { termSep: ':', cardSep: '\n' });
+  assert.equal(rows.length, 2);
+  assert.deepEqual([rows[0].de, rows[0].ru], ['die Wunde', 'рана']);
+  assert.equal(rows[1].article, 'der');
+  assert.equal(rows[1].stem, 'Zahn');
+});
+test('импорт: строки без разделителя, пустые части и повторы не превращаются в карточки', () => {
+  const { rows, skipped, duplicates } = parseWordList('nur ein Wort\nHallo\tпривет\nHallo\tпривет\n\tпусто');
+  assert.deepEqual(rows.map((r) => r.de), ['Hallo']);
+  assert.equal(skipped.length, 2, 'должны быть пропущены строка без разделителя и пустое слово');
+  assert.equal(duplicates.length, 1, 'повтор внутри списка должен отсекаться');
+  assert.match(skipped[0].reason, /нет разделителя/);
+});
+test('импорт: артикль распознаётся в любом регистре и не остаётся в основе', () => {
+  assert.deepEqual(splitArticle('Die Wohnung'), { article: 'die', stem: 'Wohnung' });
+  assert.deepEqual(splitArticle('der'), { article: '', stem: 'der' });
+  assert.deepEqual(splitArticle('befund'), { article: '', stem: 'befund' });
+  const { rows } = parseWordList('Das Bett\tкровать');
+  assert.deepEqual([rows[0].de, rows[0].article, rows[0].stem, rows[0].type], ['das Bett', 'das', 'Bett', 'noun']);
+});
+test('импорт: варианты разделителей для интерфейса описаны значениями', () => {
+  const term = Object.fromEntries(TERM_SEPARATORS.map((o) => [o.id, o.value]));
+  const card = Object.fromEntries(CARD_SEPARATORS.map((o) => [o.id, o.value]));
+  assert.equal(term.tab, '\t');
+  assert.equal(term.comma, ',');
+  assert.equal(card.newline, '\n');
+  assert.equal(card.semicolon, ';');
+  assert.equal(term.custom, '');
+  assert.equal(card.custom, '');
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

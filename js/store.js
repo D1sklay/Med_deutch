@@ -672,7 +672,8 @@ export function isDone(list, id) {
   return Array.isArray(state[list]) && state[list].includes(id);
 }
 
-export function addCustomCard({ de, ru, article = '', plural = '', type, track, level, topic, tip = '', ex = null }) {
+/** Собирает карточку своего слова, не трогая состояние: так батч-импорт делает один save(). */
+function makeCustomEntry({ de, ru, article = '', plural = '', type, track, level, topic, tip = '', ex = null }) {
   const rawDe = typeof de === 'string' ? de.trim() : '';
   const rawRu = typeof ru === 'string' ? ru.trim() : '';
   if (!rawDe || !rawRu) throw new Error('Нужны немецкое слово и русский перевод');
@@ -696,7 +697,7 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
   if (isPlainObject(ex) && typeof ex.de === 'string' && typeof ex.ru === 'string' && ex.de.trim() && ex.ru.trim()) {
     cleanEx = { de: ex.de.trim(), ru: ex.ru.trim() };
   }
-  const entry = {
+  return {
     id,
     de: cleanDe,
     ru: rawRu,
@@ -711,9 +712,45 @@ export function addCustomCard({ de, ru, article = '', plural = '', type, track, 
     ex: cleanEx,
     custom: true,
   };
+}
+
+export function addCustomCard(input) {
+  const entry = makeCustomEntry(input);
   state.custom.push(entry);
   save();
   return entry;
+}
+
+/**
+ * Добавляет несколько своих карточек за один проход и одно сохранение.
+ * `favorite: true` сразу помечает все добавленные карточки избранными —
+ * это кнопка «импортировать в избранное» в словаре.
+ */
+export function addCustomCards(inputs, { favorite = false } = {}) {
+  const added = [];
+  const rejected = [];
+  for (const input of Array.isArray(inputs) ? inputs : []) {
+    try {
+      const entry = makeCustomEntry(input || {});
+      state.custom.push(entry);
+      added.push(entry);
+    } catch (e) {
+      rejected.push({ input, reason: e && e.message ? e.message : 'не удалось добавить' });
+    }
+  }
+  if (!added.length) return { added, rejected };
+  if (favorite) {
+    state.favorites = Array.isArray(state.favorites) ? state.favorites : [];
+    for (const entry of added) {
+      const key = canonicalEntryId(entry.id);
+      if (key && !state.favorites.includes(key)) state.favorites.push(key);
+    }
+  }
+  save();
+  if (favorite) {
+    for (const entry of added) emit('dk:favorite-changed', { id: entry.id, favorite: true });
+  }
+  return { added, rejected };
 }
 
 /**
