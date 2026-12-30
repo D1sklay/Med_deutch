@@ -33,6 +33,7 @@ globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = te
 const { norm, levenshtein, checkAnswer, expectedVariants, shuffleDifferent, setKnownWords } = await import('../js/answer.js');
 const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summarize } = await import('../js/srs.js');
 const store = await import('../js/store.js');
+const common = await import('../js/ui/common.js');
 const audio = await import('../js/audio.js');
 const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
@@ -1624,6 +1625,37 @@ test('импорт: варианты разделителей для интер�
 });
 
 
+console.log('14. Звёздочка избранного в общих карточках (ui/common.js)');
+test('favoriteBtnHTML: без id кнопки нет, с id — состояние из избранного', () => {
+  assert.equal(common.favoriteBtnHTML(''), '');
+  assert.equal(common.favoriteBtnHTML(null), '');
+  const id = 'basis__sehr';
+  assert.equal(store.isFavorite(id), false);
+  const off = common.favoriteBtnHTML(id);
+  assert.ok(off.includes(`data-fav="${id}"`), 'в разметке нет id слова');
+  assert.ok(off.includes('aria-pressed="false"'), 'выключенная звёздочка помечена неверно');
+  assert.ok(!off.includes('active'), 'выключенная звёздочка подсвечена');
+  assert.ok(off.includes('Добавить в избранное'), 'нет подписи для скринридера');
+  store.toggleFavorite(id);
+  const on = common.favoriteBtnHTML(id);
+  assert.ok(on.includes('aria-pressed="true"'), 'избранное не отразилось в aria-pressed');
+  assert.ok(on.includes('favorite-btn active'), 'избранное не подсвечено');
+  assert.ok(on.includes('Убрать из избранного'), 'подпись не переключилась');
+  assert.ok(on.includes('это слово') === false);
+  assert.ok(common.favoriteBtnHTML(id, { label: 'это слово' }).includes('Убрать из избранного · это слово'), 'дополнительная подпись потерялась');
+  store.toggleFavorite(id);
+  assert.equal(store.isFavorite(id), false);
+});
+test('entryCardHTML: звёздочка появляется только по запросу', () => {
+  const entry = { id: 'basis__sehr', de: 'sehr', ru: 'очень', article: '', stem: '', type: 'word', level: 'A0', topic: 'basis' };
+  const plain = common.entryCardHTML(entry, {});
+  assert.ok(!plain.includes('data-fav'), 'звёздочка появилась там, где её не просили');
+  const withFav = common.entryCardHTML(entry, {}, { favorite: true });
+  assert.equal((withFav.match(/data-fav=/g) || []).length, 1, 'звёздочка должна быть ровно одна');
+  assert.ok(withFav.includes('data-fav="basis__sehr"'));
+  // speakBtn остаётся на месте: звёздочка его не вытесняет.
+  assert.ok(withFav.includes('data-speak'), 'кнопка озвучки потерялась');
+});
 console.log('13. Тренировка времён: направления, баланс, подсказки и их сохранение');
 test('тренировка времён: направления, баланс четырёх времён и корректные формы', () => {
   const all = buildTenseRound('all', 'mixed');
