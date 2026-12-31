@@ -172,6 +172,26 @@ export function sanitizeSession(raw) {
     clean.mistakes = mistakes(raw.mistakes);
     clean.locked = Boolean(raw.locked);
     clean.typedDraft = text(raw.typedDraft, 5000);
+    // Снимки ответов по questionId: по ним после возврата рисуются «кубики» с
+    // результатом и открывается разбор прошлых заданий.
+    clean.answers = {};
+    if (isObject(raw.answers)) {
+      for (const [id, value] of Object.entries(raw.answers).slice(0, 200)) {
+        const key = safeId(id);
+        if (!key || !isObject(value)) continue;
+        clean.answers[key] = {
+          typed: text(value.typed, 5000),
+          ok: value.ok === true,
+          usedIdx: Array.isArray(value.usedIdx)
+            ? value.usedIdx.slice(0, 200).map((item) => count(item, -1)).filter((item) => item >= 0)
+            : [],
+          endings: Array.isArray(value.endings) ? value.endings.slice(0, 200).map((item) => text(item, 32)) : [],
+        };
+      }
+    }
+    // -1 — обычный режим; иначе индекс задания, открытого для просмотра.
+    clean.reviewIdx = Number.isInteger(raw.reviewIdx) && raw.reviewIdx >= 0 && raw.reviewIdx < clean.questions.length
+      ? raw.reviewIdx : -1;
     // Ответ, который уже показан на экране: по нему после возврата
     // восстанавливается разбор, а не «пустой» вопрос без объяснения.
     if (isObject(raw.lastAnswer)) {
