@@ -469,12 +469,21 @@ export function runDrill(root, ctx, cfg) {
       });
       root.querySelector('#ruleHintBtn')?.addEventListener('click', toggleRuleHint);
       root.querySelector('#answerInput')?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !locked) submit(e.target.value);
+        if (e.key !== 'Enter') return;
+        // Без stopPropagation тот же Enter долетал до обработчика на document:
+        // он видел уже заблокированный вопрос и перелистывал его, не показав
+        // разбор. Теперь Enter только проверяет ответ.
+        e.preventDefault();
+        e.stopPropagation();
+        if (!locked) submit(e.target.value);
       });
     }
 
     setKeyHandler((e) => {
-      if (e.repeat) return;
+      if (e.repeat || e.defaultPrevented) return;
+      // Разметку могли заменить другим экраном: старый обработчик не должен
+      // перехватывать клавиши и мешать новому упражнению.
+      if (root.isConnected === false) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
@@ -555,7 +564,8 @@ export function runDrill(root, ctx, cfg) {
       inp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          submitBuild();
+          e.stopPropagation();
+          if (!locked) submitBuild();
         }
       });
     });
