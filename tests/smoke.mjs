@@ -2691,5 +2691,34 @@ await check('Service Worker обновляет кэш и уведомляет к
   assert.ok(wf.includes('branches: [main]') && wf.includes('npm ci') && wf.includes('npm run build') && wf.includes('npm test') && wf.includes('actions/deploy-pages'));
 });
 
+await check('упражнения: Enter в поле ответа проверяет ответ, а не перелистывает задание', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('typing');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  const prompt = () => view.querySelector('.q-prompt').textContent;
+  const first = prompt();
+  const input = view.querySelector('#answerInput');
+  assert.ok(input, 'нет поля ответа');
+  input.value = 'falsch';
+  const enter = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(enter, 'key', { value: 'Enter' });
+  input.dispatchEvent(enter);
+  // Тот же Enter раньше успевал и проверить, и перелистнуть вопрос: разбор
+  // мелькал на один кадр, а кубики и счётчик оставались без ответа.
+  assert.equal(prompt(), first, 'Enter перелистнул задание, не показав разбор');
+  assert.ok(view.querySelector('#feedbackSlot .feedback'), 'Enter не показал разбор ответа');
+  assert.ok(view.querySelector('#answerInput').disabled, 'после проверки поле ответа осталось активным');
+  assert.ok(view.querySelector('#nextBtn'), 'нет кнопки «Дальше»');
+  // Следующее нажатие Enter уже листает дальше.
+  const second = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(second, 'key', { value: 'Enter' });
+  document.dispatchEvent(second);
+  assert.notEqual(prompt(), first, 'Enter после разбора не перелистнул задание');
+  store.resetAll();
+  go('home');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);
