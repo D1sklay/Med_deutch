@@ -87,6 +87,39 @@ test('режим времён требует ручного ввода и стр
     typedDraft: 'Ich ha',
   });
   assert.equal(session.typedDraft, 'Ich ha', 'черновик не переживает сериализацию сессии');
+  // Снимки ответов и позиция просмотра: по ним после возврата рисуются кубики
+  // с результатом и открывается разбор прошлых заданий.
+  const withAnswers = sanitizeSession({
+    kind: 'drill', mode: 'quiz',
+    questions: [
+      { kind: 'type', answer: 'Haus', questionId: 'q1' },
+      { kind: 'build', prompt: 'Соберите', answer: 'Ich komme', tokens: ['Ich', 'komme'], questionId: 'q2' },
+    ],
+    idx: 2,
+    answers: {
+      q1: { typed: 'Haus', ok: true },
+      q2: { typed: 'Ich komme', ok: false, usedIdx: [0, 1], endings: ['', 'e'] },
+    },
+    reviewIdx: 1,
+  });
+  assert.deepEqual(withAnswers.answers.q1, { typed: 'Haus', ok: true, usedIdx: [], endings: [] });
+  assert.deepEqual(withAnswers.answers.q2, { typed: 'Ich komme', ok: false, usedIdx: [0, 1], endings: ['', 'e'] });
+  assert.equal(withAnswers.reviewIdx, 1, 'позиция просмотра не сохранилась');
+  const noAnswers = sanitizeSession({
+    kind: 'drill', mode: 'quiz', questions: [{ kind: 'type', answer: 'Haus', questionId: 'q1' }], idx: 1,
+  });
+  assert.deepEqual(noAnswers.answers, {}, 'пустые снимки должны быть объектом');
+  assert.equal(noAnswers.reviewIdx, -1, 'по умолчанию просмотр выключен');
+  const dirtyAnswers = sanitizeSession({
+    kind: 'drill', mode: 'quiz', questions: [{ kind: 'type', answer: 'Haus', questionId: 'q1' }],
+    // Вычисляемый ключ создаёт обычное свойство «__proto__» — его должен отсеять safeId.
+    answers: { ['__proto__']: { typed: 'x', ok: true }, q1: { typed: 'Haus', ok: true, usedIdx: [-5, 3, 'a'], endings: 5 } },
+    reviewIdx: 99,
+  });
+  assert.deepEqual(Object.keys(dirtyAnswers.answers), ['q1'], 'мусорные ключи попали в снимки');
+  assert.deepEqual(dirtyAnswers.answers.q1.usedIdx, [3], 'мусорные индексы плиток не отфильтрованы');
+  assert.deepEqual(dirtyAnswers.answers.q1.endings, [], 'не-массив окончаний должен стать пустым');
+  assert.equal(dirtyAnswers.reviewIdx, -1, 'позиция просмотра вне диапазона должна сбрасываться');
 
 });
 

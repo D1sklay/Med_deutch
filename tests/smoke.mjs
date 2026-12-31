@@ -3056,31 +3056,162 @@ await check('Service Worker обновляет кэш и уведомляет к
   assert.ok(wf.includes('branches: [main]') && wf.includes('npm ci') && wf.includes('npm run build') && wf.includes('npm test') && wf.includes('actions/deploy-pages'));
 });
 
-await check('упражнения: Enter в поле ответа проверяет ответ, а не перелистывает задание', async () => {
+await check('упражнения: Enter проверяет ответ, кубики отмечают верное и ошибочное', async () => {
+  const [{ runDrill }, store] = await Promise.all([
+    import('../js/modes/drill.js'), import('../js/store.js'),
+  ]);
+  store.resetAll();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  runDrill(host, {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null, go: () => {}, rerender: () => {}, startSession: () => {},
+  }, {
+    mode: 'quiz', title: 'Проверка', persist: false,
+    questions: [
+      { kind: 'choice', prompt: 'Первый вопрос', options: ['alpha', 'beta'], answer: 'alpha' },
+      { kind: 'choice', prompt: 'Второй вопрос', options: ['gamma', 'delta'], answer: 'gamma' },
+      { kind: 'type', prompt: 'Третий вопрос', answer: 'Haus' },
+    ],
+  });
+  const inHost = (sel) => {
+    const node = host.querySelector(sel);
+    assert.ok(node, `элемент не найден: ${sel}`);
+    return node;
+  };
+  const clickHost = (sel) => {
+    const node = inHost(sel);
+    node.dispatchEvent(new window.Event('click', { bubbles: true }));
+    return node;
+  };
+  const correctPill = () => inHost('[aria-label^="Верных ответов"]').textContent.trim();
+  const prompt = () => inHost('.q-prompt').textContent;
+
+  // Неверный ответ на первый вопрос: разбор и красный кубик.
+  clickHost('[data-opt="beta"]');
+  assert.ok(host.querySelector('#feedbackSlot .feedback'), 'после ответа не показан разбор');
+  let dots = [...host.querySelectorAll('.dot')];
+  assert.ok(dots[0].classList.contains('bad'), 'ошибочный ответ не отмечен красным кубиком');
+  assert.ok(!dots[1].classList.contains('ok'), 'соседний кубик покрашен без ответа');
+  clickHost('#nextBtn');
+
+  // Верный ответ на второй: зелёный кубик.
+  clickHost('[data-opt="gamma"]');
+  dots = [...host.querySelectorAll('.dot')];
+  assert.ok(dots[1].classList.contains('ok'), 'верный ответ не отмечен зелёным кубиком');
+  assert.ok(dots[0].classList.contains('bad'), 'первый кубик потерял ошибку');
+  assert.equal(correctPill(), '1', 'счётчик верных ответов считает неверно');
+  clickHost('#nextBtn');
+
+  // Третий вопрос — с вводом: отвечаем неверно и получаем красный кубик.
+  const third = prompt();
+  inHost('#answerInput').value = 'falsch';
+  clickHost('#checkBtn');
+  assert.equal(prompt(), third, 'проверка ответа перелистнула задание');
+  assert.ok(host.querySelector('#feedbackSlot .feedback'), 'после ответа не показан разбор');
+  assert.ok([...host.querySelectorAll('.dot')][2].classList.contains('bad'), 'третий кубик не покраснел');
+
+  // Кубик первого задания открывает разбор прошлого ответа.
+  clickHost('[data-jump="0"]');
+  assert.ok(host.querySelector('#reviewPill'), 'нет отметки, что задание открыто для просмотра');
+  assert.equal(prompt(), 'Первый вопрос');
+  const options = [...host.querySelectorAll('[data-opt]')];
+  assert.ok(options.length === 2 && options.every((b) => b.disabled), 'в просмотре можно отвечать повторно');
+  assert.ok(options[0].classList.contains('correct'), 'в просмотре не подсвечен правильный вариант');
+  assert.ok(options[1].classList.contains('wrong'), 'в просмотре не подсвечен выбранный неверный вариант');
+  assert.equal(correctPill(), '1', 'просмотр изменил счётчик верных ответов');
+
+  // Enter в просмотре листает разбор, а не очередь вопросов.
+  const enterReview = new window.Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(enterReview, 'key', { value: 'Enter' });
+  document.dispatchEvent(enterReview);
+  assert.equal(prompt(), 'Второй вопрос', 'Enter в просмотре не перелистнул разбор');
+  assert.ok(host.querySelector('#reviewPill'), 'просмотр закрылся сам');
+  assert.equal(correctPill(), '1', 'перелистывание разбора изменило счёт');
+
+  // «К текущему заданию» возвращает к рабочему вопросу с его разбором.
+  clickHost('#currentQBtn');
+  assert.equal(host.querySelector('#reviewPill'), null, 'просмотр не закрылся');
+  assert.equal(prompt(), 'Третий вопрос');
+  assert.ok(host.querySelector('#feedbackSlot .feedback'), 'текущее задание потеряло разбор');
+  store.resetAll();
+  host.remove();
+});
+
+await check('итог раунда: разбор всех ответов без переоценки', async () => {
+  const [{ runDrill }, store] = await Promise.all([
+    import('../js/modes/drill.js'), import('../js/store.js'),
+  ]);
+  store.resetAll();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let result = null;
+  runDrill(host, {
+    getSettings: () => ({ beep: false }), autoSpeak: () => false, speak: () => true,
+    toast: () => {}, getEntry: () => null, go: () => {}, rerender: () => {}, startSession: () => {},
+  }, {
+    mode: 'quiz', title: 'Итог', persist: false,
+    questions: [
+      { kind: 'choice', prompt: 'Первый вопрос', options: ['alpha', 'beta'], answer: 'alpha' },
+      { kind: 'choice', prompt: 'Второй вопрос', options: ['gamma', 'delta'], answer: 'gamma' },
+    ],
+    onFinish: (value) => { result = value; },
+  });
+  const clickHost = (sel) => {
+    const node = host.querySelector(sel);
+    assert.ok(node, `элемент не найден: ${sel}`);
+    node.dispatchEvent(new window.Event('click', { bubbles: true }));
+  };
+  clickHost('[data-opt="beta"]');
+  clickHost('#nextBtn');
+  clickHost('[data-opt="gamma"]');
+  clickHost('#nextBtn');
+  assert.ok(host.querySelector('#backBtn'), 'раунд не завершился');
+  assert.equal(result?.correct, 1);
+  assert.equal(result?.answered, 2);
+
+  clickHost('#reviewAllBtn');
+  assert.ok(host.querySelector('#reviewPill'), 'разбор ответов с итога не открылся');
+  assert.equal(host.querySelector('.q-prompt').textContent, 'Второй вопрос', 'разбор открылся не с последнего задания');
+  assert.equal(host.querySelector('#currentQBtn').textContent.trim(), 'К итогу', 'нет кнопки возврата к итогу');
+  clickHost('#prevQBtn');
+  assert.equal(host.querySelector('.q-prompt').textContent, 'Первый вопрос', 'не перешли к предыдущему ответу');
+  assert.ok([...host.querySelectorAll('[data-opt]')].some((b) => b.classList.contains('wrong')), 'в разборе не видно неверного ответа');
+  clickHost('#currentQBtn');
+  assert.ok(host.querySelector('#backBtn'), 'возврат к итогу не сработал');
+  assert.equal(result?.correct, 1, 'разбор ответов переоценил результат');
+  assert.equal(result?.answered, 2);
+  store.resetAll();
+  host.remove();
+});
+
+await check('просмотр прошлого задания переживает уход из раздела', async () => {
   const store = await import(path.join(ROOT, 'js/store.js'));
   store.resetAll();
   go('typing');
   click('[data-filter-reset]');
   click('#startBtn');
-  const prompt = () => view.querySelector('.q-prompt').textContent;
-  const first = prompt();
-  const input = view.querySelector('#answerInput');
-  assert.ok(input, 'нет поля ответа');
-  input.value = 'falsch';
-  const enter = new window.Event('keydown', { bubbles: true, cancelable: true });
-  Object.defineProperty(enter, 'key', { value: 'Enter' });
-  input.dispatchEvent(enter);
-  // Тот же Enter раньше успевал и проверить, и перелистнуть вопрос: разбор
-  // мелькал на один кадр, а кубики и счётчик оставались без ответа.
-  assert.equal(prompt(), first, 'Enter перелистнул задание, не показав разбор');
-  assert.ok(view.querySelector('#feedbackSlot .feedback'), 'Enter не показал разбор ответа');
-  assert.ok(view.querySelector('#answerInput').disabled, 'после проверки поле ответа осталось активным');
-  assert.ok(view.querySelector('#nextBtn'), 'нет кнопки «Дальше»');
-  // Следующее нажатие Enter уже листает дальше.
-  const second = new window.Event('keydown', { bubbles: true, cancelable: true });
-  Object.defineProperty(second, 'key', { value: 'Enter' });
-  document.dispatchEvent(second);
-  assert.notEqual(prompt(), first, 'Enter после разбора не перелистнул задание');
+  const typeWrong = () => {
+    const input = view.querySelector('#answerInput');
+    input.value = 'falsch';
+    const enter = new window.Event('keydown', { bubbles: true, cancelable: true });
+    Object.defineProperty(enter, 'key', { value: 'Enter' });
+    input.dispatchEvent(enter);
+  };
+  typeWrong();
+  click('#nextBtn');
+  typeWrong();
+  click('#nextBtn');
+  click('[data-jump="0"]');
+  assert.ok(view.querySelector('#reviewPill'), 'просмотр не открылся');
+  const saved = store.getActiveSession('drill:typing');
+  assert.equal(saved?.reviewIdx, 0, 'позиция просмотра не сохранилась');
+  go('home');
+  go('typing');
+  click('#resumeBtn');
+  assert.ok(view.querySelector('#reviewPill'), 'после возврата просмотр потерялся');
+  assert.ok(view.querySelector('#answerInput')?.disabled, 'в просмотре поле ответа снова активно');
+  assert.ok([...view.querySelectorAll('.dot')].slice(0, 2).every((d) => d.classList.contains('bad')), 'кубики потеряли отметки об ошибках');
   store.resetAll();
   go('home');
 });
