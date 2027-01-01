@@ -3549,12 +3549,24 @@ await check('настройки: чекбоксы быстрого доступ�
   go('home');
 });
 
-await check('узкие экраны: строки «Продолжить занятие» переносятся, а не растягивают экран', async () => {
+await check('узкие экраны: строка «Продолжить занятие» — заголовок на всю ширину, без растягивания', async () => {
   const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
   const row = css.match(/\n\.list-row\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(row, /flex-wrap:\s*wrap/, 'у .list-row нет переноса flex-элементов на узких экранах');
   const pill = css.match(/\.list-row \.pill\s*\{([^}]*)\}/)?.[1] || '';
   assert.match(pill, /white-space:\s*normal/, 'пилюля режима в строке не может сжиматься и переноситься');
+  const main = css.match(/\.list-row__main\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(main, /min-width:\s*0/, 'основной блок строки должен сжиматься на широких экранах');
+  assert.match(css, /\.list-row__main\s*\{[^}]*flex:\s*1 1 100%/, 'на узких экранах заголовок должен занимать всю ширину строки');
+  assert.match(css, /\.list-row \[data-resume\]\s*\{[^}]*order:\s*4/, 'кнопка продолжения должна уходить на отдельную строку');
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.saveActiveSession('reading', { kind: 'reading', mode: 'reading', title: 'Мой текст', entityId: 'mytext_x1', qi: 0, total: 3, qCorrect: 0, showTranslation: false, qAnswered: false, qPicked: null });
+  go('home');
+  assert.ok(view.querySelector('.list-row__main'), 'нет основного блока строки продолжения');
+  assert.ok(view.querySelector('[data-resume]'), 'нет кнопки продолжения занятия');
+  store.resetAll();
+  go('home');
 });
 
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
