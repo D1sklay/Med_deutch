@@ -439,6 +439,37 @@ select:focus, input:focus, textarea:focus {
 .filters > input { min-width: 190px; flex: 1; }
 .filters select, .filters .btn.sm { border-radius: var(--r-full); }
 
+/* Переключатель «Только избранное»: нативный checkbox с ролью switch —
+   с клавиатуры работает пробелом, а ползунок рисуем сами. */
+.fav-toggle {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 9px;
+  min-height: 40px; padding: 2px 4px;
+  cursor: pointer; user-select: none;
+  font-size: 14px; color: var(--muted);
+}
+.fav-toggle input {
+  position: absolute; top: 0; left: 0;
+  width: 1px; height: 1px; margin: 0; padding: 0;
+  opacity: 0; border: 0; background: transparent;
+}
+.fav-toggle__track {
+  flex: none; width: 44px; height: 24px; border-radius: var(--r-full);
+  background: var(--surface-3); border: 1px solid var(--line-strong);
+  position: relative;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+.fav-toggle__track::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--text-2);
+  transition: transform .18s ease, background-color .18s ease;
+}
+.fav-toggle input:checked + .fav-toggle__track { background: var(--accent); border-color: var(--accent); }
+.fav-toggle input:checked + .fav-toggle__track::after { transform: translateX(20px); background: var(--accent-ink); }
+.fav-toggle input:focus-visible + .fav-toggle__track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fav-toggle input:checked ~ .fav-toggle__label { color: var(--text); }
+
 .stat-num {
   font: 700 29px/1.1 var(--font-mono); font-variant-numeric: tabular-nums;
   letter-spacing: -.03em;

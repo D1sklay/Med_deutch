@@ -840,6 +840,12 @@ const setSelect = (sel, value) => {
   Object.defineProperty(node, 'value', { value, configurable: true });
   node.dispatchEvent(new window.Event('change', { bubbles: true }));
 };
+const setToggle = (sel, on) => {
+  const node = view.querySelector(sel);
+  assert.ok(node, `переключатель не найден: ${sel}`);
+  Object.defineProperty(node, 'checked', { value: on, configurable: true });
+  node.dispatchEvent(new window.Event('change', { bubbles: true }));
+};
 await check('RU→DE: на обороте немецкое слово', () => {
   go('cards');
   setSelect('#dirSel', 'ru_de');
@@ -1037,14 +1043,15 @@ await check('словарь: импорт сразу в избранное', asy
   }
   // Фильтр «Избранные» в словаре показывает только что добавленное.
   go('dictionary');
-  assert.ok(view.querySelector('select[data-filter="favorite"]'), 'в фильтрах нет выбора избранных');
-  setSelect('select[data-filter="favorite"]', 'favorites');
+  assert.ok(view.querySelector('input[data-filter="favorite"]'), 'в фильтрах нет переключателя избранных');
+  assert.equal(view.querySelector('select[data-filter="favorite"]'), null, 'избранное всё ещё выбирается выпадающим списком');
+  setToggle('input[data-filter="favorite"]', true);
   const favoritesList = view.querySelector('#resultsMount').textContent;
   // Артикль и слово в карточке — отдельные элементы, поэтому ищем только основу.
   assert.ok(favoritesList.includes('Übergabezettel'), 'избранные карточки не видны в фильтре');
   assert.ok(favoritesList.includes('Nachtdienstliste'), 'вторая избранная карточка потерялась');
   assert.equal(view.querySelector('#shownCounter').textContent, 'Показано 2 из 2', 'в фильтр избранных попало лишнее');
-  setSelect('select[data-filter="favorite"]', 'all');
+  setToggle('input[data-filter="favorite"]', false);
   store.resetAll();
   go('home');
 
@@ -2037,13 +2044,18 @@ await check('словарь: избранное отмечается и филь
   store.resetAll();
   go('dictionary');
   click('[data-filter-reset]');
+  assert.equal(view.querySelector('input[data-filter="favorite"]')?.checked, false, 'сброс не выключил переключатель избранных');
   const favorite = view.querySelector('[data-fav]');
   assert.ok(favorite, 'нет кнопки избранного');
   const id = favorite.dataset.fav;
   favorite.dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal(store.isFavorite(id), true);
-  setSelect('[data-filter="favorite"]', 'favorites');
+  setToggle('[data-filter="favorite"]', true);
   assert.equal(view.querySelectorAll('[data-fav]').length, 1, 'фильтр не оставил только избранное');
+  // Состояние переключателя восстанавливается при возврате в раздел.
+  go('home');
+  go('dictionary');
+  assert.ok(view.querySelector('input[data-filter="favorite"]').hasAttribute('checked'), 'переключатель избранных не восстановил включённое состояние');
   store.resetAll();
 });
 await check('формы wehtun показывают русский перевод', async () => {
