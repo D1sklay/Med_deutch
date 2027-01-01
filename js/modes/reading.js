@@ -107,6 +107,15 @@ export function renderReading(root, ctx) {
       });
     }
 
+    // Массовое добавление слов текста: сначала предпросмотр (что новое, что
+    // уже в повторении), добавление — только по явному подтверждению.
+    let bulkPreview = false;
+    const textEntries = () => [...new Map(tokens.filter((x) => x.entry).map((x) => [x.entry.id, x.entry])).values()];
+    const isEnrolled = (id) => {
+      const s = getState().srs[id];
+      return Boolean(s && s.state !== 'new');
+    };
+
     function answerQuestion(idx) {
       if (qAnswered) return;
       const q = t.questions[qi];
@@ -157,6 +166,22 @@ export function renderReading(root, ctx) {
         <div style="margin-top:10px"><button class="btn primary sm" id="qNext">${qi + 1 < t.questions.length ? 'Следующий вопрос ↵' : 'Завершить ↵'}</button></div>
       </div>` : '';
 
+      const bulkHTML = (() => {
+        if (!bulkPreview) return '';
+        const uniq = textEntries();
+        const fresh = uniq.filter((e) => !isEnrolled(e.id));
+        const known = uniq.filter((e) => isEnrolled(e.id));
+        return `<div class="card" style="margin-top:14px" id="bulkCard">
+          <div class="row between"><h3 style="margin:0">Слова текста в повторение</h3><span class="pill">${uniq.length} слов</span></div>
+          <p class="small muted" style="margin-top:8px">Будут добавлены (${fresh.length}): ${fresh.length ? esc(fresh.map((e) => e.de).join(', ')) : 'нет новых — все уже в повторении'}</p>
+          ${known.length ? `<p class="small muted" style="margin-top:8px">Уже в повторении (${known.length}): ${esc(known.map((e) => e.de).join(', '))}</p>` : ''}
+          <div class="row" style="margin-top:12px">
+            <button class="btn primary sm" id="bulkConfirm" type="button"${fresh.length ? '' : ' disabled'}>Добавить новые (${fresh.length})</button>
+            <button class="btn sm ghost" id="bulkCancel" type="button">Отмена</button>
+          </div>
+        </div>`;
+      })();
+
       root.innerHTML = `<div class="section" style="max-width:780px;margin:0 auto">
         <div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn sm ghost" id="backRead">← Все тексты</button>
@@ -170,10 +195,11 @@ export function renderReading(root, ctx) {
           <div class="text-body">${tokens.map((tk) => tk.entry
             ? `<span class="hit" tabindex="0" role="button" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
             : esc(tk.raw)).join(' ')}</div>
-          <div class="row" style="margin-top:16px"><button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button>
+          <div class="row" style="margin-top:16px"><button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button><button class="btn sm ghost" id="bulkOpenBtn" type="button">Добавить слова в повторение</button>
           <span class="small muted">Нажимайте на подчёркнутые слова</span></div>
           ${showTranslation ? `<div class="example" style="margin-top:14px"><div class="ru" style="font-size:14px">${esc(t.translation)}</div></div>` : ''}
         </div>
+        ${bulkHTML}
         ${glossEntry ? `<div class="gloss" style="margin-top:14px">
           <div class="row between"><div>
             <div class="word-de">${entryWordHTML(glossEntry)}</div>
@@ -190,7 +216,7 @@ export function renderReading(root, ctx) {
         </div>` : `<div class="card" style="margin-top:16px" id="readDone">
           <h3>Текст разобран ✓</h3>
           <p class="small muted">Правильных ответов: ${qCorrect} из ${t.questions.length}</p>
-          <div class="row"><button class="btn primary" id="addAllBtn">Добавить все слова текста в повторение</button><button class="btn" id="toListBtn">К списку текстов</button></div>
+          <div class="row"><button class="btn primary" id="addAllBtn">Добавить слова текста в повторение</button><button class="btn" id="toListBtn">К списку текстов</button></div>
         </div>`}
       </div>`;
       bindSpeak(root, ctx);
@@ -213,13 +239,16 @@ export function renderReading(root, ctx) {
       });
       root.querySelectorAll('[data-qo]').forEach((b) => b.addEventListener('click', () => answerQuestion(+b.dataset.qo)));
       root.querySelector('#qNext')?.addEventListener('click', advanceQuestion);
-      root.querySelector('#addAllBtn')?.addEventListener('click', () => {
-        const uniq = [...new Map(tokens.filter((x) => x.entry).map((x) => [x.entry.id, x.entry])).values()];
+      root.querySelector('#bulkOpenBtn')?.addEventListener('click', () => { bulkPreview = true; render(glossEntry); });
+      root.querySelector('#addAllBtn')?.addEventListener('click', () => { bulkPreview = true; render(); });
+      root.querySelector('#bulkCancel')?.addEventListener('click', () => { bulkPreview = false; render(glossEntry); });
+      root.querySelector('#bulkConfirm')?.addEventListener('click', () => {
         let added = 0;
-        for (const e of uniq) {
-          if (enrollCard(e.id).status === 'enrolled') added++;
+        for (const e of textEntries()) {
+          if (!isEnrolled(e.id) && enrollCard(e.id).status === 'enrolled') added++;
         }
-        ctx.toast(added ? `Добавлено новых карточек: ${added} (всего: ${uniq.length})` : `Все слова (${uniq.length}) уже в повторении`);
+        ctx.toast(added ? `Добавлено новых карточек: ${added}` : 'Все слова уже в повторении');
+        render(glossEntry);
       });
       root.querySelector('#toListBtn')?.addEventListener('click', list);
 

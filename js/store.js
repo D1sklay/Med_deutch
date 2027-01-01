@@ -62,6 +62,7 @@ function defaults() {
       tenseFocus: 'mixed',
       navCollapsed: [],
       bottomNav: null,
+      dailyGoal: 0,          // дневная цель: завершённых раундов упражнений (0 — выключено)
     },
     stats: {
       days: {},              // 'YYYY-MM-DD' -> { answers, correct, sessions }
@@ -315,6 +316,7 @@ function sanitizeState(parsed) {
     if (['alltag', 'klinik', 'all'].includes(ps.sentenceTrack)) base.settings.sentenceTrack = ps.sentenceTrack;
     if (['alltag', 'klinik', 'all'].includes(ps.tenseTrack)) base.settings.tenseTrack = ps.tenseTrack;
     if (['mixed', 'präsens', 'präteritum', 'perfekt', 'plusquamperfekt'].includes(ps.tenseFocus)) base.settings.tenseFocus = ps.tenseFocus;
+    if (isFiniteNum(ps.dailyGoal)) base.settings.dailyGoal = Math.max(0, Math.min(20, Math.round(ps.dailyGoal)));
     if (Array.isArray(ps.navCollapsed)) {
       base.settings.navCollapsed = sanitizeStringArray(ps.navCollapsed)
         .filter((v) => v.length <= 40).slice(0, 8);
@@ -336,6 +338,7 @@ function sanitizeState(parsed) {
           answers: isFiniteNum(v.answers) ? Math.max(0, Math.round(v.answers)) : 0,
           correct: isFiniteNum(v.correct) ? Math.max(0, Math.round(v.correct)) : 0,
           sessions: isFiniteNum(v.sessions) ? Math.max(0, Math.round(v.sessions)) : 0,
+          rounds: isFiniteNum(v.rounds) ? Math.max(0, Math.round(v.rounds)) : 0,
         };
       }
     }
@@ -727,6 +730,20 @@ export function recordSprint(score) {
     state.stats.sprintBest = score;
     save();
   }
+}
+
+/** Один завершённый раунд упражнений: счётчик дневной цели занятий. */
+export function recordRound() {
+  const key = todayKey();
+  const d = state.stats.days[key] || { answers: 0, correct: 0, sessions: 0, rounds: 0 };
+  d.rounds = (d.rounds || 0) + 1;
+  state.stats.days[key] = d;
+  save();
+}
+
+/** Сколько раундов завершено сегодня (для дневной цели на обзоре). */
+export function getTodayRounds() {
+  return state.stats.days[todayKey()]?.rounds || 0;
 }
 
 export function markDone(list, id) {

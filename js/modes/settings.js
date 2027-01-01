@@ -94,6 +94,13 @@ export function renderSettings(root, ctx) {
       <div class="field" style="margin-top:10px">
         <label class="small muted" for="showHints"><input type="checkbox" id="showHints" ${s.showHints ? 'checked' : ''}> показывать первую букву по кнопке при вводе</label>
       </div>
+      <div class="field" style="margin-top:10px">
+        <label class="small muted" for="dailyGoalSel">Дневная цель занятий</label>
+        <select id="dailyGoalSel" style="width:100%;margin-top:4px">
+          ${[0, 1, 2, 3, 5, 10].map((v) => `<option value="${v}"${Number(s.dailyGoal) === v ? ' selected' : ''}>${v ? `${v} ${v === 1 ? 'занятие' : v < 5 ? 'занятия' : 'занятий'} в день` : 'Выключена'}</option>`).join('')}
+        </select>
+        <div class="tiny muted">Сколько раундов упражнений завершать в день; выполненные засчитываются на обзоре</div>
+      </div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
@@ -177,6 +184,10 @@ export function renderSettings(root, ctx) {
   root.querySelector('#autoSpeak').addEventListener('change', (e) => setSetting('autoSpeak', e.target.checked));
   root.querySelector('#beepToggle').addEventListener('change', (e) => setSetting('beep', e.target.checked));
   root.querySelector('#showHints').addEventListener('change', (e) => setSetting('showHints', e.target.checked));
+  root.querySelector('#dailyGoalSel').addEventListener('change', (e) => {
+    setSetting('dailyGoal', Number(e.target.value));
+    refreshSelectEl(e.target);
+  });
   root.querySelector('#newPerSession').addEventListener('change', (e) => setSetting('newPerSession', Math.max(1, Math.min(60, Number(e.target.value) || 12))));
   root.querySelector('#reviewPerSession').addEventListener('change', (e) => setSetting('reviewPerSession', Math.max(1, Math.min(100, Number(e.target.value) || 30))));
   root.querySelector('#testVoice').addEventListener('click', () => ctx.speak('Guten Tag, ich bin Arzt. Ich arbeite im Krankenhaus.', false));

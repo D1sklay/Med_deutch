@@ -141,6 +141,9 @@ const mistakes = (value) => Array.isArray(value) ? value.slice(0, 200).map((raw)
   const clean = {
     de: text(raw.de, 5000), ru: text(raw.ru, 5000), label: text(raw.label, 5000),
     answer: text(raw.answer, 5000), speak: text(raw.speak, 5000), entryId: safeId(raw.entryId),
+    // Связь ошибки с заданием раунда: по ней из итога открывается просмотр
+    // вопроса, даже если у задания нет карточки (сборка, грамматика).
+    questionId: safeId(raw.questionId),
   };
   return clean.de || clean.answer || clean.label ? clean : null;
 }).filter(Boolean) : [];
@@ -176,6 +179,11 @@ export function sanitizeSession(raw) {
     clean.mistakes = mistakes(raw.mistakes);
     clean.locked = Boolean(raw.locked);
     clean.typedDraft = text(raw.typedDraft, 5000);
+    // Пропущенные без штрафа вопросы: по ним итог исключает задания из
+    // знаменателя, а после возврата кубик остаётся серым, а не «отвеченным».
+    clean.skippedIds = Array.isArray(raw.skippedIds)
+      ? raw.skippedIds.slice(0, 200).map((item) => safeId(typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+      : [];
     // Снимки ответов по questionId: по ним после возврата рисуются «кубики» с
     // результатом и открывается разбор прошлых заданий.
     clean.answers = {};

@@ -1,5 +1,5 @@
 import { allEntries, TOPICS, TRACKS } from '../data/index.js';
-import { getState, getStreak, listActiveSessions, clearActiveSession } from '../store.js';
+import { getState, getStreak, getTodayRounds, listActiveSessions, clearActiveSession } from '../store.js';
 import { summarize, isAnchored, isNewCard } from '../srs.js';
 import { LESSONS } from '../data/lessons.js';
 import { DIALOGUES } from '../data/dialogues.js';
@@ -66,6 +66,8 @@ export function renderDashboard(root, ctx) {
   const tip = TIPS[new Date().getDate() % TIPS.length];
   const sessions = listActiveSessions();
   const shownSessions = sessions.slice(0, 5);
+  const dailyGoal = st.settings.dailyGoal || 0;
+  const todayRounds = getTodayRounds();
 
   // Определяем текущий уровень для индикатора A0 / A1 / A2 / KLINIK
   const doneSet = new Set(st.doneLessons);
@@ -141,6 +143,12 @@ export function renderDashboard(root, ctx) {
       <div class="card metric"><div class="row between"><div class="stat-num">${esc(getStreak(st.stats))}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
       <div class="card metric"><div class="row between"><div class="stat-num">${esc(acc)}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
     </div>
+
+    ${dailyGoal ? `<div class="card" style="margin-bottom:18px">
+      <div class="row between"><h3 class="card__title" style="margin:0">${icon('target')} Цель дня</h3><span class="pill ${todayRounds >= dailyGoal ? 'ok' : ''}">${todayRounds} из ${dailyGoal}</span></div>
+      <div style="margin-top:12px">${progressBar(Math.min(100, (todayRounds / dailyGoal) * 100))}</div>
+      <p class="small muted" style="margin-top:8px">${todayRounds >= dailyGoal ? 'Дневная цель выполнена ✓ Можно остановиться — регулярность важнее объёма.' : `Осталось завершить раундов: ${dailyGoal - todayRounds}`}</p>
+    </div>` : ''}
 
     ${shownSessions.length ? `<div class="card" style="margin-bottom:18px">
       <h3 class="card__title">${icon('repeat')} Продолжить занятие</h3>

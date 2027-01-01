@@ -1857,4 +1857,55 @@ test('фильтры режимов: roundtrip без query, мусор отбр
   assert.deepEqual(store.loadModeFilters(), {}, 'resetAll не очистил сохранённые фильтры');
 });
 
+console.log('18. P3: дневная цель, пропуск вопроса, разбор ошибок без карточки');
+test('dailyGoal: по умолчанию выключена, диапазон ограничен 0–20', () => {
+  store.resetAll();
+  assert.equal(store.getSettings().dailyGoal, 0, 'дневная цель должна быть выключена по умолчанию');
+  store.setSetting('dailyGoal', 4);
+  assert.equal(store.load().settings.dailyGoal, 4, 'сохранённая цель потеряна');
+  store.setSetting('dailyGoal', 999);
+  assert.equal(store.load().settings.dailyGoal, 20, 'цель не ограничена сверху');
+  store.setSetting('dailyGoal', -3);
+  assert.equal(store.load().settings.dailyGoal, 0, 'отрицательная цель не сброшена');
+  store.setSetting('dailyGoal', 'много');
+  assert.equal(store.load().settings.dailyGoal, 0, 'мусорное значение цели не отсечено');
+  store.resetAll();
+});
+
+test('recordRound/getTodayRounds: счётчик раундов переживает экспорт-импорт', () => {
+  store.resetAll();
+  assert.equal(store.getTodayRounds(), 0, 'счётчик не пуст после сброса');
+  store.recordRound();
+  store.recordRound();
+  assert.equal(store.getTodayRounds(), 2, 'завершённые раунды не засчитаны');
+  const exported = store.exportData();
+  store.resetAll();
+  assert.equal(store.getTodayRounds(), 0, 'счётчик не очищен сбросом');
+  store.importData(exported);
+  assert.equal(store.getTodayRounds(), 2, 'счётчик потерян при переносе прогресса');
+  store.resetAll();
+});
+
+test('сессия drill: skippedIds санитизируется, ошибки без карточки сохраняют questionId', () => {
+  const clean = sanitizeSession({
+    kind: 'drill', mode: 'typing',
+    questions: [
+      { kind: 'type', answer: 'Haus', questionId: 'q1' },
+      { kind: 'type', answer: 'Arzt', questionId: 'q2' },
+    ],
+    idx: 1,
+    skippedIds: ['q1', ' __proto__ ', 42, null, 'q2'],
+    mistakes: [
+      { de: 'Haus', ru: 'дом', questionId: 'q1' },
+      { de: 'Arzt', questionId: 'toString' },
+      'мусор',
+    ],
+  });
+  assert.deepEqual(clean.skippedIds, ['q1', 'q2'], 'мусор в skippedIds не отсечён');
+  assert.equal(clean.mistakes.length, 2, 'мусорная ошибка не отсечена');
+  assert.equal(clean.mistakes[0].questionId, 'q1', 'ошибка без карточки потеряла связь с заданием');
+  assert.equal(clean.mistakes[0].entryId, '', 'entryId у ошибки без карточки не пуст');
+  assert.equal(clean.mistakes[1].questionId, '', 'опасный questionId пропущен санитизацией');
+});
+
 console.log(`\nМодульные тесты пройдены: ${passed}`);

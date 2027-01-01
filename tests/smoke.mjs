@@ -3216,5 +3216,109 @@ await check('просмотр прошлого задания переживае
   go('home');
 });
 
+console.log('7g. P3: пропуск без штрафа, разбор ошибок без карточки, цель дня, предпросмотр добавления слов');
+await check('P3: пропуск вопроса кнопкой и клавишей S не считается ошибкой', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('typing');
+  click('[data-filter-reset]');
+  click('#startBtn');
+  const prompt = () => view.querySelector('.q-prompt')?.textContent;
+  const first = prompt();
+  assert.ok(first, 'нет первого задания');
+  assert.ok(view.querySelector('#skipBtn'), 'нет кнопки пропуска вопроса');
+  click('#skipBtn');
+  assert.notEqual(prompt(), first, 'кнопка пропуска не перелистнула задание');
+  assert.ok(!view.querySelector('#feedbackSlot .feedback'), 'пропуск показал разбор как обычный ответ');
+  assert.ok(!view.querySelector('#answerInput').disabled, 'поле ввода заблокировано после пропуска');
+  const dot1 = view.querySelectorAll('.dot')[0];
+  assert.ok(dot1 && !dot1.classList.contains('ok') && !dot1.classList.contains('bad'), 'пропущенный вопрос отмечен как отвеченный');
+  // Клавиша S пропускает так же, как кнопка.
+  const second = prompt();
+  key('s');
+  assert.notEqual(prompt(), second, 'клавиша S не пропустила задание');
+  // Пропускаем остаток раунда: итог без ошибок и с пометкой о пропущенных.
+  let guard = 0;
+  while (view.querySelector('#skipBtn') && guard++ < 60) click('#skipBtn');
+  assert.ok(view.querySelector('.stat-num'), 'раунд не завершился после пропусков');
+  assert.equal(view.querySelector('.stat-num').textContent.trim(), '0', 'пропущенные задания попали в знаменатель итога');
+  assert.match(view.textContent, /пропущено без штрафа/i, 'нет пометки о пропущенных заданиях');
+  assert.match(view.textContent, /Ошибок нет/, 'пропуск записан как ошибка');
+  assert.equal(store.getTodayRounds(), 1, 'завершённый раунд не засчитан в дневную цель');
+  store.resetAll();
+  go('home');
+});
+
+await check('P3: ошибка в сборке фразы (без карточки) открывается из итога в просмотр', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('sentences');
+  click('[data-level="easy"]');
+  click('#startBtn');
+  assert.ok(view.querySelector('[data-ti]'), 'нет задания сборки фразы');
+  click('[data-ti]');
+  fillEndings();
+  click('#checkBtn');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.bad'), 'неверная сборка не отмечена ошибкой');
+  let guard = 0;
+  while (!view.querySelector('#againBtn') && guard++ < 80) {
+    if (view.querySelector('#skipBtn')) click('#skipBtn');
+    else if (view.querySelector('#nextBtn')) click('#nextBtn');
+    else break;
+  }
+  assert.ok(view.querySelector('#againBtn'), 'раунд сборки не завершился');
+  assert.ok(view.querySelector('[data-review-mistake]'), 'нет кнопки просмотра ошибки без карточки');
+  click('[data-review-mistake]');
+  assert.ok(view.querySelector('#reviewPill'), 'ошибка не открылась в режиме просмотра');
+  assert.ok(view.querySelector('#feedbackSlot .feedback.bad'), 'просмотр не показал сохранённый разбор ошибки');
+  assert.ok(view.querySelectorAll('.dot')[0]?.classList.contains('bad'), 'кубик ошибочного задания не красный');
+  assert.ok(!view.querySelector('#skipBtn'), 'в просмотре доступна кнопка пропуска');
+  store.resetAll();
+  go('home');
+});
+
+await check('P3: дневная цель выбирается в настройках и видна на обзоре', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('settings');
+  assert.ok(view.querySelector('#dailyGoalSel'), 'нет выбора дневной цели в настройках');
+  setSelect('#dailyGoalSel', '2');
+  assert.equal(store.getSettings().dailyGoal, 2, 'дневная цель не сохранилась');
+  store.recordRound();
+  go('home');
+  assert.match(view.textContent, /Цель дня/, 'нет карточки дневной цели на обзоре');
+  assert.match(view.textContent, /1 из 2/, 'прогресс дневной цели неверен');
+  store.setSetting('dailyGoal', 0);
+  go('home');
+  assert.ok(!view.textContent.includes('Цель дня'), 'карточка цели показана при выключенной цели');
+  store.resetAll();
+  go('home');
+});
+
+await check('P3: массовое добавление слов текста — предпросмотр перед добавлением', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  store.resetAll();
+  goHash(`#reading/${TEXTS[0].id}`);
+  assert.ok(view.querySelectorAll('.text-body .hit').length > 0, 'в первом тексте нет словарных слов');
+  assert.ok(view.querySelector('#bulkOpenBtn'), 'нет кнопки массового добавления слов текста');
+  click('#bulkOpenBtn');
+  const card = view.querySelector('#bulkCard');
+  assert.ok(card, 'предпросмотр массового добавления не открылся');
+  const freshMatch = card.textContent.match(/Будут добавлены \((\d+)\)/);
+  assert.ok(freshMatch && +freshMatch[1] > 0, 'предпросмотр не показывает новые слова');
+  assert.equal(Object.keys(store.getState().srs).length, 0, 'просмотр сам добавил слова в повторение');
+  click('#bulkConfirm');
+  assert.equal(Object.keys(store.getState().srs).length, +freshMatch[1], 'подтверждение добавило не все новые слова');
+  const card2 = view.querySelector('#bulkCard');
+  assert.ok(card2, 'предпросмотр закрылся после подтверждения');
+  const knownMatch = card2.textContent.match(/Уже в повторении \((\d+)\)/);
+  assert.ok(knownMatch && +knownMatch[1] === +freshMatch[1], 'после добавления список не обновился');
+  click('#bulkCancel');
+  assert.ok(!view.querySelector('#bulkCard'), 'предпросмотр не закрылся по отмене');
+  store.resetAll();
+  go('home');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);
