@@ -873,6 +873,16 @@ button.dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
    пилюля режима (nowrap в базовой .pill) получает право сжиматься и переноситься. */
 .list-row .pill { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .list-row .btn { flex-shrink: 0; }
+.list-row__main { flex: 1 1 0; min-width: 0; }
+/* Узкий экран: заголовок строки — на всю ширину (иначе сжимается в 7–10 строк),
+   кнопка продолжения — на отдельной строке во всю ширину, крестик — справа вверху. */
+@media (max-width: 620px) {
+  .list-row { row-gap: 10px; }
+  .list-row .pill { white-space: nowrap; overflow-wrap: normal; }
+  .list-row [data-drop] { order: 2; margin-left: auto; }
+  .list-row__main { flex: 1 1 100%; order: 3; }
+  .list-row [data-resume] { order: 4; flex: 1 1 auto; }
+}
 .list-row:hover { border-color: var(--line-strong); }
 .list-row .word-de { font-size: 17px; }
 .msg { padding: 12px 16px; border-radius: var(--r-lg); max-width: 86%; }

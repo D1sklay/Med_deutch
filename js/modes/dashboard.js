@@ -188,7 +188,7 @@ export function renderDashboard(root, ctx) {
           const meta = [sessionProgressLabel(s), sessionUpdatedLabel(s.updatedAt)].filter(Boolean).join(' · ');
           return `<div class="list-row">
             <span class="pill">${esc(modeTitle(s.mode))}</span>
-            <div style="flex:1;min-width:0">
+            <div class="list-row__main">
               <div style="font-weight:700">${esc(s.title || modeTitle(s.mode))}</div>
               ${meta ? `<div class="small muted">${esc(meta)}</div>` : ''}
             </div>
