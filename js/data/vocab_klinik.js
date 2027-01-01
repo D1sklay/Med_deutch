@@ -572,4 +572,24 @@ export const VOCAB_KLINIK = [
   p('sich erkundigen nach +Dat', 'справляться, узнавать о', K, 'A2', 'klinik_kollokationen', { tip: 'nach + Dativ: sich erkundigen nach', exDe: 'Ich erkundige mich nach dem Ergebnis.', exRu: 'Я справляюсь о результате.' }),
   p('in Kauf nehmen', 'мириться с чем-либо, идти на', K, 'A2', 'klinik_kollokationen', { tip: 'устойчиво: Risiken in Kauf nehmen', exDe: 'Wir müssen einige Nebenwirkungen in Kauf nehmen.', exRu: 'Приходится мириться с некоторыми побочными эффектами.' }),
   p('zur Welt kommen', 'родиться', K, 'A2', 'klinik_kollokationen', { tip: 'kam zur Welt — родился; книжный стиль', exDe: 'Das Kind kam gesund zur Welt.', exRu: 'Ребёнок родился здоровым.' }),
+
+  // ── Тексты РНИМУ: страхование и система (t08) ─────────────────────────────
+  n('das', 'Einkommen', 'Einkommen', 'доход', K, 'A2', 'klinik_gesundheitswesen', 'Etwa 15 Prozent des Einkommens gehen an die Krankenkasse.', 'Около 15 процентов дохода уходит в медицинскую кассу.'),
+  n('die', 'Zahnversicherung', 'Zahnversicherungen', 'стоматологическая страховка', K, 'A2', 'klinik_gesundheitswesen', 'Die meisten Deutschen haben eine zusätzliche Zahnversicherung.', 'У большинства немцев есть дополнительное стоматологическое страхование.'),
+  n('die', 'Pflegeversicherung', 'Pflegeversicherungen', 'страхование по уходу', K, 'A2', 'klinik_gesundheitswesen', 'Die Pflegeversicherung bezahlt einen Teil der Pflegekosten.', 'Страхование по уходу оплачивает часть расходов на уход.'),
+  n('die', 'Arbeitslosenversicherung', 'Arbeitslosenversicherungen', 'страхование по безработице', K, 'A2', 'klinik_gesundheitswesen', 'Die Arbeitslosenversicherung hilft nach der Kündigung.', 'Страхование по безработице помогает после увольнения.'),
+  n('die', 'Unfallversicherung', 'Unfallversicherungen', 'страхование от несчастных случаев', K, 'A2', 'klinik_gesundheitswesen', 'Die Unfallversicherung bezahlt die Rehabilitation nach einem Unfall.', 'Страхование от несчастных случаев оплачивает реабилитацию после травмы.'),
+  n('das', 'Quartal', 'Quartale', 'квартал (расчётный период)', K, 'A2', 'klinik_gesundheitswesen', 'Der Patient ist ein Quartal an diesen Arzt gebunden.', 'Пациент привязан к этому врачу на квартал.'),
+  v('sich befassen mit', 'заниматься чем-либо', K, 'A2', 'klinik_gesundheitswesen', 'Die Klinik befasst sich mit der Behandlung von Kindern.', 'Клиника занимается лечением детей.', 'sich befassen mit + Dativ'),
+
+  // ── Тексты РНИМУ: формы практики (t09) ────────────────────────────────────
+  n('die', 'Gemeinschaftspraxis', 'Gemeinschaftspraxen', 'совместная практика (общая экономика)', K, 'A2', 'klinik_versorgung', 'In der Gemeinschaftspraxis arbeiten zwei Ärzte gemeinsam.', 'В совместной практике работают два врача вместе.'),
+
+  // ── Тексты РНИМУ: диагнозы, лечение, персонал ─────────────────────────────
+  np('Geschwulstkrankheiten', 'опухолевые заболевания', K, 'A2', 'klinik_diagnosen', 'Er wird wegen einer Geschwulstkrankheit behandelt.', 'Его лечат от опухолевого заболевания.'),
+  p('Herz- und Gefäßkrankheiten', 'сердечно-сосудистые заболевания', K, 'A2', 'klinik_diagnosen', { exDe: 'Herz- und Gefäßkrankheiten sind hier sehr häufig.', exRu: 'Сердечно-сосудистые заболевания здесь очень часты.' }),
+  n('der', 'Zahnarzt', 'Zahnärzte', 'зубной врач, стоматолог', K, 'A1', 'klinik_personen', 'Der Zahnarzt untersucht meine Zähne.', 'Стоматолог осматривает мои зубы.'),
+  n('der', 'Erreger', 'Erreger', 'возбудитель (болезни)', K, 'A2', 'klinik_diagnosen', 'Der Erreger der Tuberkulose wurde von Robert Koch entdeckt.', 'Возбудитель туберкулёза открыл Роберт Кох.'),
+  v('heilen', 'лечить, исцелять', K, 'A2', 'klinik_therapie', 'Dieses Medikament heilt die Infektion schnell.', 'Это лекарство быстро лечит инфекцию.'),
+  n('das', 'Heilmittel', 'Heilmittel', 'лечебное средство, лекарство', K, 'A2', 'klinik_medikamente', 'Ein wirksames Heilmittel gegen Diphtherie wurde entwickelt.', 'Было разработано действенное средство против дифтерии.'),
 ];
