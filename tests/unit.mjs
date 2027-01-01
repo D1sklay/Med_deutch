@@ -2006,4 +2006,54 @@ test('диктант, аудирование и форма мн. числа не
   if (plural) assert.ok(!norm(plural.speak).includes(norm(plural.answer)), 'мн. число: в speak не должно быть ответа');
 });
 
+
+console.log('21. Свои тексты: добавление, санитизация, импорт-экспорт');
+test('addCustomText: заголовок из текста, лимиты, сессия и удаление', () => {
+  store.resetAll();
+  const t1 = store.addCustomText({ body: '  Der Arzt kommt heute in die Klinik und untersucht den Patienten sehr genau.  ' });
+  assert.ok(t1.id.startsWith('mytext_'), 'id должен начинаться с mytext_');
+  assert.equal(t1.title, 'Der Arzt kommt heute in die…');
+  assert.ok(t1.body.startsWith('Der Arzt'), 'текст должен обрезаться по краям');
+  const t2 = store.addCustomText({ title: '  Mein   Tag ', body: 'Ich gehe zur Arbeit.' });
+  assert.equal(t2.title, 'Mein Tag');
+  assert.equal(store.listCustomTexts().length, 2);
+  assert.equal(store.getCustomText(t1.id).body, t1.body);
+  assert.throws(() => store.addCustomText({ body: '   ' }), /Вставьте немецкий текст/);
+  assert.throws(() => store.addCustomText({ body: 'x'.repeat(30001) }), /слишком длинный/);
+  store.saveActiveSession('reading', { kind: 'reading', mode: 'reading', title: t1.title, entityId: t1.id, qi: 0, total: 0, qCorrect: 0, showTranslation: false, qAnswered: false, qPicked: null });
+  store.deleteCustomText(t2.id);
+  assert.equal(store.listCustomTexts().length, 1);
+  assert.equal(store.getCustomText(t2.id), null);
+  store.deleteCustomText(t1.id);
+  assert.equal(store.getActiveSession('reading'), null, 'сессия чтения удалённого текста должна очищаться');
+  store.resetAll();
+});
+
+test('свои тексты переживают экспорт-импорт, мусор отсекается', () => {
+  store.resetAll();
+  store.addCustomText({ title: 'A', body: 'Guten Morgen, mein Name ist Anna.' });
+  const data = JSON.parse(store.exportData());
+  assert.ok(Array.isArray(data.customTexts) && data.customTexts.length === 1, 'экспорт должен включать customTexts');
+  store.resetAll();
+  assert.equal(store.listCustomTexts().length, 0);
+  store.importData(JSON.stringify(data));
+  assert.equal(store.listCustomTexts()[0].title, 'A');
+  const dirty = {
+    ...data,
+    customTexts: [
+      null,
+      { id: 'hack', title: 'X', body: 'Этот текст не должен пройти проверку id.' },
+      { id: 'mytext_ok1', title: 'B', body: 'Dritter Text über Klinik und Arzt für Anna.' },
+      { id: 'mytext_ok1', title: 'дубль', body: 'Дубликат с тем же идентификатором.' },
+      { id: 'mytext_big', title: 'C', body: 'x'.repeat(30001) },
+    ],
+  };
+  store.importData(JSON.stringify(dirty));
+  const texts = store.listCustomTexts();
+  assert.equal(texts.length, 1, 'остаётся только валидная уникальная запись');
+  assert.equal(texts[0].id, 'mytext_ok1');
+  assert.equal(texts[0].title, 'B');
+  store.resetAll();
+});
+
 console.log(`\nМодульные тесты пройдены: ${passed}`);

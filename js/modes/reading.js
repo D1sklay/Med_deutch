@@ -2,7 +2,7 @@ import { TEXTS } from '../data/texts.js';
 import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
-import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
+import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake, getActiveSession, saveActiveSession, clearActiveSession, getCustomText, listCustomTexts, addCustomText, deleteCustomText } from '../store.js';
 import { esc, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
 import { syncHash, bindDeepLinkButtons, deepLinkButtonHTML } from '../ui/deep-link.js';
 
@@ -47,6 +47,14 @@ export function renderReading(root, ctx) {
   root.onkeydown = null;
   ctx.cleanup = null;
 
+  function resolveText(id) {
+    const built = TEXTS.find((x) => x.id === id);
+    if (built) return built;
+    const custom = getCustomText(id);
+    if (!custom) return null;
+    return { ...custom, ruTitle: '', level: 'Мой текст', track: 'custom', translation: '', questions: [], custom: true };
+  }
+
   function list() {
     ctx.cleanup?.();
     ctx.cleanup = null;
@@ -54,9 +62,37 @@ export function renderReading(root, ctx) {
     syncHash('reading');
     ctx.setSubLabel?.('');
     const savedRead = getActiveSession('reading');
+    const mine = listCustomTexts();
+    const myTextsHTML = `<div class="row between" style="margin-top:24px;align-items:center">
+        <h2 style="margin:0">Мои тексты</h2>
+        <button class="btn sm primary" id="addTextBtn" type="button">+ Добавить текст</button>
+      </div>
+      <div class="card" id="customTextForm" hidden style="margin-top:12px">
+        <label class="small muted">Название (необязательно)
+          <input class="field" id="customTextTitle" style="margin-top:6px;width:100%" maxlength="120" placeholder="Например, Mein Tag im Krankenhaus">
+        </label>
+        <label class="small muted" style="display:block;margin-top:12px">Немецкий текст
+          <textarea class="field" id="customTextBody" rows="8" style="margin-top:6px;width:100%" placeholder="Вставьте сюда немецкий текст…"></textarea>
+        </label>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary sm" id="customTextSubmit" type="button">Сохранить и открыть</button>
+          <button class="btn sm ghost" id="customTextCancel" type="button">Отмена</button>
+        </div>
+        <p class="small muted" style="margin-top:10px">Текст подсветится по словарю (в т.ч. по вашим карточкам) и сохранится на этом устройстве, как свои карточки. Вопросов к нему не будет — только чтение и добавление слов в повторение.</p>
+      </div>
+      ${mine.length ? `<div class="grid cols2" style="margin-top:12px">${mine.map((t) => {
+        const words = t.body.split(/\s+/).filter(Boolean).length;
+        return `<div class="card clickable read-tile" data-id="${t.id}" tabindex="0" role="button">
+          <div class="row between"><span class="pill accent">Мой текст</span>
+            <button class="btn sm ghost" type="button" data-del-text="${t.id}" title="Удалить текст" aria-label="Удалить текст">${icon('trash')}</button></div>
+          <h3 style="margin-top:10px">${esc(t.title)}</h3>
+          <div class="small muted">${words} слов · без вопросов</div>
+          ${savedRead?.entityId === t.id ? '<div class="tiny" style="margin-top:8px">↩ есть незавершённое чтение</div>' : ''}
+        </div>`;
+      }).join('')}</div>` : '<p class="small muted" style="margin-top:12px">Пока нет своих текстов. Вставьте любой немецкий текст — например, из рабочей тетради или выписки, — и он появится здесь.</p>'}`;
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('reading', 'head-ico')}<span>Чтение с подсказкой</span></h1>
-      <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение.</p>
+      <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение. Свои тексты можно добавить прямо здесь — они хранятся только на этом устройстве и подсвечиваются по словарю.</p>
       <div class="grid cols2">${TEXTS.map((t) => `<div class="card clickable read-tile" data-id="${t.id}" tabindex="0" role="button">
         <div class="row between"><span class="pill ${t.track === 'klinik' ? 'accent' : ''}">${t.track === 'klinik' ? 'Клиника' : 'Быт'}</span>
           <span class="pill ${isDone('doneTexts', t.id) ? 'ok' : ''}">${isDone('doneTexts', t.id) ? '✓ прочитано' : t.level}</span></div>
@@ -64,17 +100,51 @@ export function renderReading(root, ctx) {
         <div class="small muted">${esc(t.ruTitle)} · ${t.questions.length} вопроса</div>
         ${savedRead?.entityId === t.id ? '<div class="tiny" style="margin-top:8px">↩ есть незавершённое чтение</div>' : ''}
       </div>`).join('')}</div>
+      ${myTextsHTML}
     </div>`;
     root.querySelectorAll('.read-tile').forEach((t) => bindClickable(t, () => open(t.dataset.id)));
+    root.querySelectorAll('[data-del-text]').forEach((btn) => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const mineText = getCustomText(btn.dataset.delText);
+      if (!mineText) return;
+      if (!confirm(`Удалить свой текст «${mineText.title}»?`)) return;
+      deleteCustomText(mineText.id);
+      ctx.toast('Текст удалён');
+      list();
+    }));
+    const textForm = root.querySelector('#customTextForm');
+    root.querySelector('#addTextBtn')?.addEventListener('click', () => {
+      if (!textForm) return;
+      textForm.hidden = !textForm.hidden;
+      if (!textForm.hidden) root.querySelector('#customTextBody')?.focus();
+    });
+    root.querySelector('#customTextCancel')?.addEventListener('click', () => {
+      if (textForm) textForm.hidden = true;
+      const bodyEl = root.querySelector('#customTextBody');
+      const titleEl = root.querySelector('#customTextTitle');
+      if (bodyEl) bodyEl.value = '';
+      if (titleEl) titleEl.value = '';
+    });
+    root.querySelector('#customTextSubmit')?.addEventListener('click', () => {
+      const body = root.querySelector('#customTextBody')?.value || '';
+      const title = root.querySelector('#customTextTitle')?.value || '';
+      try {
+        const created = addCustomText({ title, body });
+        ctx.toast('Текст добавлен');
+        open(created.id);
+      } catch (err) {
+        ctx.toast(err?.message || 'Не удалось добавить текст');
+      }
+    });
     if (ctx.pendingTileId) {
       const id = ctx.pendingTileId;
       ctx.pendingTileId = null;
-      if (TEXTS.some((x) => x.id === id)) open(id);
+      if (TEXTS.some((x) => x.id === id) || getCustomText(id)) open(id);
     }
   }
 
   function open(id) {
-    const t = TEXTS.find((x) => x.id === id);
+    const t = resolveText(id);
     if (!t) { list(); return; }
     syncHash('reading', t.id);
     ctx.setSubLabel?.(t.title);
@@ -185,19 +255,20 @@ export function renderReading(root, ctx) {
       root.innerHTML = `<div class="section" style="max-width:780px;margin:0 auto">
         <div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn sm ghost" id="backRead">← Все тексты</button>
+          ${t.custom ? '<button class="btn sm ghost" id="delTextBtn" type="button">Удалить текст</button>' : ''}
           ${deepLinkButtonHTML('Ссылка на текст')}
         </div>
         <div style="margin-top:14px" class="row between">
-          <div><div class="row"><span class="pill accent">${t.level}</span></div><h1 style="margin-top:8px">${esc(t.title)}</h1><div class="small muted">${esc(t.ruTitle)}</div></div>
+          <div><div class="row"><span class="pill accent">${t.level}</span></div><h1 style="margin-top:8px">${esc(t.title)}</h1>${t.ruTitle ? `<div class="small muted">${esc(t.ruTitle)}</div>` : ''}</div>
           ${speakBtn(t.body, ctx, { label: `${icon('volume')} Озвучить текст`, title: 'Озвучить весь текст' })}
         </div>
         <div class="card" style="margin-top:16px">
           <div class="text-body">${tokens.map((tk) => tk.entry
             ? `<span class="hit" tabindex="0" role="button" data-gloss="${esc(tk.entry.id)}" title="${esc(tk.entry.ru)}">${esc(tk.raw)}</span>`
             : esc(tk.raw)).join(' ')}</div>
-          <div class="row" style="margin-top:16px"><button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button><button class="btn sm ghost" id="bulkOpenBtn" type="button">Добавить слова в повторение</button>
+          <div class="row" style="margin-top:16px">${t.translation ? `<button class="btn sm" id="transBtn">${showTranslation ? 'Скрыть перевод' : 'Показать перевод'}</button>` : ''}<button class="btn sm ghost" id="bulkOpenBtn" type="button">Добавить слова в повторение</button>
           <span class="small muted">Нажимайте на подчёркнутые слова</span></div>
-          ${showTranslation ? `<div class="example" style="margin-top:14px"><div class="ru" style="font-size:14px">${esc(t.translation)}</div></div>` : ''}
+          ${showTranslation && t.translation ? `<div class="example" style="margin-top:14px"><div class="ru" style="font-size:14px">${esc(t.translation)}</div></div>` : ''}
         </div>
         ${bulkHTML}
         ${glossEntry ? `<div class="gloss" style="margin-top:14px">
@@ -208,7 +279,7 @@ export function renderReading(root, ctx) {
           </div><div class="row">${speakBtn(glossEntry.de, ctx)}<button class="btn sm primary" id="addCardBtn">+ В повторение</button></div></div>
           ${glossEntry.tip ? `<div class="tip">${icon('lightbulb', 'tip-ico')} ${answerTextHTML(glossEntry.tip)}</div>` : ''}
         </div>` : ''}
-        ${q ? `<div class="card" style="margin-top:16px">
+        ${!t.questions.length ? '' : q ? `<div class="card" style="margin-top:16px">
           <div class="row between"><strong>Вопрос ${qi + 1} из ${t.questions.length}</strong><span class="pill">${qCorrect} ✓</span></div>
           <h3 style="margin-top:10px">${esc(q.q)}</h3>
           <div class="options">${optsHTML}</div>
@@ -221,8 +292,14 @@ export function renderReading(root, ctx) {
       </div>`;
       bindSpeak(root, ctx);
       root.querySelector('#backRead').addEventListener('click', list);
+      root.querySelector('#delTextBtn')?.addEventListener('click', () => {
+        if (!confirm(`Удалить свой текст «${t.title}»?`)) return;
+        deleteCustomText(t.id);
+        ctx.toast('Текст удалён');
+        list();
+      });
       bindDeepLinkButtons(root, ctx, 'reading', t.id);
-      root.querySelector('#transBtn').addEventListener('click', () => {
+      root.querySelector('#transBtn')?.addEventListener('click', () => {
         showTranslation = !showTranslation;
         if (getActiveSession('reading')?.entityId === t.id) persist();
         render(glossEntry);

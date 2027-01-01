@@ -45,6 +45,7 @@ function defaults() {
     doneDialogues: [],
     doneTexts: [],
     custom: [],              // карточки пользователя
+    customTexts: [],         // свои тексты чтения (только на этом устройстве)
     settings: {
       rate: 0.85,            // чуть медленнее для <A1
       voiceURI: '',
@@ -165,6 +166,34 @@ function sanitizeCustomId(rawId, de, index) {
     if (cleaned && !FORBIDDEN_KEYS.has(cleaned)) return cleaned;
   }
   return `user_imported_${index}__${slug(de) || 'card'}`;
+}
+
+const MAX_CUSTOM_TEXT_BODY = 30000;
+const MAX_CUSTOM_TEXT_TITLE = 120;
+const MAX_CUSTOM_TEXTS = 100;
+
+function cleanCustomTextInput(input) {
+  const src = isPlainObject(input) ? input : {};
+  const body = typeof src.body === 'string' ? src.body.trim() : '';
+  if (!body) throw new Error('Вставьте немецкий текст');
+  if (body.length > MAX_CUSTOM_TEXT_BODY) {
+    throw new Error(`Текст слишком длинный: максимум ${MAX_CUSTOM_TEXT_BODY} символов`);
+  }
+  let title = typeof src.title === 'string' ? src.title.replace(/\s+/g, ' ').trim().slice(0, MAX_CUSTOM_TEXT_TITLE) : '';
+  if (!title) {
+    const words = body.split(/\s+/).filter(Boolean);
+    title = words.slice(0, 6).join(' ') + (words.length > 6 ? '…' : '');
+  }
+  return { title, body };
+}
+
+function sanitizeCustomText(raw) {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (!/^mytext_[a-z0-9_]+$/i.test(id) || id.length > 60) return null;
+  let clean;
+  try { clean = cleanCustomTextInput(raw); } catch (_) { return null; }
+  return { id, title: clean.title, body: clean.body, createdAt: isFiniteNum(raw.createdAt) ? raw.createdAt : 0 };
 }
 
 function sanitizeCustomCard(raw, index = 0) {
@@ -299,6 +328,18 @@ function sanitizeState(parsed) {
     });
   }
 
+  // custom texts
+  if (Array.isArray(parsed.customTexts)) {
+    const seenTextIds = new Set();
+    parsed.customTexts.forEach((item) => {
+      const text = sanitizeCustomText(item);
+      if (text && !seenTextIds.has(text.id) && base.customTexts.length < MAX_CUSTOM_TEXTS) {
+        seenTextIds.add(text.id);
+        base.customTexts.push(text);
+      }
+    });
+  }
+
   // settings
   if (isPlainObject(parsed.settings)) {
     const ps = parsed.settings;
@@ -371,7 +412,7 @@ export function getStreak(stats = state.stats, now = new Date()) {
 // «валидное состояние по умолчанию», и до резервной копии дело не доходило.
 const STATE_KEYS = [
   'version', 'srs', 'mistakes', 'grammarMistakes', 'stats', 'doneLessons',
-  'doneDialogues', 'doneTexts', 'custom', 'favorites', 'settings', 'activeSessions',
+  'doneDialogues', 'doneTexts', 'custom', 'customTexts', 'favorites', 'settings', 'activeSessions',
 ];
 
 export const isRecognizableState = (parsed) =>
@@ -911,6 +952,38 @@ export function deleteCustomCard(id) {
   return save();
 }
 
+export function listCustomTexts() {
+  return state.customTexts || [];
+}
+
+export function getCustomText(id) {
+  return (state.customTexts || []).find((t) => t.id === id) || null;
+}
+
+export function addCustomText(input) {
+  const clean = cleanCustomTextInput(input || {});
+  if ((state.customTexts || []).length >= MAX_CUSTOM_TEXTS) {
+    throw new Error(`У вас уже ${MAX_CUSTOM_TEXTS} своих текстов — удалите лишний`);
+  }
+  let id = '';
+  do {
+    customSeq++;
+    const rand = Math.random().toString(36).slice(2, 6);
+    id = `mytext_${Date.now().toString(36)}_${customSeq}_${rand}`;
+  } while (state.customTexts.some((t) => t.id === id));
+  const entry = { id, title: clean.title, body: clean.body, createdAt: Date.now() };
+  state.customTexts.push(entry);
+  save();
+  return entry;
+}
+
+export function deleteCustomText(id) {
+  state.customTexts = (state.customTexts || []).filter((t) => t.id !== id);
+  state.doneTexts = (state.doneTexts || []).filter((doneId) => doneId !== id);
+  if (getActiveSession('reading')?.entityId === id) clearActiveSession('reading');
+  return save();
+}
+
 export function hasProgress(st = state) {
   return (st.stats?.totalAnswers || 0) > 0
     || Object.keys(st.srs || {}).length > 0
@@ -918,6 +991,7 @@ export function hasProgress(st = state) {
     || Object.keys(st.grammarMistakes || {}).length > 0
     || (st.favorites || []).length > 0
     || (st.custom || []).length > 0
+    || (st.customTexts || []).length > 0
     || (st.doneLessons || []).length > 0
     || (st.doneDialogues || []).length > 0
     || (st.doneTexts || []).length > 0;
@@ -985,6 +1059,12 @@ export function importData(text) {
   }
   if (parsed.custom !== undefined && !Array.isArray(parsed.custom)) {
     throw new Error('Повреждённый список custom в файле');
+  }
+  if (Array.isArray(parsed.customTexts) && parsed.customTexts.length > MAX_CUSTOM_TEXTS) {
+    throw new Error(`В файле ${parsed.customTexts.length} своих текстов — это больше предела ${MAX_CUSTOM_TEXTS}`);
+  }
+  if (parsed.customTexts !== undefined && !Array.isArray(parsed.customTexts)) {
+    throw new Error('Повреждённый список customTexts в файле');
   }
   backupState();
   state = sanitizeState(parsed);

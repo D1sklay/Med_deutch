@@ -3403,7 +3403,7 @@ await check('неверный артикль показывает подсказ
       click('#nextBtn');
       continue;
     }
-    const stem = (view.querySelector('.q-prompt')?.textContent || '').match(/Артикль:\s*(\S+)/)?.[1] || '';
+    const stem = (view.querySelector('.q-prompt')?.textContent || '').replace(/^.*?Артикль:\s*/, '').trim();
     click('[data-opt="der"]');
     const feedback = view.querySelector('#feedbackSlot .feedback');
     assert.ok(feedback, 'нет блока обратной связи');
@@ -3437,6 +3437,45 @@ await check('вопрос на артикль не предлагает озву
   click('[data-opt]');
   assert.ok(view.querySelector('#feedbackSlot [data-speak]'), 'озвучка правильного ответа после ответа потеряна');
   store.clearActiveSession('drill:article');
+  go('home');
+});
+
+console.log('7i. Свои тексты: добавление, подсветка, удаление');
+
+await check('свой текст добавляется в Чтении, подсвечивается и удаляется из списка', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('reading');
+  click('#addTextBtn');
+  const form = view.querySelector('#customTextForm');
+  assert.ok(form && !form.hidden, 'форма добавления текста не открылась');
+  view.querySelector('#customTextTitle').value = 'Mein Morgen';
+  view.querySelector('#customTextBody').value = 'Der Arzt kommt am Morgen in die Klinik und untersucht den Patienten.';
+  click('#customTextSubmit');
+  assert.ok(view.querySelector('.text-body')?.textContent.includes('Arzt'), 'открылся не добавленный текст');
+  assert.ok(view.querySelectorAll('.text-body .hit').length > 0, 'нет подсветки знакомых слов');
+  assert.ok(!view.querySelector('[data-qo]'), 'у своего текста не должно быть вопросов');
+  const mine = store.listCustomTexts();
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].title, 'Mein Morgen');
+  go('reading');
+  assert.ok([...view.querySelectorAll('.read-tile')].some((t) => t.textContent.includes('Mein Morgen')), 'нет плитки своего текста в списке');
+  click(`[data-del-text="${mine[0].id}"]`);
+  assert.equal(store.listCustomTexts().length, 0, 'текст не удалился');
+  assert.ok(!view.querySelector(`[data-del-text="${mine[0].id}"]`), 'плитка осталась после удаления');
+  store.resetAll();
+  go('home');
+});
+
+await check('свой текст открывается по прямой ссылке #reading/:id', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  const created = store.addCustomText({ body: 'Die Schwester bringt dem Patienten das Medikament am Morgen.' });
+  goHash(`#reading/${created.id}`);
+  assert.ok(view.querySelector('.text-body')?.textContent.includes('Schwester'), 'текст по прямой ссылке не открылся');
+  assert.ok(view.querySelectorAll('.text-body .hit').length > 0, 'нет подсветки по прямой ссылке');
+  assert.ok(view.querySelector('#delTextBtn'), 'нет кнопки удаления своего текста при чтении');
+  store.resetAll();
   go('home');
 });
 
