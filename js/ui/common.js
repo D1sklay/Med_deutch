@@ -171,10 +171,11 @@ export function filtersHTML(ctx, { showLevel = true, showTopic = true, showQuery
       <input type="hidden" data-filter="topic" value="${esc(f.topic || 'all')}">
     </div>` : ''}
     ${showQuery ? `<input data-filter="query" type="search" aria-label="Поиск" placeholder="Поиск по русскому или немецкому…" value="${esc(f.query || '')}">` : ''}
-    <select data-filter="favorite" aria-label="Избранные слова">
-      <option value="all"${f.favorite !== 'favorites' ? ' selected' : ''}>Все слова</option>
-      <option value="favorites"${f.favorite === 'favorites' ? ' selected' : ''}>★ Избранные</option>
-    </select>
+    <label class="fav-toggle" title="Показывать только избранные слова">
+      <input type="checkbox" role="switch" data-filter="favorite" aria-label="Только избранное"${f.favorite === 'favorites' ? ' checked' : ''}>
+      <span class="fav-toggle__track" aria-hidden="true"></span>
+      <span class="fav-toggle__label">★ Только избранное</span>
+    </label>
     <button class="btn sm ghost" data-filter-reset>Сбросить</button>
   </div>`;
 }
@@ -233,13 +234,21 @@ export function bindFilters(root, ctx, onChange) {
     const ev = inp.tagName === 'INPUT' ? 'input' : 'change';
     inp.addEventListener(ev, () => {
       const key = inp.dataset.filter;
+      // Переключатель «Только избранное» обрабатывается ниже по событию
+      // change: у checkbox своё value («on»), фильтру нужен флаг checked.
+      if (key === 'favorite') return;
       const patch = { [key]: inp.value };
-      if (key === 'favorite') patch.favorite = inp.value === 'favorites' ? 'favorites' : 'all';
       if (key === 'track') patch.topic = 'all';
       applyFilterPatch(patch);
       if (key === 'track') refreshTopicWidget(root, ctx);
       onChange?.();
     });
+  });
+
+  const favToggle = f.querySelector('[data-filter="favorite"]');
+  favToggle?.addEventListener('change', () => {
+    applyFilterPatch({ favorite: favToggle.checked ? 'favorites' : 'all' });
+    onChange?.();
   });
 
   // Мультивыбор тем словаря
@@ -299,8 +308,7 @@ export function bindFilters(root, ctx, onChange) {
     const trackSel = f.querySelector('[data-filter="track"]');
     const levelSel = f.querySelector('[data-filter="level"]');
     const queryInp = f.querySelector('[data-filter="query"]');
-    const favoriteSel = f.querySelector('[data-filter="favorite"]');
-    setFilterSelectValue(favoriteSel, 'all');
+    if (favToggle) favToggle.checked = false;
     setFilterSelectValue(trackSel, 'all');
     setFilterSelectValue(levelSel, 'all');
     if (queryInp) queryInp.value = '';

@@ -3,6 +3,7 @@ import { getState, getCardState, schedule, recordAnswer, addMistake, clearMistak
 import { esc, filtersHTML, bindFilters, currentEntries, deHTML, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, progressBar, favoriteBtnHTML, bindFavorites } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { selectPrioritizedEntries } from '../exercises.js';
+import { syncHash } from '../ui/deep-link.js';
 
 const RATINGS = [
   ['again', 'Снова', 'rate-again'],
@@ -52,6 +53,11 @@ export function renderCards(root, ctx) {
       start.dataset.resume = 'true';
       start.dispatchEvent(new (window.Event || globalThis.Event)('click', { bubbles: true }));
     });
+    // Пришли по «Продолжить» с дашборда (#cards/resume): сразу в сессию.
+    if (saved && typeof location !== 'undefined' && location.hash.split('/')[1] === 'resume') {
+      syncHash('cards');
+      box.querySelector('#resumeBtn')?.click();
+    }
   };
 
   // Каркас и панель фильтров создаются один раз: смена select не трогает ни их,

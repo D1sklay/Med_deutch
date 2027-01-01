@@ -8,6 +8,7 @@ const KEY = 'deutsch_klinik_state_v1';
 // и предыдущая. Если свежая тоже окажется битой, восстановление дойдёт до второй.
 const BACKUP_KEY = KEY + '_backup';
 const BACKUP_KEY_OLD = KEY + '_backup_prev';
+const FILTERS_KEY = 'deutsch_klinik_filters_v1';
 const VERSION = 1;
 const VALID_SRS_STATES = new Set(['new', 'learning', 'review', 'relearning']);
 const VALID_ARTICLES = new Set(['der', 'die', 'das']);
@@ -57,6 +58,11 @@ function defaults() {
       sentenceLevel: 'normal',
       sentenceStreak: 0,
       sentenceTrack: 'alltag',
+      tenseTrack: 'alltag',
+      tenseFocus: 'mixed',
+      navCollapsed: [],
+      bottomNav: null,
+      dailyGoal: 0,          // дневная цель: завершённых раундов упражнений (0 — выключено)
     },
     stats: {
       days: {},              // 'YYYY-MM-DD' -> { answers, correct, sessions }
@@ -308,6 +314,18 @@ function sanitizeState(parsed) {
     if (['easy', 'normal', 'hard'].includes(ps.sentenceLevel)) base.settings.sentenceLevel = ps.sentenceLevel;
     if (isFiniteNum(ps.sentenceStreak)) base.settings.sentenceStreak = Math.max(0, Math.min(5, Math.round(ps.sentenceStreak)));
     if (['alltag', 'klinik', 'all'].includes(ps.sentenceTrack)) base.settings.sentenceTrack = ps.sentenceTrack;
+    if (['alltag', 'klinik', 'all'].includes(ps.tenseTrack)) base.settings.tenseTrack = ps.tenseTrack;
+    if (['mixed', 'präsens', 'präteritum', 'perfekt', 'plusquamperfekt'].includes(ps.tenseFocus)) base.settings.tenseFocus = ps.tenseFocus;
+    if (isFiniteNum(ps.dailyGoal)) base.settings.dailyGoal = Math.max(0, Math.min(20, Math.round(ps.dailyGoal)));
+    if (Array.isArray(ps.navCollapsed)) {
+      base.settings.navCollapsed = sanitizeStringArray(ps.navCollapsed)
+        .filter((v) => v.length <= 40).slice(0, 8);
+    }
+    if (ps.bottomNav === null) base.settings.bottomNav = null;
+    else if (Array.isArray(ps.bottomNav)) {
+      base.settings.bottomNav = sanitizeStringArray(ps.bottomNav)
+        .filter((v) => v.length <= 40).slice(0, 7);
+    }
   }
 
   // stats
@@ -320,6 +338,7 @@ function sanitizeState(parsed) {
           answers: isFiniteNum(v.answers) ? Math.max(0, Math.round(v.answers)) : 0,
           correct: isFiniteNum(v.correct) ? Math.max(0, Math.round(v.correct)) : 0,
           sessions: isFiniteNum(v.sessions) ? Math.max(0, Math.round(v.sessions)) : 0,
+          rounds: isFiniteNum(v.rounds) ? Math.max(0, Math.round(v.rounds)) : 0,
         };
       }
     }
@@ -496,6 +515,53 @@ export function clearActiveSession(key) {
   return save();
 }
 
+/**
+ * Реестр незавершённых тренировок для дашборда («Продолжить занятие»):
+ * сначала самые свежие. Возвращаются копии записей с ключом, чтобы
+ * вызывающие не мутировали состояние хранилища напрямую.
+ */
+export function listActiveSessions() {
+  if (!state.activeSessions) return [];
+  return Object.entries(state.activeSessions)
+    .filter(([, s]) => s && typeof s === 'object')
+    .sort(([, a], [, b]) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .map(([key, s]) => ({ key, ...s }));
+}
+
+/**
+ * Фильтры режимов (дорожка/уровень/тема/избранное) живут отдельным ключом:
+ * в экспорт прогресса они не попадают. Строка поиска намеренно не сохраняется —
+ * после перезагрузки она чаще мешает, чем помогает.
+ */
+function sanitizeModeFilters(raw) {
+  if (!isPlainObject(raw)) return {};
+  const out = {};
+  for (const [mode, f] of Object.entries(raw).slice(0, 32)) {
+    if (!mode || mode.length > 40 || FORBIDDEN_KEYS.has(mode) || !isPlainObject(f)) continue;
+    out[mode] = {
+      track: typeof f.track === 'string' ? f.track.slice(0, 60) : 'all',
+      level: typeof f.level === 'string' ? f.level.slice(0, 60) : 'all',
+      topic: typeof f.topic === 'string' ? f.topic.slice(0, 1000) : 'all',
+      favorite: f.favorite === 'favorites' ? 'favorites' : 'all',
+    };
+  }
+  return out;
+}
+
+export function loadModeFilters() {
+  try {
+    const raw = localStorage.getItem(FILTERS_KEY);
+    return raw ? sanitizeModeFilters(JSON.parse(raw)) : {};
+  } catch (_) { return {}; }
+}
+
+export function saveModeFilters(filtersByMode) {
+  try {
+    localStorage.setItem(FILTERS_KEY, JSON.stringify(sanitizeModeFilters(filtersByMode)));
+    return true;
+  } catch (_) { return false; }
+}
+
 export const getSettings = () => state.settings;
 
 export function setSetting(key, value) {
@@ -573,13 +639,13 @@ export function clearMistake(id) {
  */
 export function addGrammarMistake(ruleId, title, question) {
   if (typeof ruleId !== 'string' || !ruleId.trim() || FORBIDDEN_KEYS.has(ruleId)) return;
+  const q = sanitizeGrammarQuestion(question);
+  // Без вопроса повторять нечего — такой промах не записываем и счётчик не трогаем.
+  if (!q) return;
   const rec = state.grammarMistakes[ruleId] || { count: 0, last: 0, title: '', items: [] };
   rec.count++;
   rec.last = Date.now();
   if (typeof title === 'string' && title.trim()) rec.title = title.slice(0, 120);
-  const q = sanitizeGrammarQuestion(question);
-  // Без вопроса повторять нечего — такой промах не записываем.
-  if (!q) return;
   rec.items = [q, ...(rec.items || []).filter((x) => x.prompt !== q.prompt)].slice(0, GRAMMAR_MAX_ITEMS);
   state.grammarMistakes[ruleId] = rec;
   save();
@@ -664,6 +730,20 @@ export function recordSprint(score) {
     state.stats.sprintBest = score;
     save();
   }
+}
+
+/** Один завершённый раунд упражнений: счётчик дневной цели занятий. */
+export function recordRound() {
+  const key = todayKey();
+  const d = state.stats.days[key] || { answers: 0, correct: 0, sessions: 0, rounds: 0 };
+  d.rounds = (d.rounds || 0) + 1;
+  state.stats.days[key] = d;
+  save();
+}
+
+/** Сколько раундов завершено сегодня (для дневной цели на обзоре). */
+export function getTodayRounds() {
+  return state.stats.days[todayKey()]?.rounds || 0;
 }
 
 export function markDone(list, id) {
@@ -909,6 +989,8 @@ export function importData(text) {
   backupState();
   state = sanitizeState(parsed);
   save();
+  // Настройки навигации могли поменяться импортом — оболочка перестроит меню.
+  emit('dk:state-reset', {});
   return state;
 }
 
@@ -917,5 +999,7 @@ export function resetAll() {
   if (hasProgress(state)) backupState();
   state = defaults();
   save();
+  try { localStorage.removeItem(FILTERS_KEY); } catch (_) {}
+  emit('dk:state-reset', {});
   return state;
 }

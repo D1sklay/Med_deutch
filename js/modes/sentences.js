@@ -7,6 +7,7 @@ import { shuffle } from '../answer.js';
 import { esc } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { runDrill } from './drill.js';
+import { syncHash } from '../ui/deep-link.js';
 
 const SESSION_KEY = 'drill:sentences';
 const ROUND_SIZE = 12;
@@ -173,6 +174,11 @@ export function renderSentenceLauncher(root, ctx) {
     }));
     root.querySelector('#startBtn')?.addEventListener('click', () => start(false));
     root.querySelector('#resumeBtn')?.addEventListener('click', () => start(true));
+    // Пришли по «Продолжить» с дашборда (#sentences/resume): сразу в раунд.
+    if (canResume && typeof location !== 'undefined' && location.hash.split('/')[1] === 'resume') {
+      syncHash('sentences');
+      root.querySelector('#resumeBtn')?.click();
+    }
   };
 
   const start = (resume) => {

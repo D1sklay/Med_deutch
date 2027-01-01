@@ -1,10 +1,11 @@
 import { allEntries, TOPICS, TRACKS } from '../data/index.js';
-import { getState, getStreak } from '../store.js';
+import { getState, getStreak, getTodayRounds, listActiveSessions, clearActiveSession } from '../store.js';
 import { summarize, isAnchored, isNewCard } from '../srs.js';
 import { LESSONS } from '../data/lessons.js';
 import { DIALOGUES } from '../data/dialogues.js';
 import { esc, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
+import { modeTitle } from '../ui/error-screen.js';
 
 const TIPS = [
   'Учите существительное всегда с артиклем: не «Arzt», а «der Arzt».',
@@ -15,6 +16,41 @@ const TIPS = [
   'Ошибки — не провал: очередь «Мои ошибки» существует, чтобы закрыть именно ваши слабые места.',
   'Слово считается закреплённым, когда интервал повторения достиг 21 дня.',
 ];
+
+/** Подпись прогресса незавершённой тренировки по полям её сессии. */
+function sessionProgressLabel(s) {
+  const len = (arr) => (Array.isArray(arr) ? arr.length : 0);
+  if (s.kind === 'drill') {
+    const n = len(s.questions);
+    return n ? `Задание ${Math.min((s.idx || 0) + 1, n)} из ${n}` : '';
+  }
+  if (s.kind === 'cards') {
+    const n = len(s.queue);
+    return n ? `Карточка ${Math.min((s.i || 0) + 1, n)} из ${n}` : '';
+  }
+  if (s.kind === 'shadow') {
+    const n = len(s.items);
+    return n ? `Фраза ${Math.min((s.i || 0) + 1, n)} из ${n}` : '';
+  }
+  if (s.kind === 'dialogue') {
+    const n = s.total || len(s.stream);
+    return n ? `Реплика ${Math.min((s.step || 0) + 1, n)} из ${n}` : '';
+  }
+  if (s.kind === 'reading') {
+    const n = s.total || 0;
+    return n ? `Вопрос ${Math.min((s.qi || 0) + 1, n)} из ${n}` : '';
+  }
+  return '';
+}
+
+function sessionUpdatedLabel(ts) {
+  if (!ts) return '';
+  const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((dayStart(new Date()) - dayStart(new Date(ts))) / 86400000);
+  if (diff <= 0) return 'сегодня';
+  if (diff === 1) return 'вчера';
+  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(new Date(ts));
+}
 
 export function renderDashboard(root, ctx) {
   root.onkeydown = null;
@@ -28,6 +64,10 @@ export function renderDashboard(root, ctx) {
   const nextDialogue = DIALOGUES.find((d) => !st.doneDialogues.includes(d.id)) || DIALOGUES[0];
   const mistakeIds = Object.keys(st.mistakes);
   const tip = TIPS[new Date().getDate() % TIPS.length];
+  const sessions = listActiveSessions();
+  const shownSessions = sessions.slice(0, 5);
+  const dailyGoal = st.settings.dailyGoal || 0;
+  const todayRounds = getTodayRounds();
 
   // Определяем текущий уровень для индикатора A0 / A1 / A2 / KLINIK
   const doneSet = new Set(st.doneLessons);
@@ -103,6 +143,31 @@ export function renderDashboard(root, ctx) {
       <div class="card metric"><div class="row between"><div class="stat-num">${esc(getStreak(st.stats))}</div><span class="metric-ico">${icon('flame')}</span></div><div class="stat-label">дней подряд</div></div>
       <div class="card metric"><div class="row between"><div class="stat-num">${esc(acc)}%</div><span class="metric-ico">${icon('target')}</span></div><div class="stat-label">точность</div></div>
     </div>
+
+    ${dailyGoal ? `<div class="card" style="margin-bottom:18px">
+      <div class="row between"><h3 class="card__title" style="margin:0">${icon('target')} Цель дня</h3><span class="pill ${todayRounds >= dailyGoal ? 'ok' : ''}">${todayRounds} из ${dailyGoal}</span></div>
+      <div style="margin-top:12px">${progressBar(Math.min(100, (todayRounds / dailyGoal) * 100))}</div>
+      <p class="small muted" style="margin-top:8px">${todayRounds >= dailyGoal ? 'Дневная цель выполнена ✓ Можно остановиться — регулярность важнее объёма.' : `Осталось завершить раундов: ${dailyGoal - todayRounds}`}</p>
+    </div>` : ''}
+
+    ${shownSessions.length ? `<div class="card" style="margin-bottom:18px">
+      <h3 class="card__title">${icon('repeat')} Продолжить занятие</h3>
+      <div style="display:grid;gap:10px;margin-top:12px">
+        ${shownSessions.map((s) => {
+          const meta = [sessionProgressLabel(s), sessionUpdatedLabel(s.updatedAt)].filter(Boolean).join(' · ');
+          return `<div class="list-row">
+            <span class="pill">${esc(modeTitle(s.mode))}</span>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:700">${esc(s.title || modeTitle(s.mode))}</div>
+              ${meta ? `<div class="small muted">${esc(meta)}</div>` : ''}
+            </div>
+            <button class="btn primary sm" data-resume="${esc(s.key)}">${icon('play')} Продолжить</button>
+            <button class="btn sm ghost" data-drop="${esc(s.key)}" aria-label="Убрать тренировку из списка" title="Убрать из списка">${icon('xCircle')}</button>
+          </div>`;
+        }).join('')}
+      </div>
+      ${sessions.length > shownSessions.length ? `<p class="small muted" style="margin-top:10px">Показаны 5 последних; ещё ${sessions.length - shownSessions.length} можно продолжить из их разделов.</p>` : ''}
+    </div>` : ''}
 
     <div class="tip-note" style="margin-bottom:26px">
       <span class="tip-mark">${icon('lightbulb')}</span>
@@ -184,5 +249,18 @@ export function renderDashboard(root, ctx) {
     if (ctx.setFilter) ctx.setFilter({ track: 'all', level: 'all', topic: b.dataset.topic, query: '' }, 'quiz');
     else ctx.filter = { track: 'all', level: 'all', topic: b.dataset.topic, query: '' };
     ctx.go('quiz');
+  }));
+  const sessionByKey = new Map(sessions.map((s) => [s.key, s]));
+  root.querySelectorAll('[data-resume]').forEach((b) => b.addEventListener('click', () => {
+    const s = sessionByKey.get(b.dataset.resume);
+    if (!s?.mode) return;
+    // Диалог и чтение открываем сразу по глубокой ссылке на сущность;
+    // тренировки — через #режим/resume: лаунчер сам продолжит раунд.
+    if ((s.kind === 'dialogue' || s.kind === 'reading') && s.entityId) ctx.go(s.mode, s.entityId);
+    else ctx.go(s.mode, 'resume');
+  }));
+  root.querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', () => {
+    clearActiveSession(b.dataset.drop);
+    ctx.rerender();
   }));
 }

@@ -1,6 +1,6 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
-import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
+import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, recordRound, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
 import { esc, progressBar, speakBtn, bindSpeak, answerTextHTML, entryCardHTML, favoriteBtnHTML, bindFavorites } from '../ui/common.js';
@@ -115,6 +115,14 @@ export function runDrill(root, ctx, cfg) {
   // Стабильный идентификатор отделяет исходный вопрос от его одного повтора.
   // Индекс в массиве нельзя использовать: при вставке повтора он сдвигается.
   const usedQuestionIds = new Set();
+  /** Уникальный id для вопроса, который возвращается в очередь повторно. */
+  function freshQuestionId(base) {
+    let id = base;
+    let n = 1;
+    while (usedQuestionIds.has(id)) id = `${base}-${n++}`;
+    usedQuestionIds.add(id);
+    return id;
+  }
   questions.forEach((question, index) => {
     let id = String(question.questionId || '');
     if (!id || usedQuestionIds.has(id)) id = `question-${index + 1}`;
@@ -160,6 +168,37 @@ export function runDrill(root, ctx, cfg) {
   // Разбор токенов на основу и окончание плюс то, что пользователь вписал сам.
   let buildSplits = [], buildEndings = [];
   let buildEvaluation = null;
+  /**
+   * Снимки ответов по questionId. По ним рисуются «кубики» с результатом и
+   * открывается просмотр прошлых заданий. Индекс не годится: при
+   * восстановлении из сохранения часть вопросов может отвалиться (например,
+   * удалили свою карточку), и нумерация съедет.
+   */
+  const answers = new Map();
+  if (restored?.answers && typeof restored.answers === 'object') {
+    for (const [id, value] of Object.entries(restored.answers)) {
+      if (!id || !value || typeof value !== 'object') continue;
+      answers.set(id, {
+        typed: String(value.typed ?? ''),
+        ok: Boolean(value.ok),
+        usedIdx: Array.isArray(value.usedIdx) ? value.usedIdx.filter((n) => Number.isInteger(n) && n >= 0) : [],
+        endings: Array.isArray(value.endings) ? value.endings.map((e) => String(e ?? '')) : [],
+      });
+    }
+  }
+  // Просмотр прошлого задания: null — обычный режим работы с вопросом.
+  let reviewIdx = Number.isInteger(restored?.reviewIdx) && restored.reviewIdx >= 0
+    ? Math.min(restored.reviewIdx, Math.max(0, questions.length - 1)) : null;
+  if (reviewIdx !== null && !answers.has(questions[reviewIdx]?.questionId)) reviewIdx = null;
+  // Разбор ответов с итогового экрана: finished остаётся true, иначе «Разбор»
+  // перезаписал бы сохранённую сессию как незавершённую.
+  let reviewAfterFinish = false;
+  // Пропущенные без штрафа вопросы (по questionId): не попадают в ошибки,
+  // журнал и знаменатель точности, а кубик остаётся серым.
+  const skippedIds = new Set(
+    Array.isArray(restored?.skippedIds) ? restored.skippedIds.filter((id) => typeof id === 'string' && id) : [],
+  );
+  const skippedPlayed = () => questions.filter((item) => !item.isRetry && skippedIds.has(item.questionId)).length;
 
   function setKeyHandler(fn) {
     if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -174,9 +213,6 @@ export function runDrill(root, ctx, cfg) {
   };
 
   let total = questions.length;
-  // Повтор — практика без переоценки: знаменатель итогового раунда остаётся
-  // равным числу исходных вопросов, даже если очередь выросла.
-  const scoringTotal = Math.max(1, questions.filter((question) => !question.isRetry).length);
   // Старая сохранённая сессия не должна неожиданно изменить правила оценивания
   // после обновления. Новая сессия получает флаг вместе с настройкой раунда.
   const retryBuildOnce = questions.some((question) => question.kind === 'build') && (restored
@@ -193,27 +229,54 @@ export function runDrill(root, ctx, cfg) {
       kind: 'drill', mode, title, subtitle, questions: serializeQuestions(questions),
       idx, correct, answered, mistakes, locked, scheduleSrs, backLabel, retryBuildOnce,
       timed, seconds, timeLeft, lastAnswer, buildUsedIdx, buildEndings, typedDraft,
+      answers: Object.fromEntries(answers), reviewIdx: reviewIdx === null ? -1 : reviewIdx,
+      skippedIds: [...skippedIds],
     });
   }
 
   function finish() {
+    if (finished) return;
     finished = true;
     stopTimer();
     clearActiveSession(sessionKey);
     setKeyHandler(null);
+    reviewIdx = null;
+    reviewAfterFinish = false;
     const acc = answered ? Math.round((correct / answered) * 100) : 0;
     if (timed && !resumedTimed) recordSprint(correct);
-    const finishResult = { correct, answered, acc, mistakes };
-    const finalTotal = retryBuildOnce ? scoringTotal : total;
-    const pct = Math.round((correct / Math.max(1, timed ? answered : finalTotal)) * 100);
+    recordRound();
+    const finishResult = { correct, answered, acc, mistakes, skipped: skippedPlayed() };
+    renderFinishScreen();
+    cfg.onFinish?.(finishResult);
+  }
+
+  /** Итоговый экран. Отдельная функция нужна для возврата из разбора ответов. */
+  function renderFinishScreen() {
+    setKeyHandler(null);
+    ctx.cleanup = null;
+    // Знаменатель итога: исходные задания без повторов и без пропущенных —
+    // пропуск не должен снижать точность («без штрафа»). В спринте знаменатель
+    // прежний — число ответов за минуту.
+    const playedTotal = questions.filter((item) => !item.isRetry && !skippedIds.has(item.questionId)).length;
+    const pct = Math.round((correct / Math.max(1, timed ? answered : playedTotal)) * 100);
+    const canReviewAnswers = !timed && prevAnswered(questions.length) !== null;
+    // Ошибки связаны с заданием по questionId: так из итога открывается
+    // просмотр именно этого вопроса, даже если карточки у него нет.
+    const indexByQuestionId = new Map(questions.map((item, i) => [item.questionId, i]));
+    const reviewableMistake = (m) => {
+      const i = m?.questionId ? indexByQuestionId.get(m.questionId) : undefined;
+      return Number.isInteger(i) && answerOf(i) ? i : null;
+    };
+    const hasCardMistakes = mistakes.some((m) => m.entryId && ctx.getEntry(m.entryId));
+    const firstMistakeReview = mistakes.map(reviewableMistake).find((i) => i !== null);
     root.innerHTML = `<div class="section">
       <h1>${esc(title)} — итог</h1>
       <div class="card" style="max-width:560px">
         <div class="row between" style="gap:24px">
           <div>
-            <div class="stat-num" style="color:var(--accent)">${timed ? correct : `${correct} / ${finalTotal}`}</div>
+            <div class="stat-num" style="color:var(--accent)">${timed ? correct : playedTotal ? `${correct} / ${playedTotal}` : '0'}</div>
             <div class="stat-label">${timed ? 'правильных за 60 секунд' : 'правильных ответов'}</div>
-            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}${resumedTimed ? ' · продолжение сессии: рекорд не обновляется' : ''}</div>
+            <div class="stat-label" style="margin-top:6px">точность ${pct}%${timed && getState().stats.sprintBest ? ` · рекорд ${getState().stats.sprintBest}` : ''}${resumedTimed ? ' · продолжение сессии: рекорд не обновляется' : ''}${skippedPlayed() ? ` · пропущено без штрафа: ${skippedPlayed()}` : ''}</div>
           </div>
           ${ringSVG(pct, 96, 8)}
         </div>
@@ -221,13 +284,16 @@ export function runDrill(root, ctx, cfg) {
         ${mistakes.length ? `<div style="margin-top:20px"><h3>Стоит повторить (${mistakes.length})</h3>
           <div class="list">${mistakes.slice(0, 12).map((m) => `<div class="list row between">
             <div><strong>${answerTextHTML(m.label || m.de || m.answer || '')}</strong><div class="small muted">${esc(m.ru || '')}</div></div>
-            ${speakBtn(m.speak || m.de || m.answer, ctx)}
+            <div class="row">${speakBtn(m.speak || m.de || m.answer, ctx)}${reviewableMistake(m) !== null ? `<button class="btn sm ghost" type="button" data-review-mistake="${reviewableMistake(m)}">Посмотреть</button>` : ''}</div>
           </div>`).join('')}</div></div>` : '<p class="muted" style="margin-top:18px">Ошибок нет — отличная работа!</p>'}
-        <div class="row" style="margin-top:22px">
+        <div class="row" style="margin-top:22px;flex-wrap:wrap">
           <button class="btn primary" id="againBtn">Ещё раунд</button>
           <button class="btn" id="backBtn">${esc(backLabel)}</button>
-          ${mistakes.some((m) => m.entryId && ctx.getEntry(m.entryId)) ? '<button class="btn" id="retryMissBtn">Разобрать ошибки</button>' : ''}
+          ${canReviewAnswers ? '<button class="btn" id="reviewAllBtn">Разобрать ответы</button>' : ''}
+          ${hasCardMistakes ? '<button class="btn" id="retryMissBtn">Разобрать ошибки</button>' : ''}
+          ${!hasCardMistakes && firstMistakeReview !== undefined ? '<button class="btn" id="reviewMistakesBtn">Разобрать ошибки</button>' : ''}
         </div>
+        ${canReviewAnswers ? '<p class="small muted" style="margin-top:10px">«Разобрать ответы» открывает задания по одному: видно, что вы написали, правильный ответ и объяснение. Оценки при этом не меняются.</p>' : ''}
       </div>
     </div>`;
     bindSpeak(root, ctx);
@@ -239,12 +305,30 @@ export function runDrill(root, ctx, cfg) {
       if (cfg.onBack) cfg.onBack();
       else ctx.go(mode);
     });
+    root.querySelector('#reviewAllBtn')?.addEventListener('click', () => {
+      const last = prevAnswered(questions.length);
+      if (last === null) return;
+      reviewAfterFinish = true;
+      reviewIdx = last;
+      show();
+    });
     root.querySelector('#retryMissBtn')?.addEventListener('click', () => {
       const ids = [...new Set(mistakes.map((m) => m.entryId).filter(Boolean))];
       const entries = ids.map((id) => ctx.getEntry(id)).filter(Boolean);
       ctx.startSession('mistakes', entries);
     });
-    cfg.onFinish?.(finishResult);
+    // Просмотр задания по ошибке из списка: тот же режим, что у кубиков,
+    // но доступен и заданиям без карточки (сборка фразы, грамматика).
+    const openMistakeReview = (index) => {
+      if (!Number.isInteger(index) || !answerOf(index)) return;
+      reviewAfterFinish = true;
+      reviewIdx = index;
+      show();
+    };
+    root.querySelectorAll('[data-review-mistake]').forEach((btn) => {
+      btn.addEventListener('click', () => openMistakeReview(Number(btn.dataset.reviewMistake)));
+    });
+    root.querySelector('#reviewMistakesBtn')?.addEventListener('click', () => openMistakeReview(firstMistakeReview));
   }
 
   /** Возвращает пару «индекс плитки — окончание» без сдвига позиций. */
@@ -271,12 +355,98 @@ export function runDrill(root, ctx, cfg) {
     return '';
   }
 
+  /** Снимок ответа на задание по индексу в очереди (или null, если не отвечено). */
+  function answerOf(index) {
+    const question = questions[index];
+    return question ? answers.get(question.questionId) || null : null;
+  }
+
+  /** Просмотр прошлых ответов недоступен в спринте: там идёт отсчёт времени. */
+  const canNavigate = !timed;
+
+  function prevAnswered(from) {
+    if (!canNavigate) return null;
+    for (let i = Math.min(from, questions.length) - 1; i >= 0; i--) if (answerOf(i)) return i;
+    return null;
+  }
+
+  function nextAnswered(from, limit) {
+    for (let i = from + 1; i <= Math.min(limit, questions.length - 1); i++) if (answerOf(i)) return i;
+    return null;
+  }
+
+  /** Переход к уже отвеченному заданию: вопрос и разбор открываются без правок. */
+  function goToReview(index) {
+    if (!canNavigate || !Number.isInteger(index)) return;
+    const target = Math.max(0, Math.min(index, questions.length - 1));
+    if (!answerOf(target)) return;
+    reviewIdx = target;
+    document.activeElement?.blur?.();
+    show();
+    persist();
+  }
+
+  /** Возврат к текущему неотвеченному заданию (или к итогу, если всё решено). */
+  function toCurrent() {
+    if (reviewIdx === null) return;
+    reviewIdx = null;
+    if (reviewAfterFinish) { reviewAfterFinish = false; renderFinishScreen(); return; }
+    show();
+    persist();
+  }
+
+  /** «Вперёд» по просмотренным ответам; в конце — к текущему заданию или итогу. */
+  function reviewForward() {
+    if (reviewIdx === null) return;
+    const limit = reviewAfterFinish ? questions.length - 1 : idx;
+    const forward = nextAnswered(reviewIdx, limit);
+    if (forward === null) { toCurrent(); return; }
+    reviewIdx = forward;
+    show();
+    persist();
+  }
+
+  /**
+   * Кубики с номерами: зелёный — отвечено верно, красный — с ошибкой, синий —
+   * задание, которое открыто сейчас. Решённые кубики — кнопки перехода к
+   * разбору, поэтому к прошлому заданию можно вернуться и посмотреть ответ.
+   */
+  function dotsInner(activeIndex) {
+    return questions.map((questionItem, i) => {
+      const saved = answers.get(questionItem.questionId);
+      const classes = ['dot'];
+      if (saved) classes.push(saved.ok ? 'ok' : 'bad');
+      if (i === activeIndex) classes.push('now');
+      const state = saved ? (saved.ok ? 'верно' : 'ошибка') : 'без ответа';
+      const jumpable = canNavigate && Boolean(saved);
+      return `<button type="button" class="${classes.join(' ')}" data-jump="${i}"${jumpable ? '' : ' disabled'} aria-label="Задание ${i + 1}: ${state}" title="Задание ${i + 1}: ${state}"${i === activeIndex ? ' aria-current="step"' : ''}>${i + 1}</button>`;
+    }).join('');
+  }
+
+  function dotsHTML(activeIndex) {
+    if (total > 20 || timed) return '';
+    return `<div class="dot-grid" role="group" aria-label="Задания: зелёные решены верно, красные — с ошибкой">${dotsInner(activeIndex)}</div>`;
+  }
+
+  /** Переход к прошлому заданию по клику на кубик (после ответа кубики живые). */
+  function bindDots(scope = root) {
+    scope.querySelectorAll('[data-jump]').forEach((dot) => {
+      dot.addEventListener('click', () => goToReview(Number(dot.dataset.jump)));
+    });
+  }
+
   function show() {
     if (timed && endsAt && Date.now() >= endsAt) { timeLeft = 0; return finish(); }
     if (timed && timeLeft <= 0) return finish();
-    locked = false;
-    lastAnswer = null;
-    q = questions[idx];
+    const positionIndex = reviewIdx === null ? idx : reviewIdx;
+    const question = questions[positionIndex];
+    if (!question) return finish();
+    const savedAnswer = answerOf(positionIndex);
+    // Возврат с просмотра на уже отвеченное текущее задание: показываем разбор,
+    // а не «пустой» вопрос. Иначе ответ выглядел бы потерянным.
+    locked = reviewIdx !== null || Boolean(savedAnswer);
+    lastAnswer = savedAnswer ? { typed: savedAnswer.typed, ok: savedAnswer.ok } : null;
+    q = question;
     isChoice = q.kind === 'choice' || (!q.kind && Array.isArray(q.options));
     const isPlural = q.kind === 'plural' && Boolean(q.entry);
     const buildParts = q.kind === 'build' ? splitBuildText(q.answer) : null;
@@ -340,28 +510,31 @@ export function runDrill(root, ctx, cfg) {
         ? 'Напишите то, что слышите…'
         : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
-        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${q.strictAnswer ? 'Напишите всё предложение по-немецки…' : placeholder}" value="${esc(q.strictAnswer && restored?.idx === idx ? typedDraft : '')}">
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${q.strictAnswer ? 'Напишите всё предложение по-немецки…' : placeholder}" value="${esc(restored?.idx === idx ? typedDraft : '')}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
         ${ruleHintBlock}`;
     }
+
+    const reviewing = reviewIdx !== null;
+    const answeredNow = questions.filter((questionItem) => answers.has(questionItem.questionId)).length;
 
     root.innerHTML = `<div class="section">
       <div class="row between" style="margin-bottom:10px">
         <h1 class="page-head__title" style="font-size:20px">${icon(modeIcon, 'head-ico')}<span>${esc(title)}</span></h1>
         <div class="row">
           ${favoriteBtnHTML(favoriteEntryId(), { label: 'это слово' })}
-          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill" aria-label="Вопрос ${idx + 1} из ${total}">${idx + 1} / ${total}</span>`}
+          ${timed ? `<span class="pill warn" id="timerPill">${icon('clock')} <span id="timerVal">${timeLeft}</span> с</span>` : `<span class="pill" aria-label="Вопрос ${positionIndex + 1} из ${total}">${positionIndex + 1} / ${total}</span>`}
+          ${reviewing ? '<span class="pill accent" id="reviewPill">Просмотр ответа</span>' : ''}
           <span class="pill accent" aria-label="Верных ответов: ${correct}">${icon('check')} ${correct}</span>
         </div>
       </div>
-      ${total <= 20 && !timed ? `<div class="dot-grid">${questions.map((_, i) =>
-        `<span class="dot${i === idx ? ' now' : i < idx ? ' on' : ''}">${i + 1}</span>`).join('')}</div>` : ''}
+      ${dotsHTML(positionIndex)}
+      ${progressBar(Math.min(100, (answeredNow / total) * 100), reviewing ? `Просмотр задания ${positionIndex + 1} из ${total}` : `Вопрос ${positionIndex + 1} из ${total}`)}
       ${cfg.note ? `<details class="q-note"${cfg.note.open ? ' open' : ''}>
         <summary>${esc(cfg.note.title || 'Объяснение')}</summary>
         <div class="q-note__body">${cfg.note.html || esc(cfg.note.text || '')}</div>
       </details>` : ''}
-      ${progressBar(((idx + (locked ? 1 : 0)) / total) * 100, `Вопрос ${idx + 1} из ${total}`)}
       <div class="card q-card" id="qCard" style="margin-top:16px" tabindex="-1" aria-live="off">
         ${subtitle ? `<div class="small muted" style="margin-bottom:10px">${esc(subtitle)}</div>` : ''}
         ${cfg.showEntryCard && q.entry ? `<div class="q-hint-card" style="margin-bottom:14px">
@@ -374,16 +547,34 @@ export function runDrill(root, ctx, cfg) {
         ${body}
         <div id="feedbackSlot" role="status" aria-live="polite"></div>
       </div>
+      ${!locked ? `<div class="row" style="margin-top:12px;justify-content:center"><button class="btn sm ghost" id="skipBtn" type="button">Пропустить вопрос</button></div>` : ''}
+      ${reviewing ? `<div class="q-review-note">${icon('reading')} Просмотр прошлого задания: ответ и разбор сохранены, оценка и статистика не меняются.</div>` : ''}
+      ${canNavigate && (total > 1) ? `<div class="row q-nav" id="qNav">
+        <button class="btn sm" id="prevQBtn" type="button"${prevAnswered(positionIndex) === null ? ' disabled' : ''}>${icon('arrowLeft')} Предыдущее</button>
+        ${reviewing ? `<button class="btn sm" id="forwardQBtn" type="button">Следующее ${icon('arrowRight')}</button>
+        <button class="btn sm ghost" id="currentQBtn" type="button">${reviewAfterFinish ? 'К итогу' : 'К текущему заданию'}</button>`
+          : '<span class="small muted q-nav__hint">Решённые задания открываются по номерам сверху — можно вернуться и посмотреть ответ</span>'}
+      </div>` : ''}
       <div class="row small muted" style="margin-top:10px;justify-content:center">
         <span><span class="kbd">Enter</span> проверить / дальше</span>
         <span><span class="kbd">T</span> озвучка</span>
+        ${!locked ? '<span><span class="kbd">S</span> пропустить</span>' : ''}
         ${isPlural && q.ruleHint ? '<span><span class="kbd">H</span> правило</span>' : ''}
         ${q.kind === 'build' ? '<span><span class="kbd">H</span> подсказка</span>' : ''}
         ${isChoice ? `<span><span class="kbd">1–${Math.min(9, q.options.length)}</span> выбор</span>` : ''}
+        ${canNavigate && total > 1 ? '<span><span class="kbd">←</span>/<span class="kbd">→</span> задания</span>' : ''}
       </div>
     </div>`;
     bindSpeak(root, ctx);
     bindFavorites(root, ctx);
+    bindDots();
+    root.querySelector('#prevQBtn')?.addEventListener('click', () => {
+      const target = prevAnswered(positionIndex);
+      if (target !== null) goToReview(target);
+    });
+    root.querySelector('#forwardQBtn')?.addEventListener('click', reviewForward);
+    root.querySelector('#currentQBtn')?.addEventListener('click', toCurrent);
+    root.querySelector('#skipBtn')?.addEventListener('click', skipQuestion);
     // После звёздочки возвращаем курсор в поле ответа: она не должна отнимать
     // фокус у ввода, иначе следующий символ уходит «в никуда».
     root.querySelectorAll('[data-fav]').forEach((btn) => btn.addEventListener('click', () => {
@@ -459,24 +650,47 @@ export function runDrill(root, ctx, cfg) {
         inp.value = inp.value.slice(0, p) + b.dataset.ins + inp.value.slice(inp.selectionEnd ?? p);
         inp.focus();
         inp.setSelectionRange(p + b.dataset.ins.length, p + b.dataset.ins.length);
-        if (q.strictAnswer) { typedDraft = inp.value; persist(); }
+        typedDraft = inp.value; persist();
       }));
       root.querySelector('#checkBtn')?.addEventListener('click', () => submit(root.querySelector('#answerInput').value));
-      root.querySelector('#answerInput')?.addEventListener('input', (e) => { if (q.strictAnswer) { typedDraft = e.target.value; persist(); } });
+      root.querySelector('#answerInput')?.addEventListener('input', (e) => { typedDraft = e.target.value; persist(); });
       root.querySelector('#hintBtn')?.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
-        if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); }
+        if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); typedDraft = inp.value; persist(); }
       });
       root.querySelector('#ruleHintBtn')?.addEventListener('click', toggleRuleHint);
       root.querySelector('#answerInput')?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !locked) submit(e.target.value);
+        if (e.key !== 'Enter') return;
+        // Без stopPropagation тот же Enter долетал до обработчика на document:
+        // он видел уже заблокированный вопрос и перелистывал его, не показав
+        // разбор. Теперь Enter только проверяет ответ.
+        e.preventDefault();
+        e.stopPropagation();
+        if (!locked) submit(e.target.value);
       });
     }
 
     setKeyHandler((e) => {
-      if (e.repeat) return;
+      if (e.repeat || e.defaultPrevented) return;
+      // Разметку могли заменить другим экраном: старый обработчик не должен
+      // перехватывать клавиши и мешать новому упражнению.
+      if (root.isConnected === false) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft' && canNavigate) {
+        const target = prevAnswered(positionIndex);
+        if (target !== null) { e.preventDefault(); goToReview(target); }
+        return;
+      }
+      if (e.key === 'ArrowRight' && canNavigate && reviewIdx !== null) {
+        e.preventDefault(); reviewForward(); return;
+      }
+      if (e.key === 'Escape' && reviewIdx !== null) {
+        e.preventDefault(); toCurrent(); return;
+      }
+      if ((e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') && !locked && reviewIdx === null) {
+        e.preventDefault(); skipQuestion(); return;
+      }
       if (e.key.toLowerCase() === 't' && q.speak) { e.preventDefault(); ctx.speak(q.speak, true); return; }
       if (e.key.toLowerCase() === 'h' && !locked && (isPlural || q.kind === 'build')) {
         e.preventDefault();
@@ -488,11 +702,24 @@ export function runDrill(root, ctx, cfg) {
         const o = q.options[+e.key - 1];
         if (o) { e.preventDefault(); submit(o); }
       } else if (e.key === 'Enter' && locked && tag !== 'BUTTON') {
-        e.preventDefault(); next();
+        // В просмотре Enter листает разбор, а не очередь вопросов.
+        e.preventDefault();
+        if (reviewIdx !== null) reviewForward(); else next();
       }
     });
 
-    if (pendingRestore) {
+    if (savedAnswer) {
+      // Просмотр прошлого задания (или возврат к уже отвеченному текущему):
+      // показываем написанный ответ и разбор, но ничего не переоцениваем.
+      if (q.kind === 'build') {
+        restoreBuildDraft({ usedIdx: savedAnswer.usedIdx, endings: savedAnswer.endings });
+      }
+      const savedPlural = q.kind === 'plural' && q.entry ? checkPluralAnswer(savedAnswer.typed, q.entry) : null;
+      const field = root.querySelector('#answerInput');
+      if (field && !field.value) field.value = savedAnswer.typed;
+      renderAnswerState(savedAnswer.typed, savedAnswer.ok, savedPlural);
+      pendingRestore = null;
+    } else if (pendingRestore) {
       const pending = pendingRestore;
       pendingRestore = null;
       // lastAnswer восстанавливаем до persist(): иначе сохранение теряло разбор
@@ -555,7 +782,8 @@ export function runDrill(root, ctx, cfg) {
       inp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          submitBuild();
+          e.stopPropagation();
+          if (!locked) submitBuild();
         }
       });
     });
@@ -582,9 +810,7 @@ export function runDrill(root, ctx, cfg) {
     if (!retryBuildOnce || timed || q.kind !== 'build' || q.isRetry || q.retryScheduled) return;
     if (questions.length >= 200) return; // serializeQuestions хранит не более 200 вопросов
     const originalId = q.questionId;
-    let retryId = `${originalId}:retry`;
-    while (usedQuestionIds.has(retryId)) retryId += '-x';
-    usedQuestionIds.add(retryId);
+    const retryId = freshQuestionId(`${originalId}:retry`);
     const retry = {
       ...q,
       questionId: retryId,
@@ -678,15 +904,17 @@ export function runDrill(root, ctx, cfg) {
           // «До правильного ответа»: вопрос возвращается в конец очереди, пока
           // пользователь не ответит верно. Ограничение — предел сохранения.
           if (cfg.repeatUntilCorrect && questions.length < 200) {
-            questions.push(q);
+            // Копия с новым id: иначе повтор унаследовал бы снимок ответа
+            // исходного вопроса и открывался бы сразу с разбором.
+            questions.push({ ...q, questionId: freshQuestionId(`${q.questionId}~повтор`) });
             total = questions.length;
           }
         }
         // В timed-режиме локальный список ошибок по-прежнему пополняется,
         // как и раньше; только повтор ошибки не должен этого делать.
         mistakes.push(q.entry
-          ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId }
-          : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId });
+          ? { ...q.entry, label: q.mistakeLabel, speak: q.speakAnswer || q.speak || q.entry.de, answer: q.answer, entryId: q.entryId, questionId: q.questionId }
+          : { de: q.speak || q.prompt.replace('___', q.answer), ru: q.sub || '', answer: q.answer, entryId: q.entryId, questionId: q.questionId });
         // Отдельный режим повтора не заменяет repeatUntilCorrect уроков:
         // здесь вопрос возвращается ровно один раз и только для сборки.
         scheduleBuildRetry();
@@ -697,6 +925,13 @@ export function runDrill(root, ctx, cfg) {
     // Сохраняем и ответ, и флаг locked: после возврата не будет двойного счёта,
     // а экран разбора восстановится по lastAnswer.
     lastAnswer = { typed: String(typed), ok };
+    // Снимок нужен для разбора прошлых заданий и для «кубиков» с результатом.
+    answers.set(q.questionId, {
+      typed: String(typed),
+      ok,
+      usedIdx: q.kind === 'build' ? [...buildUsedIdx] : [],
+      endings: q.kind === 'build' ? [...buildEndings] : [],
+    });
     renderAnswerState(String(typed), ok, pluralRes);
     persist();
   }
@@ -704,6 +939,8 @@ export function runDrill(root, ctx, cfg) {
   /** Единый вид «ответ уже дан»: подсветка, объяснение и кнопка «Дальше». */
   function renderAnswerState(typed, ok, pluralRes = null) {
     if (!locked) locked = true;
+    // Вопрос отвечен (или восстановлен с разбором) — пропускать уже нечего.
+    root.querySelector('#skipBtn')?.remove();
     // В сборке слот перерисовывается в «отвеченном» виде: видно, какие
     // окончания вписаны верно, какие нет.
     if (q.kind === 'build') renderSlot();
@@ -717,6 +954,8 @@ export function runDrill(root, ctx, cfg) {
     });
     const inp = root.querySelector('#answerInput');
     if (inp) {
+      // При просмотре поле перерисовывается заново — возвращаем в него ответ.
+      if (!inp.value) inp.value = String(typed || '');
       inp.disabled = true;
       inp.classList.add(ok ? 'correct' : 'wrong');
     }
@@ -774,12 +1013,38 @@ export function runDrill(root, ctx, cfg) {
     // только её значение, иначе aria-valuenow остаётся на предыдущем вопросе.
     const bar = root.querySelector('.progress');
     if (bar) {
-      const w = Math.max(0, Math.min(100, Math.round(((idx + 1) / total) * 100)));
+      const doneNow = questions.filter((questionItem) => answers.has(questionItem.questionId)).length;
+      const w = Math.max(0, Math.min(100, Math.round((doneNow / total) * 100)));
       bar.setAttribute('aria-valuenow', String(w));
       const fill = bar.querySelector('span');
       if (fill) fill.style.width = `${w}%`;
     }
-    const nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
+    // Счётчик верных ответов обновляется сразу: шапка не перерисовывается.
+    const correctPill = root.querySelector('[aria-label^="Верных ответов"]');
+    if (correctPill) {
+      correctPill.innerHTML = `${icon('check')} ${correct}`;
+      correctPill.setAttribute('aria-label', `Верных ответов: ${correct}`);
+    }
+    // Кубики обновляются сразу после ответа: зелёный — верно, красный — ошибка.
+    const grid = root.querySelector('.dot-grid');
+    if (grid) {
+      grid.innerHTML = dotsInner(reviewIdx === null ? idx : reviewIdx);
+      bindDots(grid);
+    }
+    // В просмотре «Дальше» листает разбор, а не очередь вопросов.
+    let nextLabel = '';
+    let goForward = next;
+    if (reviewIdx !== null) {
+      const limit = reviewAfterFinish ? questions.length - 1 : idx;
+      const forward = nextAnswered(reviewIdx, limit);
+      if (forward !== null) nextLabel = 'Следующее задание';
+      else {
+        nextLabel = reviewAfterFinish ? 'К итогу' : 'К текущему заданию';
+        goForward = toCurrent;
+      }
+    } else {
+      nextLabel = idx + 1 < total ? 'Дальше ↵' : 'Завершить ↵';
+    }
     root.querySelector('#feedbackSlot').innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
       <div class="row between"><strong class="row" style="gap:7px">${icon(ok ? 'checkCircle' : 'xCircle')} ${ok ? 'Верно' : 'Не совсем'}</strong>
       ${feedbackSpeak ? speakBtn(feedbackSpeak, ctx, { title: 'Повторить озвучку' }) : ''}</div>
@@ -793,14 +1058,30 @@ export function runDrill(root, ctx, cfg) {
     </div>`;
     bindSpeak(root.querySelector('#feedbackSlot'), ctx);
     const nextBtn = root.querySelector('#nextBtn');
-    nextBtn.addEventListener('click', next);
+    nextBtn.addEventListener('click', goForward);
     // После ответа фокус уходит на «Дальше»: клавиатура и скринридер
     // продолжают поток одним Enter, не разыскивая кнопку заново.
     nextBtn.focus?.();
   }
 
+  /**
+   * Пропуск вопроса без штрафа: ответ и ошибка не записываются, вопрос
+   * исключается из знаменателя итога. В уроках «до правильного ответа»
+   * пропущенное задание просто выпадает из очереди.
+   */
+  function skipQuestion() {
+    if (locked || reviewIdx !== null || finished) return;
+    skippedIds.add(q.questionId);
+    typedDraft = '';
+    idx++;
+    if (timed && timeLeft <= 0) return finish();
+    if (idx >= total) return finish();
+    show();
+  }
+
   function next() {
     typedDraft = '';
+    reviewIdx = null;
     idx++;
     if (timed && timeLeft <= 0) return finish();
     if (idx >= total) return finish();

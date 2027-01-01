@@ -1,6 +1,6 @@
 import { DIALOGUES } from '../data/dialogues.js';
 import { icon } from '../ui/icons.js';
-import { markDone, isDone, getState, recordAnswer } from '../store.js';
+import { markDone, isDone, getState, recordAnswer, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 import { esc, speakBtn, bindSpeak, bindClickable, answerTextHTML } from '../ui/common.js';
 import { checkAnswer, shuffle } from '../answer.js';
 import { beep } from '../audio.js';
@@ -20,6 +20,8 @@ export function renderDialogues(root, ctx) {
     ctx.cleanup = null;
     root.onkeydown = null;
     syncHash('dialogues');
+    ctx.setSubLabel?.('');
+    const savedDlg = getActiveSession('dialogue');
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('chat', 'head-ico')}<span>Ролевые диалоги</span></h1>
       <p class="lead">Живые сценарии: регистратура, аптека, квартира, анамнез, осмотр, назначение, передача смены, неотложная помощь, выписка. Вы играете врача или пациента и выбираете реплику.</p>
@@ -29,6 +31,7 @@ export function renderDialogues(root, ctx) {
         <h3 style="margin-top:10px">${esc(d.title)}</h3>
         <div class="small muted">${esc(d.situation)}</div>
         <div class="tiny muted" style="margin-top:8px">${d.lines.filter((l) => l.who === 'ich').length} ваших реплик</div>
+        ${savedDlg?.entityId === d.id ? '<div class="tiny" style="margin-top:8px">↩ есть незавершённый проход</div>' : ''}
       </div>`).join('')}</div>
     </div>`;
     root.querySelectorAll('.dlg-tile').forEach((t) => bindClickable(t, () => open(t.dataset.id)));
@@ -43,12 +46,22 @@ export function renderDialogues(root, ctx) {
     const d = DIALOGUES.find((x) => x.id === id);
     if (!d) return list();
     syncHash('dialogues', d.id);
+    ctx.setSubLabel?.(d.title);
     let step = 0, correct = 0, answered = 0;
     let activeChoices = [];
     let lastShuffledStep = -1;
     /** Реплика NPC, которую нужно озвучить после перерисовки. */
     let pendingSpeak = '';
     const stream = [];
+    // Восстановление незавершённого прохода этого же сценария: шаг и история
+    // реплик лежат в activeSessions (см. persist в choose).
+    const savedSession = getActiveSession('dialogue');
+    if (savedSession?.entityId === d.id && Array.isArray(savedSession.stream) && savedSession.stream.length) {
+      step = Math.min(Math.max(0, savedSession.step || 0), d.lines.length);
+      correct = savedSession.correct || 0;
+      answered = savedSession.answered || 0;
+      stream.push(...savedSession.stream);
+    }
 
     /**
      * Прокручивает реплики NPC до следующего хода игрока. Без этого экран
@@ -154,6 +167,19 @@ export function renderDialogues(root, ctx) {
       };
     }
 
+    /** Контрольная точка после хода игрока: отсюда диалог можно продолжить. */
+    function persist() {
+      if (!answered) return;
+      saveActiveSession('dialogue', {
+        kind: 'dialogue', mode: 'dialogues', title: d.title, entityId: d.id,
+        step, total: d.lines.length, correct, answered,
+        stream: stream.map((m) => ({
+          who: m.who, de: m.de, ru: m.ru,
+          ...(m.ok === true || m.ok === false ? { ok: m.ok } : {}),
+        })),
+      });
+    }
+
     function choose(choice) {
       answered++;
       if (choice.ok) correct++;
@@ -171,6 +197,7 @@ export function renderDialogues(root, ctx) {
         step++;
         advanceNpc();
         render();
+        persist();
       });
       root.onkeydown = (e) => {
         const tag = document.activeElement?.tagName;
@@ -181,6 +208,7 @@ export function renderDialogues(root, ctx) {
 
     function finish() {
       root.onkeydown = null;
+      if (getActiveSession('dialogue')?.entityId === d.id) clearActiveSession('dialogue');
       const pct = Math.round((correct / Math.max(1, answered)) * 100);
       markDone('doneDialogues', d.id);
       root.innerHTML = `<div class="section" style="max-width:620px;margin:0 auto">
@@ -200,7 +228,9 @@ export function renderDialogues(root, ctx) {
     }
 
     // Вступительные реплики NPC показываем сразу и останавливаемся на ходе игрока.
-    step = 0;
+    // При восстановлении step/stream уже заданы из сессии: advanceNpc на
+    // реплике игрока ничего не делает, а в конце истории покажет финал.
+    if (!stream.length) step = 0;
     advanceNpc();
     render();
   }

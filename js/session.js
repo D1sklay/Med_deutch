@@ -141,6 +141,9 @@ const mistakes = (value) => Array.isArray(value) ? value.slice(0, 200).map((raw)
   const clean = {
     de: text(raw.de, 5000), ru: text(raw.ru, 5000), label: text(raw.label, 5000),
     answer: text(raw.answer, 5000), speak: text(raw.speak, 5000), entryId: safeId(raw.entryId),
+    // Связь ошибки с заданием раунда: по ней из итога открывается просмотр
+    // вопроса, даже если у задания нет карточки (сборка, грамматика).
+    questionId: safeId(raw.questionId),
   };
   return clean.de || clean.answer || clean.label ? clean : null;
 }).filter(Boolean) : [];
@@ -153,7 +156,7 @@ const savedEntryIds = (value) => Array.isArray(value) ? value.slice(0, 200).map(
 /** Общий формат записей activeSessions в хранилище прогресса. */
 export function sanitizeSession(raw) {
   if (!isObject(raw)) return null;
-  const kind = ['drill', 'cards', 'shadow'].includes(raw.kind) ? raw.kind : null;
+  const kind = ['drill', 'cards', 'shadow', 'dialogue', 'reading'].includes(raw.kind) ? raw.kind : null;
   if (!kind) return null;
   const clean = {
     version: 1,
@@ -163,6 +166,10 @@ export function sanitizeSession(raw) {
     subtitle: text(raw.subtitle, 5000),
     updatedAt: count(raw.updatedAt, Date.now()),
   };
+  // Ссылка на конкретную сущность (сценарий диалога, текст чтения) нужна,
+  // чтобы восстановить именно её и открыть по кнопке «Продолжить».
+  const entityId = safeId(raw.entityId);
+  if (entityId) clean.entityId = entityId;
   if (kind === 'drill') {
     clean.questions = serializeQuestions(raw.questions);
     if (!clean.questions.length) return null;
@@ -172,6 +179,31 @@ export function sanitizeSession(raw) {
     clean.mistakes = mistakes(raw.mistakes);
     clean.locked = Boolean(raw.locked);
     clean.typedDraft = text(raw.typedDraft, 5000);
+    // Пропущенные без штрафа вопросы: по ним итог исключает задания из
+    // знаменателя, а после возврата кубик остаётся серым, а не «отвеченным».
+    clean.skippedIds = Array.isArray(raw.skippedIds)
+      ? raw.skippedIds.slice(0, 200).map((item) => safeId(typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+      : [];
+    // Снимки ответов по questionId: по ним после возврата рисуются «кубики» с
+    // результатом и открывается разбор прошлых заданий.
+    clean.answers = {};
+    if (isObject(raw.answers)) {
+      for (const [id, value] of Object.entries(raw.answers).slice(0, 200)) {
+        const key = safeId(id);
+        if (!key || !isObject(value)) continue;
+        clean.answers[key] = {
+          typed: text(value.typed, 5000),
+          ok: value.ok === true,
+          usedIdx: Array.isArray(value.usedIdx)
+            ? value.usedIdx.slice(0, 200).map((item) => count(item, -1)).filter((item) => item >= 0)
+            : [],
+          endings: Array.isArray(value.endings) ? value.endings.slice(0, 200).map((item) => text(item, 32)) : [],
+        };
+      }
+    }
+    // -1 — обычный режим; иначе индекс задания, открытого для просмотра.
+    clean.reviewIdx = Number.isInteger(raw.reviewIdx) && raw.reviewIdx >= 0 && raw.reviewIdx < clean.questions.length
+      ? raw.reviewIdx : -1;
     // Ответ, который уже показан на экране: по нему после возврата
     // восстанавливается разбор, а не «пустой» вопрос без объяснения.
     if (isObject(raw.lastAnswer)) {
@@ -210,7 +242,7 @@ export function sanitizeSession(raw) {
         clean.requeued[id] = Math.min(2, count(value));
       }
     }
-  } else {
+  } else if (kind === 'shadow') {
     clean.items = Array.isArray(raw.items) ? raw.items.slice(0, 100).map((item) => {
       if (!isObject(item)) return null;
       const saved = entry(item.entry);
@@ -223,6 +255,35 @@ export function sanitizeSession(raw) {
     if (!clean.items.length) return null;
     clean.i = Math.min(count(raw.i), clean.items.length);
     clean.done = count(raw.done);
+  } else if (kind === 'dialogue') {
+    if (!clean.entityId) return null;
+    clean.step = count(raw.step);
+    clean.total = count(raw.total);
+    clean.correct = count(raw.correct);
+    clean.answered = count(raw.answered);
+    // История реплик целиком: по одному номеру шага восстановление показало бы
+    // «правильные» реплики вместо тех, что выбрал пользователь.
+    clean.stream = Array.isArray(raw.stream) ? raw.stream.slice(0, 100).map((m) => {
+      if (!isObject(m)) return null;
+      const who = text(m.who, 30);
+      const de = text(m.de, 5000);
+      if (!who || !de) return null;
+      const cleanMsg = { who, de, ru: text(m.ru, 5000) };
+      if (m.ok === true) cleanMsg.ok = true;
+      else if (m.ok === false) cleanMsg.ok = false;
+      return cleanMsg;
+    }).filter(Boolean) : [];
+    if (!clean.stream.length) return null;
+  } else if (kind === 'reading') {
+    if (!clean.entityId) return null;
+    clean.qi = Math.min(count(raw.qi), 500);
+    clean.total = count(raw.total);
+    clean.qCorrect = count(raw.qCorrect);
+    clean.showTranslation = Boolean(raw.showTranslation);
+    // Уже показанный вопрос восстанавливается с обратной связью, чтобы
+    // повторный вход не засчитывал тот же ответ дважды.
+    clean.qAnswered = Boolean(raw.qAnswered);
+    clean.qPicked = Number.isInteger(raw.qPicked) && raw.qPicked >= 0 && raw.qPicked < 20 ? raw.qPicked : null;
   }
   return clean;
 }

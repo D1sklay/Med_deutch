@@ -51,6 +51,7 @@ const discoveredJs = discoverModules('js/app.js');
 const coreAssets = [
   'index.html',
   'manifest.webmanifest',
+  'manifest-paper.webmanifest',
   'css/app.css',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -95,7 +96,7 @@ if (basePath) {
 // sw.js: подставляем версию и полный список файлов (чистые пути + версионированные точки входа)
 let sw = swSource.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`);
 const precacheList = [
-  './', './index.html', './manifest.webmanifest', './css/app.css',
+  './', './index.html', './manifest.webmanifest', './manifest-paper.webmanifest', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
   ...discoveredJs.map((f) => `./${f}`),
 ];
@@ -119,6 +120,7 @@ fs.writeFileSync(path.join(DIST, '_headers'), [
   '/index.html\n  Cache-Control: no-cache, must-revalidate',
   '/sw.js\n  Cache-Control: no-cache, must-revalidate',
   '/manifest.webmanifest\n  Cache-Control: no-cache',
+  '/manifest-paper.webmanifest\n  Cache-Control: no-cache',
   '/*\n  X-Content-Type-Options: nosniff',
   '',
 ].join('\n'));

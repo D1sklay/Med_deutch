@@ -87,6 +87,39 @@ test('режим времён требует ручного ввода и стр
     typedDraft: 'Ich ha',
   });
   assert.equal(session.typedDraft, 'Ich ha', 'черновик не переживает сериализацию сессии');
+  // Снимки ответов и позиция просмотра: по ним после возврата рисуются кубики
+  // с результатом и открывается разбор прошлых заданий.
+  const withAnswers = sanitizeSession({
+    kind: 'drill', mode: 'quiz',
+    questions: [
+      { kind: 'type', answer: 'Haus', questionId: 'q1' },
+      { kind: 'build', prompt: 'Соберите', answer: 'Ich komme', tokens: ['Ich', 'komme'], questionId: 'q2' },
+    ],
+    idx: 2,
+    answers: {
+      q1: { typed: 'Haus', ok: true },
+      q2: { typed: 'Ich komme', ok: false, usedIdx: [0, 1], endings: ['', 'e'] },
+    },
+    reviewIdx: 1,
+  });
+  assert.deepEqual(withAnswers.answers.q1, { typed: 'Haus', ok: true, usedIdx: [], endings: [] });
+  assert.deepEqual(withAnswers.answers.q2, { typed: 'Ich komme', ok: false, usedIdx: [0, 1], endings: ['', 'e'] });
+  assert.equal(withAnswers.reviewIdx, 1, 'позиция просмотра не сохранилась');
+  const noAnswers = sanitizeSession({
+    kind: 'drill', mode: 'quiz', questions: [{ kind: 'type', answer: 'Haus', questionId: 'q1' }], idx: 1,
+  });
+  assert.deepEqual(noAnswers.answers, {}, 'пустые снимки должны быть объектом');
+  assert.equal(noAnswers.reviewIdx, -1, 'по умолчанию просмотр выключен');
+  const dirtyAnswers = sanitizeSession({
+    kind: 'drill', mode: 'quiz', questions: [{ kind: 'type', answer: 'Haus', questionId: 'q1' }],
+    // Вычисляемый ключ создаёт обычное свойство «__proto__» — его должен отсеять safeId.
+    answers: { ['__proto__']: { typed: 'x', ok: true }, q1: { typed: 'Haus', ok: true, usedIdx: [-5, 3, 'a'], endings: 5 } },
+    reviewIdx: 99,
+  });
+  assert.deepEqual(Object.keys(dirtyAnswers.answers), ['q1'], 'мусорные ключи попали в снимки');
+  assert.deepEqual(dirtyAnswers.answers.q1.usedIdx, [3], 'мусорные индексы плиток не отфильтрованы');
+  assert.deepEqual(dirtyAnswers.answers.q1.endings, [], 'не-массив окончаний должен стать пустым');
+  assert.equal(dirtyAnswers.reviewIdx, -1, 'позиция просмотра вне диапазона должна сбрасываться');
 
 });
 
@@ -1699,6 +1732,180 @@ test('подсказки времени сохраняются при сериа
   assert.equal(clean.grammarHint.rule, question.grammarHint.rule);
   assert.equal(clean.ruleId, question.ruleId);
   assert.equal(clean.ruleTitle, question.ruleTitle);
+});
+
+console.log('15. P0: сохранение настроек режимов и целостность журнала грамматики');
+test('настройки режима времён переживают перезагрузку и экспорт/импорт', () => {
+  const prevTrack = store.getSettings().tenseTrack;
+  const prevFocus = store.getSettings().tenseFocus;
+  try {
+    store.setSetting('tenseTrack', 'klinik');
+    store.setSetting('tenseFocus', 'perfekt');
+    assert.equal(store.load().settings.tenseTrack, 'klinik', 'tenseTrack потерян при чтении localStorage');
+    assert.equal(store.load().settings.tenseFocus, 'perfekt', 'tenseFocus потерян при чтении localStorage');
+    const exported = store.exportData();
+    store.importData(exported);
+    assert.equal(store.getSettings().tenseTrack, 'klinik', 'tenseTrack потерян при импорте');
+    assert.equal(store.getSettings().tenseFocus, 'perfekt', 'tenseFocus потерян при импорте');
+  } finally {
+    store.setSetting('tenseTrack', prevTrack ?? 'alltag');
+    store.setSetting('tenseFocus', prevFocus ?? 'mixed');
+  }
+});
+test('addGrammarMistake не увеличивает счётчик без валидного вопроса', () => {
+  store.resetAll();
+  store.addGrammarMistake('g_p0_regression', 'Тест', { prompt: 'Вопрос', answer: 'ja' });
+  const before = store.getGrammarMistakes().g_p0_regression.count;
+  assert.equal(before, 1);
+  store.addGrammarMistake('g_p0_regression', 'Тест', { prompt: '', answer: '' });
+  assert.equal(store.getGrammarMistakes().g_p0_regression.count, before, 'счётчик вырос без записи вопроса');
+  store.resetAll();
+});
+
+console.log('16. P1: реестр незавершённых тренировок и сессии диалогов/чтения');
+test('listActiveSessions отдаёт все сессии по свежести и убирает очищенные', () => {
+  store.resetAll();
+  assert.deepEqual(store.listActiveSessions(), [], 'реестр должен быть пуст после сброса');
+  assert.equal(store.saveActiveSession('drill:quiz', {
+    kind: 'drill', mode: 'quiz', title: 'Квиз',
+    questions: [{ kind: 'choice', prompt: 'Как будет «врач»?', answer: 'der Arzt', options: ['der Arzt', 'die Ärztin'] }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: false,
+    backLabel: '', timed: false, seconds: 60, timeLeft: 60,
+  }), true, 'drill-сессия не сохранилась');
+  assert.equal(store.saveActiveSession('dialogue', {
+    kind: 'dialogue', mode: 'dialogues', title: 'В регистратуре', entityId: 'd01',
+    step: 2, total: 9, correct: 1, answered: 1,
+    stream: [{ who: 'rezeption', de: 'Guten Tag!', ru: 'Добрый день!' }, { who: 'ich', de: 'Guten Tag!', ru: 'Добрый день!', ok: true }],
+  }), true, 'диалоговая сессия не сохранилась');
+  assert.equal(store.saveActiveSession('reading', {
+    kind: 'reading', mode: 'reading', title: 'Текст', entityId: 't01',
+    qi: 1, total: 3, qCorrect: 1, showTranslation: true, qAnswered: false, qPicked: null,
+  }), true, 'читательская сессия не сохранилась');
+  const list = store.listActiveSessions();
+  assert.deepEqual(list.map((s) => s.key).sort(), ['dialogue', 'drill:quiz', 'reading'], 'реестр не содержит все сессии');
+  for (let i = 1; i < list.length; i++) {
+    assert.ok(list[i - 1].updatedAt >= list[i].updatedAt, 'сессии не отсортированы по свежести');
+  }
+  const dlg = list.find((s) => s.key === 'dialogue');
+  assert.equal(dlg.entityId, 'd01', 'entityId диалога потерян');
+  assert.equal(dlg.stream[1].ok, true, 'ок-flags реплик потеряны');
+  store.clearActiveSession('dialogue');
+  assert.ok(!store.listActiveSessions().some((s) => s.key === 'dialogue'), 'очищенная сессия осталась в реестре');
+  store.resetAll();
+});
+test('sanitizeSession: диалоги/чтение требуют entityId и осмысленные данные', () => {
+  assert.equal(
+    sanitizeSession({ kind: 'dialogue', mode: 'dialogues', title: 'x', step: 1, stream: [{ who: 'arzt', de: 'Hallo' }] }),
+    null, 'диалог без entityId принят',
+  );
+  assert.equal(
+    sanitizeSession({ kind: 'dialogue', mode: 'dialogues', entityId: 'd01', stream: [] }),
+    null, 'диалог без истории принят',
+  );
+  const dlg = sanitizeSession({
+    kind: 'dialogue', mode: 'dialogues', entityId: 'd01', step: 3, total: 9, correct: 2, answered: 2,
+    stream: [
+      { who: 'arzt', de: 'Hallo', ru: 'Привет', ok: true },
+      { de: 'без говорящего' },
+      { who: 'ich', de: 'Ja', ru: 'Да', ok: false },
+    ],
+  });
+  assert.equal(dlg.stream.length, 2, 'мусорная реплика не отфильтрована');
+  assert.equal(dlg.stream[1].ok, false, 'флаг неверной реплики потерян');
+  assert.equal(sanitizeSession({ kind: 'reading', mode: 'reading', qi: 1 }), null, 'чтение без entityId принято');
+  const rd = sanitizeSession({ kind: 'reading', mode: 'reading', entityId: 't02', qi: 2, total: 4, qCorrect: 1, qAnswered: true, qPicked: 1 });
+  assert.equal(rd.qi, 2, 'qi чтения потерян');
+  assert.equal(rd.qPicked, 1, 'qPicked чтения потерян');
+  assert.equal(
+    sanitizeSession({ kind: 'reading', entityId: 't02', qi: 0, qPicked: -3 }).qPicked,
+    null, 'отрицательный qPicked не сброшен',
+  );
+  const drill = sanitizeSession({ kind: 'drill', mode: 'quiz', title: 'Квиз', questions: [{ kind: 'choice', prompt: 'p', answer: 'a', options: ['a', 'b'] }] });
+  assert.equal(drill.entityId, undefined, 'у drill-сессии не должно быть entityId');
+});
+
+console.log('17. P2: настройки навигации и сохранение фильтров');
+test('настройки navCollapsed/bottomNav переживают санитизацию', () => {
+  store.resetAll();
+  store.setSetting('navCollapsed', ['Тренировки', 'Тренировки ', 42, '']);
+  store.setSetting('bottomNav', ['quiz', 'home', 'quiz', 'bogus-mode']);
+  const loaded = store.load().settings;
+  assert.deepEqual(loaded.navCollapsed, ['Тренировки'], 'navCollapsed не очищен от мусора и дублей');
+  assert.deepEqual(loaded.bottomNav, ['quiz', 'home', 'bogus-mode'], 'bottomNav: дубли не убраны на уровне стора');
+  store.setSetting('bottomNav', null);
+  assert.equal(store.load().settings.bottomNav, null, 'null (панель по умолчанию) не сохранился');
+  store.setSetting('navCollapsed', 'не-массив');
+  assert.deepEqual(store.load().settings.navCollapsed, [], 'строка вместо массива не сброшена к пустому');
+  store.resetAll();
+});
+test('фильтры режимов: roundtrip без query, мусор отбрасывается, resetAll чистит ключ', () => {
+  store.resetAll();
+  assert.deepEqual(store.loadModeFilters(), {}, 'фильтры не пусты после сброса');
+  store.saveModeFilters({
+    quiz: { track: 'klinik', level: 'A1', topic: 'basis,klinik_personen', favorite: 'favorites', query: 'секретный запрос' },
+    cards: { track: 5, level: null, topic: ['массив'], favorite: 'да' },
+    broken: 'мусор',
+  });
+  const loaded = store.loadModeFilters();
+  assert.equal(loaded.quiz.track, 'klinik', 'дорожка фильтра потеряна');
+  assert.equal(loaded.quiz.topic, 'basis,klinik_personen', 'тема фильтра потеряна');
+  assert.equal(loaded.quiz.favorite, 'favorites', 'избранное фильтра потеряно');
+  assert.equal('query' in loaded.quiz, false, 'строка поиска не должна сохраняться');
+  assert.deepEqual(loaded.cards, { track: 'all', level: 'all', topic: 'all', favorite: 'all' }, 'мусорные поля не приведены к all');
+  assert.equal(loaded.broken, undefined, 'не-объектное значение фильтра принято');
+  store.resetAll();
+  assert.deepEqual(store.loadModeFilters(), {}, 'resetAll не очистил сохранённые фильтры');
+});
+
+console.log('18. P3: дневная цель, пропуск вопроса, разбор ошибок без карточки');
+test('dailyGoal: по умолчанию выключена, диапазон ограничен 0–20', () => {
+  store.resetAll();
+  assert.equal(store.getSettings().dailyGoal, 0, 'дневная цель должна быть выключена по умолчанию');
+  store.setSetting('dailyGoal', 4);
+  assert.equal(store.load().settings.dailyGoal, 4, 'сохранённая цель потеряна');
+  store.setSetting('dailyGoal', 999);
+  assert.equal(store.load().settings.dailyGoal, 20, 'цель не ограничена сверху');
+  store.setSetting('dailyGoal', -3);
+  assert.equal(store.load().settings.dailyGoal, 0, 'отрицательная цель не сброшена');
+  store.setSetting('dailyGoal', 'много');
+  assert.equal(store.load().settings.dailyGoal, 0, 'мусорное значение цели не отсечено');
+  store.resetAll();
+});
+
+test('recordRound/getTodayRounds: счётчик раундов переживает экспорт-импорт', () => {
+  store.resetAll();
+  assert.equal(store.getTodayRounds(), 0, 'счётчик не пуст после сброса');
+  store.recordRound();
+  store.recordRound();
+  assert.equal(store.getTodayRounds(), 2, 'завершённые раунды не засчитаны');
+  const exported = store.exportData();
+  store.resetAll();
+  assert.equal(store.getTodayRounds(), 0, 'счётчик не очищен сбросом');
+  store.importData(exported);
+  assert.equal(store.getTodayRounds(), 2, 'счётчик потерян при переносе прогресса');
+  store.resetAll();
+});
+
+test('сессия drill: skippedIds санитизируется, ошибки без карточки сохраняют questionId', () => {
+  const clean = sanitizeSession({
+    kind: 'drill', mode: 'typing',
+    questions: [
+      { kind: 'type', answer: 'Haus', questionId: 'q1' },
+      { kind: 'type', answer: 'Arzt', questionId: 'q2' },
+    ],
+    idx: 1,
+    skippedIds: ['q1', ' __proto__ ', 42, null, 'q2'],
+    mistakes: [
+      { de: 'Haus', ru: 'дом', questionId: 'q1' },
+      { de: 'Arzt', questionId: 'toString' },
+      'мусор',
+    ],
+  });
+  assert.deepEqual(clean.skippedIds, ['q1', 'q2'], 'мусор в skippedIds не отсечён');
+  assert.equal(clean.mistakes.length, 2, 'мусорная ошибка не отсечена');
+  assert.equal(clean.mistakes[0].questionId, 'q1', 'ошибка без карточки потеряла связь с заданием');
+  assert.equal(clean.mistakes[0].entryId, '', 'entryId у ошибки без карточки не пуст');
+  assert.equal(clean.mistakes[1].questionId, '', 'опасный questionId пропущен санитизацией');
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);
