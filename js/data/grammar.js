@@ -44,7 +44,7 @@ const WEAK_AKK_EXTRA = [
     options: ['den', 'der', 'dem', 'die'],
     answer: 'den',
     explanation: 'der Patient — слабое существительное мужского рода: в Akkusativ — den Patienten.',
-    speak: 'Ich untersuche den Patienten.',
+    speakAnswer: 'Ich untersuche den Patienten.',
   },
   {
     prompt: 'Wir behandeln den verletzten ___.',
@@ -52,7 +52,7 @@ const WEAK_AKK_EXTRA = [
     options: ['Verletzten', 'Verletzte', 'Verletztes', 'Verletzter'],
     answer: 'Verletzten',
     explanation: 'der Verletzte склоняется как слабое существительное: в Akkusativ — den Verletzten.',
-    speak: 'Wir behandeln den verletzten Verletzten.',
+    speakAnswer: 'Wir behandeln den verletzten Verletzten.',
   },
 ];
 
@@ -63,7 +63,7 @@ const DATIV_EXTRA = [
     options: ['den', 'dem', 'der', 'die'],
     answer: 'den',
     explanation: 'Во множественном числе в Dativ артикль den, а к существительному добавляется -n: mit den Kollegen.',
-    speak: 'Ich spreche mit den Kollegen.',
+    speakAnswer: 'Ich spreche mit den Kollegen.',
   },
   {
     prompt: 'Der Patient liegt in ___ Station.',
@@ -71,7 +71,7 @@ const DATIV_EXTRA = [
     options: ['der', 'die', 'dem', 'das'],
     answer: 'der',
     explanation: 'die Station (женский род) после in (где?) требует Dativ: in der Station.',
-    speak: 'Der Patient liegt in der Station.',
+    speakAnswer: 'Der Patient liegt in der Station.',
   },
   {
     prompt: 'Ich warte in ___ Wartezimmer.',
@@ -79,7 +79,7 @@ const DATIV_EXTRA = [
     options: ['dem', 'das', 'der', 'den'],
     answer: 'dem',
     explanation: 'das Wartezimmer (средний род) после in (где?) требует Dativ: in dem Wartezimmer (сокращённо im Wartezimmer).',
-    speak: 'Ich warte im Wartezimmer.',
+    speakAnswer: 'Ich warte im Wartezimmer.',
   },
   {
     prompt: 'Wir sind heute bei ___ Hausarzt.',
@@ -87,7 +87,7 @@ const DATIV_EXTRA = [
     options: ['dem', 'den', 'der', 'das'],
     answer: 'dem',
     explanation: 'der Hausarzt (мужской род) после bei требует Dativ: bei dem Hausarzt (сокращённо beim Hausarzt).',
-    speak: 'Wir sind heute beim Hausarzt.',
+    speakAnswer: 'Wir sind heute beim Hausarzt.',
   },
   {
     prompt: 'Ich arbeite in ___ Klinik.',
@@ -95,7 +95,7 @@ const DATIV_EXTRA = [
     options: ['der', 'die', 'das', 'dem'],
     answer: 'der',
     explanation: 'die Klinik (женский род) после in (где?) требует Dativ: in der Klinik.',
-    speak: 'Ich arbeite in der Klinik.',
+    speakAnswer: 'Ich arbeite in der Klinik.',
   },
   {
     prompt: 'Ich gehe zu ___ Ärztin.',
@@ -103,7 +103,7 @@ const DATIV_EXTRA = [
     options: ['der', 'die', 'dem', 'den'],
     answer: 'der',
     explanation: 'die Ärztin после zu требует Dativ: zu der Ärztin (сокращённо zur Ärztin).',
-    speak: 'Ich gehe zur Ärztin.',
+    speakAnswer: 'Ich gehe zur Ärztin.',
   },
   {
     prompt: 'Ich spreche mit dem ___.',
@@ -111,7 +111,7 @@ const DATIV_EXTRA = [
     options: ['Patienten', 'Patient', 'Patients', 'Patientin'],
     answer: 'Patienten',
     explanation: 'der Patient — слабое существительное мужского рода: в Dativ — dem Patienten.',
-    speak: 'Ich spreche mit dem Patienten.',
+    speakAnswer: 'Ich spreche mit dem Patienten.',
   },
 ];
 
@@ -205,7 +205,7 @@ const RULES = [
         answer: e.article,
         explanation: `${e.article} ${e.stem} (${e.ru})${pluralPart}.`,
         articleHint: articleHintFor(e.stem, e.article),
-        speak: e.de,
+        speakAnswer: e.de,
         entryId: e.id,
       };
     },
@@ -223,7 +223,7 @@ const RULES = [
         sub: `${e.ru} · можно с «die» или без`,
         answer: `die ${e.plural}`,
         explanation: `${e.article} ${e.stem} → die ${e.plural}`,
-        speak: `${e.article} ${e.stem}, die ${e.plural}`,
+        speakAnswer: `${e.article} ${e.stem}, die ${e.plural}`,
         entryId: e.id,
         entry: e,
       };
@@ -243,7 +243,7 @@ const RULES = [
         options: pickOptions(ans, allForms, 4),
         answer: ans,
         explanation: `${pron} ${ans} — глагол sein (быть).`,
-        speak: `${pronSpoken} ${ans}`,
+        speakAnswer: `${pronSpoken} ${ans}`,
       };
     },
   },
@@ -262,7 +262,7 @@ const RULES = [
         options: pickOptions(c.a, pool, 4),
         answer: c.a,
         explanation: `${full} — ${c.ru}`,
-        speak: c.speak,
+        speakAnswer: c.speak,
       };
     },
   },
@@ -286,7 +286,7 @@ const RULES = [
         explanation: acc === 'den'
           ? `${verb} den ${e.stem}: мужской род меняет der → den в Akkusativ.`
           : `${verb} ${acc} ${e.stem}: ${acc === 'die' ? 'женский род (die)' : 'средний род (das)'} в Akkusativ не меняется.`,
-        speak: `${verb} ${acc} ${e.stem}`,
+        speakAnswer: `${verb} ${acc} ${e.stem}`,
         entryId: e.id,
       };
     },
@@ -313,7 +313,7 @@ const RULES = [
         options: shuffle(['der', 'dem', 'den', 'das']),
         answer: dat,
         explanation: `mit ${dat} ${e.stem}: после «mit» используется Dativ (${ruleNote}).`,
-        speak: `mit ${dat} ${e.stem}`,
+        speakAnswer: `mit ${dat} ${e.stem}`,
         entryId: e.id,
       };
     },
@@ -340,7 +340,7 @@ const RULES = [
         options: shuffle(optionSet),
         answer: correct,
         explanation: `der ${e.stem} — слабое существительное мужского рода: в ${caseName} форма «${correct}» (${frame} ${correct}).`,
-        speak: `${frame} ${correct}`,
+        speakAnswer: `${frame} ${correct}`,
         entryId: e.id,
       };
     },
@@ -358,7 +358,7 @@ const RULES = [
         options: shuffle(['kein', 'keine', 'keinen', 'nicht']),
         answer: c.a,
         explanation: `${full} — ${c.explain}`,
-        speak: full,
+        speakAnswer: full,
       };
     },
   },
@@ -388,7 +388,7 @@ const RULES = [
         options: opts,
         answer: blank,
         explanation: `${full} — форма глагола «${f.verb}» для «${f.pron}» + инфинитив в конце.`,
-        speak: full,
+        speakAnswer: full,
       };
     },
   },
@@ -411,7 +411,7 @@ const RULES = [
         options: pickOptions(auxForm, pool, 4),
         answer: auxForm,
         explanation: `${de} — ${auxForm} + ${part}. ${why}`,
-        speak: de,
+        speakAnswer: de,
       };
     },
   },
@@ -427,7 +427,7 @@ const RULES = [
         options: shuffle(c.opts),
         answer: c.a,
         explanation: `Правильный порядок: «${c.ex}» — глагол в нужной форме стоит на 2-м месте.`,
-        speak: c.ex,
+        speakAnswer: c.ex,
       };
     },
   },

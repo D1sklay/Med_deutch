@@ -3428,5 +3428,17 @@ await check('неверный артикль показывает подсказ
   go('home');
 });
 
+await check('вопрос на артикль не предлагает озвучку ответа до ответа', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.clearActiveSession('drill:article');
+  go('article');
+  click('#startBtn');
+  assert.ok(!view.querySelector('[data-speak]'), 'кнопка озвучки вопроса раскрывала бы артикль');
+  click('[data-opt]');
+  assert.ok(view.querySelector('#feedbackSlot [data-speak]'), 'озвучка правильного ответа после ответа потеряна');
+  store.clearActiveSession('drill:article');
+  go('home');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);

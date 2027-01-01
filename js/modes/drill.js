@@ -474,9 +474,14 @@ export function runDrill(root, ctx, cfg) {
       restoreBuildDraft(restoredDraft);
     }
 
+    // Аудио вопроса можно играть и показывать кнопкой, только если это не сам ответ.
+    // Диктант — исключение: его текст и есть задание. Старые сохранённые сессии
+    // могли держать ответ в q.speak (грамматика, числа, ru_de) — такое не озвучиваем.
+    const promptSpeak = q.speak && (q.dictation || !q.answer || !norm(q.speak).includes(norm(q.answer)))
+      ? q.speak : '';
     let body = '';
     if (isChoice) {
-      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать ещё раз`, title: 'Повторно прослушать' })}</div>` : ''}
+      body = `${promptSpeak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(promptSpeak, ctx, { slow: true, label: `${icon('volume')} Прослушать ещё раз`, title: 'Повторно прослушать' })}</div>` : ''}
         <div class="options">${q.options.map((o, i) =>
         `<button class="opt" data-opt="${esc(o)}"><span class="kbd">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     } else if (q.kind === 'build') {
@@ -510,7 +515,7 @@ export function runDrill(root, ctx, cfg) {
       const placeholder = q.dictation
         ? 'Напишите то, что слышите…'
         : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
-      body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
+      body = `${promptSpeak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(promptSpeak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
         <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${q.strictAnswer ? 'Напишите всё предложение по-немецки…' : placeholder}" value="${esc(restored?.idx === idx ? typedDraft : '')}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
@@ -585,12 +590,12 @@ export function runDrill(root, ctx, cfg) {
     }));
     if (q.kind === 'build') renderSlot();
 
-    if (q.speak && q.kind !== 'build') {
+    if (promptSpeak && q.kind !== 'build') {
       // Сборка фразы — задание на самостоятельное восстановление порядка слов:
       // озвучивание правильного немецкого ответа до попытки раскрывает решение.
-      // Для остальных форматов сохраняем прежнее поведение autoSpeak.
+      // Остальные форматы озвучиваются, только если в promptSpeak не оказался ответ.
       // Без setTimeout сохраняется мобильный user gesture.
-      ctx.autoSpeak(q.speak, q.dictation, q.dictation);
+      ctx.autoSpeak(promptSpeak, q.dictation, q.dictation);
     }
 
     const toggleRuleHint = () => {

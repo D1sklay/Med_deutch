@@ -750,6 +750,7 @@ button.dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .feedback.bad { background: var(--bad-bg); border-color: var(--bad-line); }
 .feedback.bad > strong { color: var(--bad); }
 .feedback .explain { margin-top: 6px; color: var(--text-2); }
+.feedback .article-hint { color: var(--accent); border-left: 3px solid var(--accent-line); padding-left: 10px; }
 .feedback .icon-btn { vertical-align: middle; margin-left: 6px; }
 .tokens { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 15px 0; }
 .token {

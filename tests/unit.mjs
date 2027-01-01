@@ -35,7 +35,7 @@ const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summ
 const store = await import('../js/store.js');
 const common = await import('../js/ui/common.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor, makeChoice } = await import('../js/exercises.js');
+const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor, makeChoice, makeTyping } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
 const { articleHintFor } = await import('../js/articleHint.js');
 const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS } = await import('../js/data/verb-forms.js');
@@ -1957,6 +1957,53 @@ test('подсказка проставляется обоими генерат�
     grammarHint = entry && gq.articleHint === articleHintFor(entry.stem, entry.article) ? gq.articleHint : 'MISMATCH';
   }
   assert.ok(grammarHint && grammarHint !== 'MISMATCH', 'генератор грамматики не проставил подсказку');
+});
+
+
+console.log('20. Автозвук вопроса не раскрывает ответ');
+test('makeTyping: немецкий ответ не попадает в speak вопроса', () => {
+  const noun = VOCAB.find((e) => e.type === 'noun');
+  const phrase = VOCAB.find((e) => e.type === 'phrase') || noun;
+  assert.ok(noun && phrase, 'нет подходящих карточек');
+  for (const entry of [noun, phrase]) {
+    const ruDe = makeTyping(entry, { direction: 'ru_de' });
+    assert.ok(!ruDe.speak, 'ru_de: автозвук озвучил бы ответ');
+    assert.equal(ruDe.speakAnswer, entry.de);
+    const deRu = makeTyping(entry, { direction: 'de_ru' });
+    assert.equal(deRu.speak, entry.de, 'de_ru: озвучка вопроса должна остаться');
+  }
+});
+
+test('числовые вопросы не озвучивают ответ до выбора', () => {
+  for (let i = 0; i < 40; i++) {
+    const q = makeNumberQuestion();
+    assert.ok(!q.speak, 'speak числового вопроса должен быть пуст');
+    assert.equal(q.speakAnswer, q.answer);
+  }
+});
+
+test('ни одно правило грамматики не кладёт ответ в speak вопроса', () => {
+  for (const rule of GRAMMAR_RULES) {
+    for (let i = 0; i < 12; i++) {
+      const q = rule.gen();
+      if (!q) continue;
+      assert.ok(!q.speak || !norm(q.speak).includes(norm(q.answer)), `${rule.id}: speak раскрывает ответ`);
+    }
+  }
+});
+
+test('диктант, аудирование и форма мн. числа не пострадали', () => {
+  const noun = VOCAB.find((e) => e.type === 'noun' && canAskPlural(e)) || VOCAB.find((e) => e.type === 'noun');
+  const dict = makeDictation(noun);
+  assert.ok(dict.speak && dict.dictation, 'диктант должен озвучивать текст задания');
+  const listen = makeChoice(noun, 'listen', VOCAB);
+  assert.equal(listen.speak, noun.de, 'аудирование должно озвучивать слово');
+  const articleQ = makeChoice(noun, 'article', VOCAB);
+  assert.ok(!articleQ.speak && articleQ.speakAnswer === noun.de, 'артикль: озвучка — только после ответа');
+  const pluralQ = makeChoice(noun, 'plural', VOCAB);
+  if (pluralQ) assert.equal(pluralQ.speakAnswer, `die ${noun.plural}`);
+  const plural = makePluralTyping(noun);
+  if (plural) assert.ok(!norm(plural.speak).includes(norm(plural.answer)), 'мн. число: в speak не должно быть ответа');
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);
