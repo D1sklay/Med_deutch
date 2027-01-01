@@ -35,8 +35,9 @@ const { newCardState, reviewCard, isDue, isNewCard, isAnchored, cardStatus, summ
 const store = await import('../js/store.js');
 const common = await import('../js/ui/common.js');
 const audio = await import('../js/audio.js');
-const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor } = await import('../js/exercises.js');
+const { buildQuestions, selectPrioritizedEntries, makeBuild, makeDictation, makeNumberDrill, makeNumberQuestion, makePluralTyping, canAskPlural, grammarHintFor, makeChoice, makeTyping } = await import('../js/exercises.js');
 const { pluralHintFor, checkPluralAnswer, detectUmlautShift } = await import('../js/plural.js');
+const { articleHintFor } = await import('../js/articleHint.js');
 const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS } = await import('../js/data/verb-forms.js');
 const { answerTextHTML } = await import('../js/verb-forms.js');
 const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings, isFiniteVerbForm } = await import('../js/verb-endings.js');
@@ -1906,6 +1907,103 @@ test('сессия drill: skippedIds санитизируется, ошибки 
   assert.equal(clean.mistakes[0].questionId, 'q1', 'ошибка без карточки потеряла связь с заданием');
   assert.equal(clean.mistakes[0].entryId, '', 'entryId у ошибки без карточки не пуст');
   assert.equal(clean.mistakes[1].questionId, '', 'опасный questionId пропущен санитизацией');
+});
+
+console.log('19. Подсказки по артиклям (окончания)');
+test('articleHintFor: суффиксы и начала слов дают подсказку только своего рода', () => {
+  assert.match(articleHintFor('Zeitung', 'die'), /-ung/);
+  assert.match(articleHintFor('Gesundheit', 'die'), /-heit/);
+  assert.match(articleHintFor('Organismus', 'der'), /-ismus/);
+  assert.match(articleHintFor('Lehrer', 'der'), /-er/);
+  assert.match(articleHintFor('Woche', 'die'), /-e/);
+  assert.match(articleHintFor('Gebäude', 'das'), /«ge-»/);
+  assert.match(articleHintFor('Mädchen', 'das'), /-chen/);
+  assert.match(articleHintFor('Dokument', 'das'), /-ment/);
+  assert.equal(articleHintFor('Hund', 'der'), '');
+  assert.equal(articleHintFor('Kind', 'das'), '');
+  assert.equal(articleHintFor('Mutter', 'die'), '', 'die Mutter — исключение к -er, подсказки быть не должно');
+  assert.equal(articleHintFor('Haus', 'das'), '', 'das Haus не должно получать der-подсказку по -us');
+  assert.equal(articleHintFor('Milch', 'die'), '', 'die Milch не должна получать der-подсказку по -ich');
+  assert.equal(articleHintFor('Messer', 'das'), '');
+  assert.equal(articleHintFor('', 'der'), '');
+  assert.equal(articleHintFor(null, 'der'), '');
+  assert.equal(articleHintFor('Hund', 'foo'), '');
+});
+
+test('articleHintFor: ни одна подсказка корпуса не противоречит фактическому артиклю карточки', () => {
+  let covered = 0;
+  for (const e of VOCAB) {
+    if (e.type !== 'noun' || e.pluralOnly || !['der', 'die', 'das'].includes(e.article)) continue;
+    const t = articleHintFor(e.stem, e.article);
+    if (!t) continue;
+    covered++;
+    assert.ok(t.endsWith(`${e.article} ${e.stem}.`), `подсказка противоречит карточке ${e.stem}`);
+  }
+  assert.ok(covered > 100, `подсказок слишком мало: ${covered}`);
+});
+
+test('подсказка проставляется обоими генераторами вопросов на артикль', () => {
+  const withHint = VOCAB.find((e) => e.type === 'noun' && !e.pluralOnly && articleHintFor(e.stem, e.article));
+  assert.ok(withHint, 'в корпусе нет существительного с подсказкой по окончанию');
+  const q = makeChoice(withHint, 'article', VOCAB);
+  assert.ok(q.articleHint, `у ${withHint.stem} подсказка должна существовать`);
+  assert.equal(q.articleHint, articleHintFor(withHint.stem, withHint.article));
+  const rule = GRAMMAR_RULES.find((r) => r.id === 'g_article');
+  let grammarHint = '';
+  for (let i = 0; i < 60 && !grammarHint; i++) {
+    const gq = rule.gen();
+    if (!gq?.articleHint) continue;
+    const entry = BY_ID[gq.entryId];
+    grammarHint = entry && gq.articleHint === articleHintFor(entry.stem, entry.article) ? gq.articleHint : 'MISMATCH';
+  }
+  assert.ok(grammarHint && grammarHint !== 'MISMATCH', 'генератор грамматики не проставил подсказку');
+});
+
+
+console.log('20. Автозвук вопроса не раскрывает ответ');
+test('makeTyping: немецкий ответ не попадает в speak вопроса', () => {
+  const noun = VOCAB.find((e) => e.type === 'noun');
+  const phrase = VOCAB.find((e) => e.type === 'phrase') || noun;
+  assert.ok(noun && phrase, 'нет подходящих карточек');
+  for (const entry of [noun, phrase]) {
+    const ruDe = makeTyping(entry, { direction: 'ru_de' });
+    assert.ok(!ruDe.speak, 'ru_de: автозвук озвучил бы ответ');
+    assert.equal(ruDe.speakAnswer, entry.de);
+    const deRu = makeTyping(entry, { direction: 'de_ru' });
+    assert.equal(deRu.speak, entry.de, 'de_ru: озвучка вопроса должна остаться');
+  }
+});
+
+test('числовые вопросы не озвучивают ответ до выбора', () => {
+  for (let i = 0; i < 40; i++) {
+    const q = makeNumberQuestion();
+    assert.ok(!q.speak, 'speak числового вопроса должен быть пуст');
+    assert.equal(q.speakAnswer, q.answer);
+  }
+});
+
+test('ни одно правило грамматики не кладёт ответ в speak вопроса', () => {
+  for (const rule of GRAMMAR_RULES) {
+    for (let i = 0; i < 12; i++) {
+      const q = rule.gen();
+      if (!q) continue;
+      assert.ok(!q.speak || !norm(q.speak).includes(norm(q.answer)), `${rule.id}: speak раскрывает ответ`);
+    }
+  }
+});
+
+test('диктант, аудирование и форма мн. числа не пострадали', () => {
+  const noun = VOCAB.find((e) => e.type === 'noun' && canAskPlural(e)) || VOCAB.find((e) => e.type === 'noun');
+  const dict = makeDictation(noun);
+  assert.ok(dict.speak && dict.dictation, 'диктант должен озвучивать текст задания');
+  const listen = makeChoice(noun, 'listen', VOCAB);
+  assert.equal(listen.speak, noun.de, 'аудирование должно озвучивать слово');
+  const articleQ = makeChoice(noun, 'article', VOCAB);
+  assert.ok(!articleQ.speak && articleQ.speakAnswer === noun.de, 'артикль: озвучка — только после ответа');
+  const pluralQ = makeChoice(noun, 'plural', VOCAB);
+  if (pluralQ) assert.equal(pluralQ.speakAnswer, `die ${noun.plural}`);
+  const plural = makePluralTyping(noun);
+  if (plural) assert.ok(!norm(plural.speak).includes(norm(plural.answer)), 'мн. число: в speak не должно быть ответа');
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

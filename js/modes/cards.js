@@ -85,6 +85,7 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
   const newLimit = Math.max(1, st.newPerSession || 12);
   let queue = [], i = 0, flipped = false, sessionCorrect = 0, done = 0, sessionMax = 0;
   let flipNow = 0, flipSeed = 0;
+  let swallowUntil = 0;
   const requeued = new Map();
 
   const cardFor = (entry, forcedDirection = '') => {
@@ -187,18 +188,21 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
         </div>
         <div class="${toGerman ? 'card-front-ru' : 'word-de lg'}">${toGerman ? esc(front) : deHTML(entry)}</div>
         ${flipped ? `<div class="back" style="margin-top:18px;width:100%">${backHTML}</div>`
-          : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · <span class="kbd">T</span> озвучка</div>`}
+          : `<div class="small muted" style="margin-top:22px">Нажмите на карточку или <span class="kbd">Пробел</span>, чтобы перевернуть · свайп — тоже · <span class="kbd">T</span> озвучка</div>`}
       </div>
       ${flipped ? `<div class="rate-grid">${previews}</div>` : `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="flipBtn">Показать ответ ↵</button></div>`}
-      <div class="row small muted" style="justify-content:center;margin-top:14px"><span><span class="kbd">1</span>–<span class="kbd">4</span> оценка после открытия</span></div>
+      <div class="row small muted" style="justify-content:center;margin-top:14px"><span><span class="kbd">1</span>–<span class="kbd">4</span> оценка после открытия · свайп → «Хорошо», ← «Снова»</span></div>
     </div>`;
     bindSpeak(root, ctx);
     bindFavorites(root, ctx);
     root.querySelector('#flashcard').addEventListener('click', (e) => {
+      // После свайпа браузер пришлёт синтетический клик — карточка уже перелистнулась.
+      if (Date.now() < swallowUntil) return;
       // Звёздочка избранного живёт на карточке, но переворачивать её не должна.
       if (e.target.closest('[data-speak], [data-verb-forms], [data-fav]')) return;
       flip();
     });
+    bindSwipe(root.querySelector('#flashcard'));
     root.querySelector('#flipBtn')?.addEventListener('click', flip);
     root.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', () => rate(b.dataset.rate)));
 
@@ -260,6 +264,49 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
     if (i >= queue.length) return finish();
     current = cardFor(queue[i]);
     render();
+  }
+
+  // Свайп по карточке (п.5): на лицевой стороне — переворот, на обороте
+  // вправо — «Хорошо», влево — «Снова». Горизонтальный жест не конфликтует
+  // с вертикальной прокруткой: карточке задан touch-action: pan-y.
+  function bindSwipe(el) {
+    if (!el) return;
+    const SWIPE_MIN = 70;
+    let drag = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      if (e.target?.closest?.('[data-speak], [data-verb-forms], [data-fav]')) return;
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, active: false };
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x0;
+      const dy = e.clientY - drag.y0;
+      if (!drag.active && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+        drag.active = true;
+        el.style.transition = 'none';
+      }
+      if (drag.active) {
+        drag.dx = dx;
+        // Синтетический клик после pointerup не должен переворачивать карточку.
+        swallowUntil = Date.now() + 500;
+        el.style.transform = `translateX(${dx}px) rotate(${dx / 22}deg)`;
+      }
+    });
+    const endDrag = (e, commit) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { dx, active } = drag;
+      drag = null;
+      el.style.transition = '';
+      el.style.transform = '';
+      if (!commit || !active) return;
+      swallowUntil = Date.now() + 500;
+      if (Math.abs(dx) < SWIPE_MIN) return;
+      if (!flipped) flip();
+      else rate(dx > 0 ? 'good' : 'again');
+    };
+    el.addEventListener('pointerup', (e) => endDrag(e, true));
+    el.addEventListener('pointercancel', (e) => endDrag(e, false));
   }
 
   function finish() {

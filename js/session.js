@@ -63,6 +63,7 @@ export function sanitizeQuestion(raw) {
     sub: text(raw.sub, 5000),
     explain: text(raw.explain, 5000),
     explanation: text(raw.explanation, 5000),
+    articleHint: text(raw.articleHint, 500),
     speak: text(raw.speak, 5000),
     speakAnswer: text(raw.speakAnswer, 5000),
     entryId: safeId(raw.entryId),

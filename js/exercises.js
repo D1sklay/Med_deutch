@@ -1,5 +1,6 @@
 import { norm, shuffle, shuffleDifferent } from './answer.js';
 import { pluralHintFor } from './plural.js';
+import { articleHintFor } from './articleHint.js';
 import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
 import { splitBuildText } from './build.js';
@@ -104,7 +105,10 @@ export function makeChoice(entry, format, pool) {
   return {
     kind: 'choice', format, prompt, sub, options: opts, answer,
     explain, speak: (format === 'listen' || format === 'de_ru') ? entry.de : null,
+    speakAnswer: format === 'plural' ? `die ${entry.plural}`
+      : (format === 'de_ru' || format === 'listen' ? '' : entry.de),
     entryId: entry.id, entry,
+    articleHint: format === 'article' ? articleHintFor(entry.stem, entry.article) : '',
   };
 }
 
@@ -119,7 +123,8 @@ export function makeTyping(entry, { direction = 'ru_de', withHint = false } = {}
     sub: entry.tip || '',
     answer,
     explain: `${entry.de} — ${entry.ru}`,
-    speak: dir === 'ru_de' && entry.type === 'phrase' ? null : entry.de,
+    speak: dir === 'de_ru' ? entry.de : null,
+    speakAnswer: dir === 'ru_de' ? entry.de : '',
     entryId: entry.id,
     hintWord: withHint ? answer.split(' ')[0] : null,
     entry,
@@ -695,7 +700,7 @@ export function makeNumberDrill(kind) {
     }
     return {
       kind: 'choice', prompt: `Как по-немецки число ${n}?`, sub: 'Числа на конце: ...undzwanzig = 26',
-      options: shuffle([ans, ...wrong]), answer: ans, explain: `${n} = ${ans}`, speak: ans,
+      options: shuffle([ans, ...wrong]), answer: ans, explain: `${n} = ${ans}`, speakAnswer: ans,
     };
   }
   if (kind === 'time') {
@@ -712,7 +717,7 @@ export function makeNumberDrill(kind) {
       kind: 'choice', prompt: `Как сказать по-немецки ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}?`,
       sub: 'Помните: halb acht = 7:30 (половина восьмого)',
       options: shuffle([ans, ...wrong]), answer: ans,
-      explain: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} = ${ans}`, speak: ans,
+      explain: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} = ${ans}`, speakAnswer: ans,
     };
   }
   if (kind === 'date') {
@@ -726,7 +731,7 @@ export function makeNumberDrill(kind) {
       kind: 'choice', prompt: `Как по-немецки дата ${String(day).padStart(2, '0')}.${String(month + 1).padStart(2, '0')}?`,
       sub: `Порядковое число + месяц: der ${ORD[day - 1]}. ${MONTHS[month]}`,
       options: shuffle([ans, ...wrong]), answer: ans,
-      explain: `${day}.${month + 1} = der ${ORD[day - 1]}. ${MONTHS[month]}`, speak: ans,
+      explain: `${day}.${month + 1} = der ${ORD[day - 1]}. ${MONTHS[month]}`, speakAnswer: ans,
     };
   }
   // dosage
@@ -745,7 +750,7 @@ export function makeNumberDrill(kind) {
   const others = shuffle(doses.filter((d) => d[0] !== ans)).slice(0, 3).map((d) => d[0]);
   return {
     kind: 'choice', prompt: `Как по-немецки: ${ru}?`, sub: 'Дозировка и кратность приёма',
-    options: shuffle([ans, ...others]), answer: ans, explain: `${ru} → ${ans}`, speak: ans,
+    options: shuffle([ans, ...others]), answer: ans, explain: `${ru} → ${ans}`, speakAnswer: ans,
   };
 }
 
