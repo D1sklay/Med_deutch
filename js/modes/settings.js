@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import { allVoicesForUI, ttsAvailable, germanVoices, getTTSStatus, stopSpeaking } from '../audio.js';
 import { esc } from '../ui/common.js';
 import { refreshSelectEl } from '../ui/select.js';
-import { NAV, NAV_IDS, DEFAULT_BOTTOM } from '../ui/nav-model.js';
+import { NAV, NAV_IDS, DEFAULT_BOTTOM, DEFAULT_QUICK } from '../ui/nav-model.js';
 
 export function renderSettings(root, ctx) {
   root.onkeydown = null;
@@ -15,6 +15,8 @@ export function renderSettings(root, ctx) {
   const saveErr = getLastSaveError();
   const savedBottom = (Array.isArray(s.bottomNav) ? s.bottomNav : []).filter((id) => NAV_IDS.has(id));
   const bottomCurrent = savedBottom.length >= 3 ? savedBottom : DEFAULT_BOTTOM;
+  const savedQuick = (Array.isArray(s.quickAccess) ? s.quickAccess : []).filter((id) => NAV_IDS.has(id));
+  const quickCurrent = savedQuick.length ? savedQuick : DEFAULT_QUICK;
 
   const currentEngine = () => getSettings().ttsEngine || 'auto';
   const voiceNoticeHTML = () => {
@@ -104,12 +106,33 @@ export function renderSettings(root, ctx) {
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <h2 class="card__title">${icon('grid')} Панель разделов</h2>
-      <p class="small muted">Кнопки внизу экрана на телефоне: выберите от 3 до 7 разделов. Кнопка «Ещё» в конце открывает полное меню и не отключается.</p>
-      <div class="bottom-pick" style="margin-top:12px">
-        ${NAV.flatMap((g) => g.items).map(([id, ico, label]) => `<label class="bottom-pick__item"><input type="checkbox" data-bottom-id="${id}"${bottomCurrent.includes(id) ? ' checked' : ''}><span class="ico">${icon(ico)}</span><span>${esc(label)}</span></label>`).join('')}
+      <div class="row between" style="align-items:center">
+        <h2 class="card__title" style="margin:0">${icon('grid')} Панель разделов</h2>
+        <span class="row" style="gap:8px;align-items:center"><span class="pill" id="bottomCount">выбрано: ${bottomCurrent.length}</span>
+        <button class="btn sm ghost" id="toggleBottomPanel" type="button" aria-expanded="false">Настроить</button></span>
       </div>
-      <div class="row" style="margin-top:12px"><button class="btn sm ghost" id="resetBottomBtn">Вернуть панель по умолчанию</button></div>
+      <div id="bottomPanelBody" hidden>
+        <p class="small muted" style="margin-top:10px">Кнопки внизу экрана на телефоне: выберите от 3 до 7 разделов. Кнопка «Ещё» в конце открывает полное меню и не отключается.</p>
+        <div class="bottom-pick" style="margin-top:12px">
+          ${NAV.flatMap((g) => g.items).map(([id, ico, label]) => `<label class="bottom-pick__item"><input type="checkbox" data-bottom-id="${id}"${bottomCurrent.includes(id) ? ' checked' : ''}><span class="ico">${icon(ico)}</span><span>${esc(label)}</span></label>`).join('')}
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn sm ghost" id="resetBottomBtn">Вернуть панель по умолчанию</button></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="row between" style="align-items:center">
+        <h2 class="card__title" style="margin:0">${icon('zap')} Быстрый доступ на главной</h2>
+        <span class="row" style="gap:8px;align-items:center"><span class="pill" id="quickCount">выбрано: ${quickCurrent.length}</span>
+        <button class="btn sm ghost" id="toggleQuickPanel" type="button" aria-expanded="false">Настроить</button></span>
+      </div>
+      <div id="quickPanelBody" hidden>
+        <p class="small muted" style="margin-top:10px">Плитки «Быстрый старт» на главном экране: выберите от 1 до 12 разделов. Порядок плиток — как в полном меню ниже.</p>
+        <div class="bottom-pick" style="margin-top:12px">
+          ${NAV.flatMap((g) => g.items).map(([id, ico, label]) => `<label class="bottom-pick__item"><input type="checkbox" data-quick-id="${id}"${quickCurrent.includes(id) ? ' checked' : ''}><span class="ico">${icon(ico)}</span><span>${esc(label)}</span></label>`).join('')}
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn sm ghost" id="resetQuickBtn">Вернуть плитки по умолчанию</button></div>
+      </div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
@@ -246,6 +269,26 @@ export function renderSettings(root, ctx) {
   const notifyBottomChanged = () => {
     try { window.dispatchEvent(new (window.CustomEvent || globalThis.CustomEvent)('dk:bottomnav-changed')); } catch (_) {}
   };
+  // Обе настройки панелей свёрнуты по умолчанию, чтобы не занимали пол-экрана:
+  // в шапке карточки остаются заголовок, счётчик выбранного и кнопка разворота.
+  const paintCounts = () => {
+    const bc = root.querySelector('#bottomCount');
+    if (bc) bc.textContent = `выбрано: ${root.querySelectorAll('[data-bottom-id]').filter((x) => x.checked).length}`;
+    const qc = root.querySelector('#quickCount');
+    if (qc) qc.textContent = `выбрано: ${root.querySelectorAll('[data-quick-id]').filter((x) => x.checked).length}`;
+  };
+  const bindPanelToggle = (btnSel, bodySel) => {
+    const btn = root.querySelector(btnSel);
+    const body = root.querySelector(bodySel);
+    btn?.addEventListener('click', () => {
+      if (!body) return;
+      body.hidden = !body.hidden;
+      btn.setAttribute('aria-expanded', String(!body.hidden));
+      btn.textContent = body.hidden ? 'Настроить' : 'Свернуть';
+    });
+  };
+  bindPanelToggle('#toggleBottomPanel', '#bottomPanelBody');
+  bindPanelToggle('#toggleQuickPanel', '#quickPanelBody');
   root.querySelectorAll('[data-bottom-id]').forEach((cb) => cb.addEventListener('change', () => {
     const checked = [...root.querySelectorAll('[data-bottom-id]')].filter((x) => x.checked).map((x) => x.dataset.bottomId);
     if (cb.checked && checked.length > 7) {
@@ -259,13 +302,36 @@ export function renderSettings(root, ctx) {
       return;
     }
     setSetting('bottomNav', checked);
+    paintCounts();
     notifyBottomChanged();
   }));
   root.querySelector('#resetBottomBtn')?.addEventListener('click', () => {
     setSetting('bottomNav', null);
     root.querySelectorAll('[data-bottom-id]').forEach((cb) => { cb.checked = DEFAULT_BOTTOM.includes(cb.dataset.bottomId); });
+    paintCounts();
     notifyBottomChanged();
     ctx.toast('Панель разделов сброшена к обычной');
+  });
+  root.querySelectorAll('[data-quick-id]').forEach((cb) => cb.addEventListener('change', () => {
+    const checked = [...root.querySelectorAll('[data-quick-id]')].filter((x) => x.checked).map((x) => x.dataset.quickId);
+    if (cb.checked && checked.length > 12) {
+      cb.checked = false;
+      ctx.toast('На панели помещается не больше 12 плиток');
+      return;
+    }
+    if (!cb.checked && checked.length < 1) {
+      cb.checked = true;
+      ctx.toast('Нужна хотя бы одна плитка');
+      return;
+    }
+    setSetting('quickAccess', checked);
+    paintCounts();
+  }));
+  root.querySelector('#resetQuickBtn')?.addEventListener('click', () => {
+    setSetting('quickAccess', null);
+    root.querySelectorAll('[data-quick-id]').forEach((cb) => { cb.checked = DEFAULT_QUICK.includes(cb.dataset.quickId); });
+    paintCounts();
+    ctx.toast('Плитки быстрого доступа сброшены к обычным');
   });
 
   root.querySelector('#resetBtn').addEventListener('click', () => {
