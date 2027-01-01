@@ -3332,5 +3332,23 @@ await check('P3: массовое добавление слов текста —
   go('home');
 });
 
+await check('чтение: длинные учебные тексты (t08–t11) открываются, подсвечиваются и отвечают на вопросы', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  store.resetAll();
+  for (const id of ['t08', 't11']) {
+    const t = TEXTS.find((x) => x.id === id);
+    assert.ok(t, `нет текста ${id} из учебного пособия`);
+    goHash(`#reading/${id}`);
+    assert.ok(view.querySelectorAll('.text-body .hit').length > 15, `${id}: мало подсвеченных слов по корпусу`);
+    assert.ok(view.querySelector('[data-qo]'), `${id}: нет вариантов вопроса`);
+    click('[data-qo="0"]');
+    assert.ok(view.querySelector('#qNext'), `${id}: нет перехода после ответа на вопрос`);
+    go('reading');
+  }
+  store.resetAll();
+  go('home');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);
