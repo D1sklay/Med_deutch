@@ -3479,5 +3479,75 @@ await check('свой текст открывается по прямой ссы
   go('home');
 });
 
+console.log('7j. Панели: настройка быстрого доступа и сворачивание настроек панелей');
+
+await check('настройки панелей свёрнуты по умолчанию и разворачиваются кнопкой', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('settings');
+  assert.ok(view.querySelector('#bottomPanelBody')?.hidden, 'настройка нижней панели должна быть свёрнута');
+  assert.ok(view.querySelector('#quickPanelBody')?.hidden, 'настройка быстрого доступа должна быть свёрнута');
+  click('#toggleBottomPanel');
+  assert.ok(!view.querySelector('#bottomPanelBody').hidden, 'кнопка не развернула настройку нижней панели');
+  click('#toggleQuickPanel');
+  assert.ok(!view.querySelector('#quickPanelBody').hidden, 'кнопка не развернула настройку быстрого доступа');
+  click('#toggleQuickPanel');
+  assert.ok(view.querySelector('#quickPanelBody').hidden, 'кнопка не свернула настройку быстрого доступа обратно');
+  store.resetAll();
+  go('home');
+});
+
+await check('быстрый старт на главной следует настройке quickAccess', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  const tiles = () => [...view.querySelectorAll('[data-go].mode-tile')].map((t) => t.dataset.go);
+  go('home');
+  assert.deepEqual(tiles(), ['cards', 'quiz', 'shadow', 'dialogues'], 'плитки по умолчанию изменились');
+  store.setSetting('quickAccess', ['reading', 'cards']);
+  go('home');
+  assert.deepEqual(tiles(), ['reading', 'cards'], 'панель не перестроилась под настройку');
+  const cardsTile = [...view.querySelectorAll('[data-go].mode-tile')].find((t) => t.dataset.go === 'cards');
+  assert.match(cardsTile.textContent, /готовы сейчас/, 'у карточек потерялась динамическая подпись');
+  store.setSetting('quickAccess', null);
+  go('home');
+  assert.deepEqual(tiles(), ['cards', 'quiz', 'shadow', 'dialogues'], 'сброс к null не вернул плитки по умолчанию');
+  store.resetAll();
+  go('home');
+});
+
+await check('настройки: чекбоксы быстрого доступа с лимитами 1–12 и счётчиком', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('settings');
+  click('#toggleQuickPanel');
+  document.querySelectorAll('[data-quick-id]').forEach((b) => {
+    Object.defineProperty(b, 'checked', { value: b.hasAttribute('checked'), writable: true, configurable: true });
+  });
+  const box = (id) => document.querySelector(`[data-quick-id="${id}"]`);
+  const setChecked = (id, val) => {
+    const b = box(id);
+    assert.ok(b, `нет чекбокса быстрого доступа для ${id}`);
+    b.checked = val;
+    b.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  assert.ok(box('cards')?.checked, 'карточки должны быть отмечены по умолчанию');
+  setChecked('cards', false);
+  assert.ok(!store.getSettings().quickAccess.includes('cards'), 'снятие плитки не сохранилось');
+  assert.match(document.querySelector('#quickCount')?.textContent || '', /выбрано: 3/, 'счётчик выбранного не обновился');
+  setChecked('quiz', false);
+  setChecked('shadow', false);
+  setChecked('dialogues', false);
+  assert.ok(box('dialogues').checked, 'панель позволила убрать последнюю плитку');
+  assert.deepEqual(store.getSettings().quickAccess, ['dialogues']);
+  setChecked('reading', true);
+  assert.deepEqual(store.getSettings().quickAccess, ['reading', 'dialogues'], 'порядок должен следовать меню, а не кликам');
+  click('#resetQuickBtn');
+  assert.equal(store.getSettings().quickAccess, null, 'после сброса quickAccess не вернулся к умолчанию');
+  assert.ok(box('cards').checked, 'сброс не вернул карточки');
+  assert.match(document.querySelector('#quickCount')?.textContent || '', /выбрано: 4/);
+  store.resetAll();
+  go('home');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);

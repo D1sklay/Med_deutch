@@ -42,6 +42,7 @@ const { getVerbForms, getVerbTranslation, findVerbFormsInText, IRREGULAR_VERBS }
 const { answerTextHTML } = await import('../js/verb-forms.js');
 const { splitVerbEnding, analyzeBuildTokens, composeBuildWord, hasVerbEndings, isFiniteVerbForm } = await import('../js/verb-endings.js');
 const { THEMES, resolveTheme, nextThemeId, DEFAULT_THEME } = await import('../js/ui/themes.js');
+const { NAV_IDS, DEFAULT_BOTTOM, DEFAULT_QUICK } = await import('../js/ui/nav-model.js');
 const { VOCAB, RAW_VOCAB, BY_ID, filterEntries, getEntry } = await import('../js/data/index.js');
 const { parseWordList, TERM_SEPARATORS, CARD_SEPARATORS, splitArticle } = await import('../js/word-import.js');
 const { GRAMMAR_RULES } = await import('../js/data/grammar.js');
@@ -2054,6 +2055,27 @@ test('свои тексты переживают экспорт-импорт, м
   assert.equal(texts[0].id, 'mytext_ok1');
   assert.equal(texts[0].title, 'B');
   store.resetAll();
+});
+
+
+console.log('22. Настраиваемые панели: быстрый доступ на главной');
+test('quickAccess переживает санитизацию: null, дубли и кап 12', () => {
+  store.resetAll();
+  assert.equal(store.load().settings.quickAccess, null, 'по умолчанию quickAccess должен быть null');
+  store.setSetting('quickAccess', ['reading', 'nope-mode', 'reading', 'cards']);
+  assert.deepEqual(store.load().settings.quickAccess, ['reading', 'nope-mode', 'cards'], 'дубли должны убираться, неизвестные id на уровне стора остаются');
+  const many = Array.from({ length: 15 }, (_, i) => `m${i}`);
+  store.setSetting('quickAccess', many);
+  assert.equal(store.load().settings.quickAccess.length, 12, 'список должен обрезаться до 12');
+  store.setSetting('quickAccess', null);
+  assert.equal(store.load().settings.quickAccess, null, 'null (плитки по умолчанию) не сохранился');
+  store.resetAll();
+});
+
+test('DEFAULT_QUICK: плитки по умолчанию валидны и совпадают с прежним набором', () => {
+  assert.deepEqual(DEFAULT_QUICK, ['cards', 'quiz', 'shadow', 'dialogues']);
+  assert.ok(DEFAULT_QUICK.every((id) => NAV_IDS.has(id)), 'все плитки должны быть разделами из NAV');
+  assert.ok(DEFAULT_BOTTOM.length >= 3 && DEFAULT_BOTTOM.length <= 7);
 });
 
 console.log(`\nМодульные тесты пройдены: ${passed}`);

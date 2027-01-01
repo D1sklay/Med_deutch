@@ -6,6 +6,7 @@ import { DIALOGUES } from '../data/dialogues.js';
 import { esc, progressBar } from '../ui/common.js';
 import { icon, ringSVG } from '../ui/icons.js';
 import { modeTitle } from '../ui/error-screen.js';
+import { NAV, DEFAULT_QUICK } from '../ui/nav-model.js';
 
 const TIPS = [
   'Учите существительное всегда с артиклем: не «Arzt», а «der Arzt».',
@@ -68,6 +69,36 @@ export function renderDashboard(root, ctx) {
   const shownSessions = sessions.slice(0, 5);
   const dailyGoal = st.settings.dailyGoal || 0;
   const todayRounds = getTodayRounds();
+
+  // Панель быстрого доступа настраивается в Настройках (quickAccess);
+  // неизвестные id отсекаются, пустой список откатывается к умолчанию.
+  const NAV_META = new Map(NAV.flatMap((g) => g.items).map(([id, ico, label]) => [id, { ico, label }]));
+  const savedQuick = (Array.isArray(st.settings.quickAccess) ? st.settings.quickAccess : []).filter((id) => NAV_META.has(id));
+  const quickList = savedQuick.length ? savedQuick : DEFAULT_QUICK;
+  const quickSub = (id) => {
+    switch (id) {
+      case 'cards': return `${s.due} готовы сейчас`;
+      case 'quiz': return 'выбор, артикль, мн.ч.';
+      case 'shadow': return 'произношение вслух';
+      case 'dialogues': return `${st.doneDialogues.length} / ${DIALOGUES.length} пройдено`;
+      case 'lessons': return 'путь A0–A2 по шагам';
+      case 'reading': return 'тексты с подсветкой слов';
+      case 'dictionary': return 'все слова с переводами';
+      case 'mistakes': return mistakeIds.length ? `${mistakeIds.length} к повторению` : 'очередь пуста';
+      case 'typing': return 'ввод по-немецки';
+      case 'sentences': return 'порядок слов в фразе';
+      case 'tenses': return 'sein, haben, Perfekt…';
+      case 'dictation': return 'слушай и записывай';
+      case 'article': return 'der / die / das';
+      case 'plural': return 'die + окончание';
+      case 'numbers': return 'числа, даты, время';
+      case 'grammar': return 'правила и падежи';
+      case 'sprint': return '60 секунд на скорость';
+      case 'home': return 'обзор и статистика';
+      case 'settings': return 'панели и озвучка';
+      default: return '';
+    }
+  };
 
   // Определяем текущий уровень для индикатора A0 / A1 / A2 / KLINIK
   const doneSet = new Set(st.doneLessons);
@@ -174,12 +205,9 @@ export function renderDashboard(root, ctx) {
       <div><div class="eyebrow" style="margin-bottom:4px">Совет дня</div><p>${esc(tip)}</p></div>
     </div>
 
-    <h2>Быстрый старт</h2>
+    <div class="row between" style="align-items:center"><h2 style="margin:0">Быстрый старт</h2><button class="btn sm ghost" data-go="settings">Настроить панели</button></div>
     <div class="grid cols4" style="margin-bottom:22px">
-      <button class="card clickable mode-tile" data-go="cards"><span class="ico">${icon('cards')}</span><strong>Карточки SRS</strong><span>${s.due} готовы сейчас</span></button>
-      <button class="card clickable mode-tile" data-go="quiz"><span class="ico">${icon('quiz')}</span><strong>Квиз</strong><span>выбор, артикль, мн.ч.</span></button>
-      <button class="card clickable mode-tile" data-go="shadow"><span class="ico">${icon('mic')}</span><strong>Shadowing</strong><span>произношение вслух</span></button>
-      <button class="card clickable mode-tile" data-go="dialogues"><span class="ico">${icon('chat')}</span><strong>Диалоги</strong><span>${st.doneDialogues.length} / ${DIALOGUES.length} пройдено</span></button>
+      ${quickList.map((id) => { const m = NAV_META.get(id); return `<button class="card clickable mode-tile" data-go="${id}"><span class="ico">${icon(m.ico)}</span><strong>${esc(m.label)}</strong><span>${esc(quickSub(id))}</span></button>`; }).join('')}
     </div>
 
     <div class="grid cols2" style="margin-bottom:22px">

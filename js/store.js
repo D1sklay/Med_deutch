@@ -63,6 +63,7 @@ function defaults() {
       tenseFocus: 'mixed',
       navCollapsed: [],
       bottomNav: null,
+      quickAccess: null,
       dailyGoal: 0,          // дневная цель: завершённых раундов упражнений (0 — выключено)
     },
     stats: {
@@ -366,6 +367,11 @@ function sanitizeState(parsed) {
     else if (Array.isArray(ps.bottomNav)) {
       base.settings.bottomNav = sanitizeStringArray(ps.bottomNav)
         .filter((v) => v.length <= 40).slice(0, 7);
+    }
+    if (ps.quickAccess === null) base.settings.quickAccess = null;
+    else if (Array.isArray(ps.quickAccess)) {
+      base.settings.quickAccess = sanitizeStringArray(ps.quickAccess)
+        .filter((v) => v.length <= 40).slice(0, 12);
     }
   }
 

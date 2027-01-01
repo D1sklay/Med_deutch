@@ -39,3 +39,6 @@ export const NAV_IDS = new Set(NAV.flatMap((g) => g.items.map(([id]) => id)));
 
 /** Разделы нижней панели по умолчанию; кнопка «Ещё» добавляется всегда. */
 export const DEFAULT_BOTTOM = ['home', 'lessons', 'cards', 'quiz'];
+
+/** Плитки «Быстрый старт» на главной по умолчанию. */
+export const DEFAULT_QUICK = ['cards', 'quiz', 'shadow', 'dialogues'];
