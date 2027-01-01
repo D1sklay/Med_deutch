@@ -3549,5 +3549,13 @@ await check('настройки: чекбоксы быстрого доступ�
   go('home');
 });
 
+await check('узкие экраны: строки «Продолжить занятие» переносятся, а не растягивают экран', async () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  const row = css.match(/\n\.list-row\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(row, /flex-wrap:\s*wrap/, 'у .list-row нет переноса flex-элементов на узких экранах');
+  const pill = css.match(/\.list-row \.pill\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(pill, /white-space:\s*normal/, 'пилюля режима в строке не может сжиматься и переноситься');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);
