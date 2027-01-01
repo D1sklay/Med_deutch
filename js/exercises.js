@@ -1,5 +1,6 @@
 import { norm, shuffle, shuffleDifferent } from './answer.js';
 import { pluralHintFor } from './plural.js';
+import { articleHintFor } from './articleHint.js';
 import { esc, deHTML } from './ui/common.js';
 import { isFavorite } from './store.js';
 import { splitBuildText } from './build.js';
@@ -105,6 +106,7 @@ export function makeChoice(entry, format, pool) {
     kind: 'choice', format, prompt, sub, options: opts, answer,
     explain, speak: (format === 'listen' || format === 'de_ru') ? entry.de : null,
     entryId: entry.id, entry,
+    articleHint: format === 'article' ? articleHintFor(entry.stem, entry.article) : '',
   };
 }
 

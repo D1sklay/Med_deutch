@@ -1,5 +1,6 @@
 import { checkAnswer, norm, shuffle } from '../answer.js';
 import { checkPluralAnswer } from '../plural.js';
+import { articleHintFor } from '../articleHint.js';
 import { recordAnswer, addMistake, clearMistake, schedule, recordSprint, recordRound, getState, saveActiveSession, getActiveSession, clearActiveSession, addGrammarMistake, clearGrammarMistake } from '../store.js';
 import { allEntries } from '../data/index.js';
 import { beep } from '../audio.js';
@@ -994,6 +995,15 @@ export function runDrill(root, ctx, cfg) {
       ? `<div class="explain build-score" data-build-score>Позиций верно: ${buildResult.correctPositions} / ${buildResult.totalPositions} (${buildResult.score}%). Полный ответ засчитывается только при 100%.</div>`
       : '';
     const explainText = q.explain || q.explanation || '';
+    // Подсказка по окончанию при неверном артикле (п.7): берём готовую из вопроса,
+    // а для восстановленных сессий без неё считаем по карточке.
+    const isArticleChoice = q.kind === 'choice' && Array.isArray(q.options) && q.options.length === 3
+      && q.options.every((o) => ['der', 'die', 'das'].includes(o));
+    const articleHintText = !ok
+      ? (q.articleHint || (isArticleChoice ? articleHintFor(q.entry?.stem, q.entry?.article) : ''))
+      : '';
+    const articleHintHTML = articleHintText
+      ? `<div class="explain article-hint">Подсказка по окончанию: ${esc(articleHintText)}</div>` : '';
     const retryNoteHTML = retryBuildOnce && q.isRetry
       ? '<div class="explain">Это повтор ошибки: итоговая оценка и статистика первой попытки не меняются.</div>'
       : '';
@@ -1052,6 +1062,7 @@ export function runDrill(root, ctx, cfg) {
       ${buildScoreHTML}
       ${retryNoteHTML}
       ${explainText ? `<div class="explain">${explainHTML}</div>` : ''}
+      ${articleHintHTML}
       ${buildGrammarHintHTML}
       ${exHTML}
       <div style="margin-top:10px"><button class="btn primary sm" id="nextBtn">${esc(nextLabel)} ${icon('arrowRight')}</button></div>

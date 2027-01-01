@@ -3350,5 +3350,83 @@ await check('чтение: длинные учебные тексты (t08–t11
   go('home');
 });
 
+console.log('7h. Пункты 5 и 7: свайпы в карточках и подсказка по артикклю после ошибки');
+
+await check('свайп переворачивает карточку, вправо — «Хорошо», влево — «Снова»', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('cards');
+  click('#startBtn');
+  const ptr = (type, x, y) => {
+    const e = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'clientX', { value: x });
+    Object.defineProperty(e, 'clientY', { value: y });
+    Object.defineProperty(e, 'pointerId', { value: 1 });
+    Object.defineProperty(e, 'pointerType', { value: 'touch' });
+    return e;
+  };
+  const swipe = (dx) => {
+    const card = view.querySelector('#flashcard');
+    assert.ok(card, 'нет карточки для свайпа');
+    card.dispatchEvent(ptr('pointerdown', 200, 200));
+    card.dispatchEvent(ptr('pointermove', 200 + dx, 200));
+    card.dispatchEvent(ptr('pointerup', 200 + dx, 200));
+  };
+  swipe(120);
+  assert.ok(view.querySelector('.rate-grid'), 'свайп на лицевой стороне не перевернул карточку');
+  swipe(120);
+  assert.ok(view.querySelector('#flipBtn'), 'свайп вправо не принял карточку (следующая лицевая сторона не открылась)');
+  swipe(-120);
+  assert.ok(view.querySelector('.rate-grid'), 'свайп влево на лицевой стороне не перевернул карточку');
+  swipe(-120);
+  assert.ok(view.querySelector('#flipBtn'), 'свайп влево не отправил карточку на повтор');
+  store.clearActiveSession('cards');
+  go('home');
+});
+
+await check('неверный артикль показывает подсказку по окончанию, верный — нет', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { articleHintFor } = await import(path.join(ROOT, 'js/articleHint.js'));
+  store.resetAll();
+  go('article');
+  click('#startBtn');
+  let seen = false;
+  for (let attempt = 0; attempt < 80 && !seen; attempt++) {
+    if (!view.querySelector('[data-opt]')) {
+      if (!view.querySelector('#nextBtn')) {
+        // Раунд завершён: начинаем заново с чистого листа.
+        store.clearActiveSession('drill:article');
+        go('article');
+        click('#startBtn');
+        continue;
+      }
+      click('#nextBtn');
+      continue;
+    }
+    const stem = (view.querySelector('.q-prompt')?.textContent || '').match(/Артикль:\s*(\S+)/)?.[1] || '';
+    click('[data-opt="der"]');
+    const feedback = view.querySelector('#feedbackSlot .feedback');
+    assert.ok(feedback, 'нет блока обратной связи');
+    if (feedback.classList.contains('ok')) {
+      assert.ok(!view.querySelector('.article-hint'), 'подсказка показана при верном артикле');
+    } else {
+      const correct = feedback.textContent.match(/Правильный ответ:\s*(der|die|das)/)?.[1] || '';
+      const expected = correct ? articleHintFor(stem, correct) : '';
+      const hintEl = view.querySelector('.article-hint');
+      if (expected) {
+        assert.ok(hintEl, `нет подсказки по окончанию для слова ${stem} (${correct})`);
+        assert.ok(hintEl.textContent.includes(expected), 'текст подсказки не совпадает с ожидаемым');
+        seen = true;
+      } else {
+        assert.ok(!hintEl, `подсказка показана там, где её быть не должно (${stem})`);
+      }
+    }
+    if (!seen) click('#nextBtn');
+  }
+  assert.ok(seen, 'за 80 вопросов подсказка по артикклю так и не появилась');
+  store.clearActiveSession('drill:article');
+  go('home');
+});
+
 await check('нет необработанных ошибок', () => assert.equal(errors.length, 0, errors.join('; ')));
 console.log(`\nПройдено проверок: ${passed}`);

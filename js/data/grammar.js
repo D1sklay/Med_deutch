@@ -1,4 +1,5 @@
 import { VOCAB } from './index.js';
+import { articleHintFor } from '../articleHint.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const shuffle = (arr) => {
@@ -203,6 +204,7 @@ const RULES = [
         options: shuffle(['der', 'die', 'das']),
         answer: e.article,
         explanation: `${e.article} ${e.stem} (${e.ru})${pluralPart}.`,
+        articleHint: articleHintFor(e.stem, e.article),
         speak: e.de,
         entryId: e.id,
       };
