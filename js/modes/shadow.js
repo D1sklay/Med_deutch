@@ -4,6 +4,7 @@ import { shuffle } from '../answer.js';
 import { selectPrioritizedEntries } from '../exercises.js';
 import { recognize, cancelRecognition, compareSpoken, speechRecognitionAvailable, speechRecognitionContextError, beep, stopSpeaking } from '../audio.js';
 import { recordAnswer, schedule, clearMistake, addMistake, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
+import { syncHash } from '../ui/deep-link.js';
 
 export function renderShadow(root, ctx) {
   root.onkeydown = null;
@@ -52,6 +53,11 @@ export function renderShadow(root, ctx) {
       start(root, ctx, items, renderShadow);
     });
     box.querySelector('#resumeShadowBtn')?.addEventListener('click', () => start(root, ctx, [], renderShadow, { resume: true }));
+    // Пришли по «Продолжить» с дашборда (#shadow/resume): сразу в раунд.
+    if (saved && typeof location !== 'undefined' && location.hash.split('/')[1] === 'resume') {
+      syncHash('shadow');
+      box.querySelector('#resumeShadowBtn')?.click();
+    }
   };
 
   root.innerHTML = `<div class="section">

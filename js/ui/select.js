@@ -128,6 +128,10 @@ function enhance(select) {
     trigger.setAttribute('aria-expanded', 'true');
     OPEN.push(api);
     document.dispatchEvent(new (window.Event || globalThis.Event)('dk:dropdown-open'));
+    // Сбрасываем прошлую правую привязку, иначе меню остаётся у правого края
+    // даже там, где влезает по обычному левому.
+    menu.style.left = '';
+    menu.style.right = '';
     const r = menu.getBoundingClientRect?.();
     if (r && r.right > (window.innerWidth || 3840) - 8) {
       menu.style.left = 'auto';

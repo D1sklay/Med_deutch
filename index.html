@@ -24,6 +24,8 @@
         if (t === 'paper') {
           var m = document.querySelector('meta[name="theme-color"]');
           if (m) m.setAttribute('content', '#f4f2ec');
+          var mf = document.querySelector('link[rel="manifest"]');
+          if (mf) mf.setAttribute('href', 'manifest-paper.webmanifest');
         }
       }
     } catch (_) {}

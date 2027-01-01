@@ -2,8 +2,9 @@ import { TEXTS } from '../data/texts.js';
 import { icon } from '../ui/icons.js';
 import { allEntries } from '../data/index.js';
 import { norm } from '../answer.js';
-import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake } from '../store.js';
+import { getState, enrollCard, markDone, isDone, recordAnswer, addMistake, clearMistake, getActiveSession, saveActiveSession, clearActiveSession } from '../store.js';
 import { esc, entryWordHTML, answerTextHTML, speakBtn, bindSpeak, bindClickable } from '../ui/common.js';
+import { syncHash, bindDeepLinkButtons, deepLinkButtonHTML } from '../ui/deep-link.js';
 
 export function buildLookup(entries, text) {
   const map = {};
@@ -50,6 +51,9 @@ export function renderReading(root, ctx) {
     ctx.cleanup?.();
     ctx.cleanup = null;
     root.onkeydown = null;
+    syncHash('reading');
+    ctx.setSubLabel?.('');
+    const savedRead = getActiveSession('reading');
     root.innerHTML = `<div class="section">
       <h1 class="page-head__title">${icon('reading', 'head-ico')}<span>Чтение с подсказкой</span></h1>
       <p class="lead">Короткие тексты из реальной жизни и клиники. Нажмите на любое подчёркнутое слово, чтобы увидеть перевод, артикль и добавить его в повторение.</p>
@@ -58,13 +62,22 @@ export function renderReading(root, ctx) {
           <span class="pill ${isDone('doneTexts', t.id) ? 'ok' : ''}">${isDone('doneTexts', t.id) ? '✓ прочитано' : t.level}</span></div>
         <h3 style="margin-top:10px">${esc(t.title)}</h3>
         <div class="small muted">${esc(t.ruTitle)} · ${t.questions.length} вопроса</div>
+        ${savedRead?.entityId === t.id ? '<div class="tiny" style="margin-top:8px">↩ есть незавершённое чтение</div>' : ''}
       </div>`).join('')}</div>
     </div>`;
     root.querySelectorAll('.read-tile').forEach((t) => bindClickable(t, () => open(t.dataset.id)));
+    if (ctx.pendingTileId) {
+      const id = ctx.pendingTileId;
+      ctx.pendingTileId = null;
+      if (TEXTS.some((x) => x.id === id)) open(id);
+    }
   }
 
   function open(id) {
     const t = TEXTS.find((x) => x.id === id);
+    if (!t) { list(); return; }
+    syncHash('reading', t.id);
+    ctx.setSubLabel?.(t.title);
     const entries = allEntries(getState().custom);
     const lookup = buildLookup(entries, t);
     const tokens = t.body.split(/\s+/).map((raw) => {
@@ -72,6 +85,27 @@ export function renderReading(root, ctx) {
       return { raw, entry: lookup.find(clean) };
     });
     let showTranslation = false, qi = 0, qCorrect = 0, qAnswered = false, qPicked = null, qMistakeId = null;
+    // Восстановление незавершённого разбора этого же текста: номер вопроса,
+    // счёт и — если ответ уже показан — сама обратная связь, чтобы ответ не
+    // засчитывался повторно при возврате.
+    const savedSession = getActiveSession('reading');
+    if (savedSession?.entityId === t.id && savedSession.qi < t.questions.length) {
+      qi = savedSession.qi || 0;
+      qCorrect = Math.min(savedSession.qCorrect || 0, qi + (savedSession.qAnswered ? 1 : 0));
+      showTranslation = Boolean(savedSession.showTranslation);
+      const sp = savedSession.qPicked;
+      if (savedSession.qAnswered && Number.isInteger(sp) && sp >= 0 && sp < t.questions[qi].options.length) {
+        qAnswered = true;
+        qPicked = sp;
+      }
+    }
+
+    function persist() {
+      saveActiveSession('reading', {
+        kind: 'reading', mode: 'reading', title: t.title, entityId: t.id,
+        qi, total: t.questions.length, qCorrect, showTranslation, qAnswered, qPicked,
+      });
+    }
 
     function answerQuestion(idx) {
       if (qAnswered) return;
@@ -89,6 +123,7 @@ export function renderReading(root, ctx) {
       } else if (qMistakeId) {
         addMistake(qMistakeId, 'reading');
       }
+      persist();
       render();
     }
 
@@ -98,7 +133,12 @@ export function renderReading(root, ctx) {
       qAnswered = false;
       qPicked = null;
       qMistakeId = null;
-      if (qi >= t.questions.length) markDone('doneTexts', t.id);
+      if (qi >= t.questions.length) {
+        markDone('doneTexts', t.id);
+        if (getActiveSession('reading')?.entityId === t.id) clearActiveSession('reading');
+      } else {
+        persist();
+      }
       render();
     }
 
@@ -118,7 +158,10 @@ export function renderReading(root, ctx) {
       </div>` : '';
 
       root.innerHTML = `<div class="section" style="max-width:780px;margin:0 auto">
-        <button class="btn sm ghost" id="backRead">← Все тексты</button>
+        <div class="row between" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm ghost" id="backRead">← Все тексты</button>
+          ${deepLinkButtonHTML('Ссылка на текст')}
+        </div>
         <div style="margin-top:14px" class="row between">
           <div><div class="row"><span class="pill accent">${t.level}</span></div><h1 style="margin-top:8px">${esc(t.title)}</h1><div class="small muted">${esc(t.ruTitle)}</div></div>
           ${speakBtn(t.body, ctx, { label: `${icon('volume')} Озвучить текст`, title: 'Озвучить весь текст' })}
@@ -152,7 +195,12 @@ export function renderReading(root, ctx) {
       </div>`;
       bindSpeak(root, ctx);
       root.querySelector('#backRead').addEventListener('click', list);
-      root.querySelector('#transBtn').addEventListener('click', () => { showTranslation = !showTranslation; render(glossEntry); });
+      bindDeepLinkButtons(root, ctx, 'reading', t.id);
+      root.querySelector('#transBtn').addEventListener('click', () => {
+        showTranslation = !showTranslation;
+        if (getActiveSession('reading')?.entityId === t.id) persist();
+        render(glossEntry);
+      });
       root.querySelectorAll('[data-gloss]').forEach((h) => bindClickable(h, () => {
         const e = lookup.byId.get(h.dataset.gloss);
         render(e);

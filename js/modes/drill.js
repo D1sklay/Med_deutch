@@ -340,7 +340,7 @@ export function runDrill(root, ctx, cfg) {
         ? 'Напишите то, что слышите…'
         : isPlural ? 'Введите форму мн. числа…' : 'Введите ответ…';
       body = `${q.speak ? `<div class="row" style="justify-content:center;margin-bottom:10px">${speakBtn(q.speak, ctx, { slow: true, label: `${icon('volume')} Прослушать`, title: 'Прослушать ещё раз' })}</div>` : ''}
-        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${q.strictAnswer ? 'Напишите всё предложение по-немецки…' : placeholder}" value="${esc(q.strictAnswer && restored?.idx === idx ? typedDraft : '')}">
+        <input id="answerInput" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ответ" aria-describedby="qCard" placeholder="${q.strictAnswer ? 'Напишите всё предложение по-немецки…' : placeholder}" value="${esc(restored?.idx === idx ? typedDraft : '')}">
         ${showUmlauts ? `<div class="umlaut-bar">${UMLAUTS.map((c) => `<button class="btn sm" data-ins="${c}">${c}</button>`).join('')}</div>` : ''}
         <div class="row" style="justify-content:center">${hintBtn}<button class="btn primary" id="checkBtn">Проверить ↵</button></div>
         ${ruleHintBlock}`;
@@ -459,13 +459,13 @@ export function runDrill(root, ctx, cfg) {
         inp.value = inp.value.slice(0, p) + b.dataset.ins + inp.value.slice(inp.selectionEnd ?? p);
         inp.focus();
         inp.setSelectionRange(p + b.dataset.ins.length, p + b.dataset.ins.length);
-        if (q.strictAnswer) { typedDraft = inp.value; persist(); }
+        typedDraft = inp.value; persist();
       }));
       root.querySelector('#checkBtn')?.addEventListener('click', () => submit(root.querySelector('#answerInput').value));
-      root.querySelector('#answerInput')?.addEventListener('input', (e) => { if (q.strictAnswer) { typedDraft = e.target.value; persist(); } });
+      root.querySelector('#answerInput')?.addEventListener('input', (e) => { typedDraft = e.target.value; persist(); });
       root.querySelector('#hintBtn')?.addEventListener('click', () => {
         const inp = root.querySelector('#answerInput');
-        if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); }
+        if (inp) { inp.value = (q.hintWord || q.answer.slice(0, 2)); inp.focus(); typedDraft = inp.value; persist(); }
       });
       root.querySelector('#ruleHintBtn')?.addEventListener('click', toggleRuleHint);
       root.querySelector('#answerInput')?.addEventListener('keydown', (e) => {

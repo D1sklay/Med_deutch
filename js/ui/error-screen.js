@@ -26,6 +26,7 @@ export const MODE_TITLES = {
   numbers: 'Числа, время и дозы',
   sprint: 'Спринт 60 секунд',
   mistakes: 'Мои ошибки',
+  tenses: 'Времена немецкого',
 };
 
 export const modeTitle = (mode) => MODE_TITLES[mode] || 'Раздел';

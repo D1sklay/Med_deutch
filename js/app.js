@@ -1,13 +1,14 @@
-import { getEntry, allEntries } from './data/index.js';
+import { getEntry, allEntries, TRACKS, LEVELS, TOPICS } from './data/index.js';
 import { icon } from './ui/icons.js';
 import { nextThemeId, resolveTheme, themeIcon } from './ui/themes.js';
 import { enhanceSelects, cleanupSelects } from './ui/select.js';
 import { withRenderGuard, renderModeError, modeTitle } from './ui/error-screen.js';
 import { parseDeepId } from './ui/deep-link.js';
-import { cleanupFilters } from './ui/common.js';
+import { NAV, NAV_IDS, DEFAULT_BOTTOM } from './ui/nav-model.js';
+import { cleanupFilters, esc } from './ui/common.js';
 import { primeSpeech, cancelRecognition, getTTSStatus } from './audio.js';
 import { LESSONS } from './data/lessons.js';
-import { getState, getSettings, setSetting } from './store.js';
+import { getState, getSettings, setSetting, loadModeFilters, saveModeFilters } from './store.js';
 import { isDue } from './srs.js';
 import { speak, stopSpeaking, ttsAvailable } from './audio.js';
 import { buildQuestions } from './exercises.js';
@@ -27,50 +28,37 @@ import { renderDictionary } from './modes/dictionary.js';
 import { renderSettings } from './modes/settings.js';
 import { initVerbForms, closeVerbForms } from './verb-forms.js';
 
-const NAV = [
-  { group: 'Старт', items: [
-    ['home', 'home', 'Обзор'],
-    ['lessons', 'map', 'Уроки A0–A2'],
-  ]},
-  { group: 'Память и слова', items: [
-    ['cards', 'cards', 'Карточки SRS'],
-    ['dictionary', 'book', 'Словарь'],
-    ['reading', 'reading', 'Чтение'],
-  ]},
-  { group: 'Тренировки', items: [
-    ['quiz', 'quiz', 'Квиз'],
-    ['typing', 'keyboard', 'Ввод текста'],
-    ['sentences', 'blocks', 'Построение фраз'],
-    ['tenses', 'clock', 'Времена немецкого'],
-    ['dictation', 'headphones', 'Диктант'],
-    ['article', 'palette', 'Артикли'],
-    ['plural', 'repeat', 'Мн. число'],
-    ['numbers', 'hash', 'Числа и время'],
-    ['grammar', 'grid', 'Грамматика'],
-    ['mistakes', 'bandage', 'Мои ошибки'],
-    ['sprint', 'zap', 'Спринт 60 с'],
-  ]},
-  { group: 'Речь и сценарии', items: [
-    ['shadow', 'mic', 'Shadowing'],
-    ['dialogues', 'chat', 'Диалоги'],
-  ]},
-  { group: 'Система', items: [
-    ['settings', 'settings', 'Настройки'],
-  ]},
-];
-
-const BOTTOM = [
-  ['home', 'home', 'Обзор'],
-  ['lessons', 'map', 'Уроки'],
-  ['cards', 'cards', 'Карточки'],
-  ['quiz', 'quiz', 'Квиз'],
-  ['__menu', 'more', 'Ещё'],
-];
-
 const VALID_MODES = new Set([...NAV.flatMap((g) => g.items).map(([id]) => id), 'build', 'satzbau']);
 const LEGACY_SENTENCE_MODES = new Set(['build', 'satzbau']);
 const defaultFilter = () => ({ track: 'all', level: 'all', topic: 'all', query: '', favorite: 'all' });
 const modeFilters = new Map();
+
+/** Восстановленный фильтр из хранилища: неизвестные значения сбрасываются к «все». */
+function restoredFilter(saved) {
+  const f = defaultFilter();
+  if (!saved || typeof saved !== 'object') return f;
+  if (saved.track === 'all' || TRACKS[saved.track]) f.track = saved.track;
+  if (saved.level === 'all' || LEVELS.includes(saved.level)) f.level = saved.level;
+  if (saved.favorite === 'favorites') f.favorite = 'favorites';
+  if (typeof saved.topic === 'string' && saved.topic) {
+    const parts = saved.topic.split(',').map((s) => s.trim()).filter((s) => TOPICS[s]);
+    f.topic = parts.length ? parts.join(',') : 'all';
+  }
+  return f;
+}
+
+for (const [mode, f] of Object.entries(loadModeFilters())) {
+  modeFilters.set(mode, restoredFilter(f));
+}
+
+/** Записывает фильтры всех режимов (кроме строки поиска) в localStorage. */
+function persistFilters() {
+  const out = {};
+  for (const [mode, f] of modeFilters) {
+    out[mode] = { track: f.track, level: f.level, topic: f.topic, favorite: f.favorite };
+  }
+  saveModeFilters(out);
+}
 
 const view = document.getElementById('view');
 const sidebar = document.getElementById('sidebar');
@@ -85,20 +73,32 @@ let userRequestedReload = false;
 
 const refreshKnownWords = () => setKnownWords(allEntries(getState().custom));
 
+const TOPBAR_TAGLINE = 'Атлас врача · A0 → A2';
+
 const ctx = {
   mode: 'home',
   pendingTileId: null,
+  subLabel: '',
   filter: defaultFilter(),
   setFilter: (patch, mode = ctx.mode) => {
     const cur = modeFilters.get(mode) || defaultFilter();
     const next = { ...cur, ...patch };
     modeFilters.set(mode, next);
     if (mode === ctx.mode) ctx.filter = next;
+    persistFilters();
   },
   resetFilter: (mode = ctx.mode) => {
     const next = defaultFilter();
     modeFilters.set(mode, next);
     if (mode === ctx.mode) ctx.filter = next;
+    persistFilters();
+  },
+  // Вторая строка топбара: название открытого элемента (урок, диалог, текст).
+  // Пустая строка возвращает обычную подпись приложения.
+  setSubLabel: (text) => {
+    ctx.subLabel = text || '';
+    const el = document.getElementById('topbarSub');
+    if (el) el.textContent = ctx.subLabel || TOPBAR_TAGLINE;
   },
   cardDir: 'ru_de',
   cleanup: null,
@@ -170,6 +170,10 @@ const ctx = {
     const t = resolveTheme(getSettings().theme);
     document.documentElement.dataset.theme = t.id;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.meta);
+    // Установленное PWA берёт цвета из манифеста: для светлой темы нужен
+    // отдельный файл, иначе адресная строка остаётся тёмной.
+    document.querySelector('link[rel="manifest"]')
+      ?.setAttribute('href', t.id === 'paper' ? 'manifest-paper.webmanifest' : 'manifest.webmanifest');
   },
   startSession: (mode, entries) => {
     const pool = [...entries];
@@ -186,19 +190,48 @@ const ctx = {
   },
 };
 
-function buildNav() {
-  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">${icon('cross')}</span><div><div class="brand-title">Deutsch Klinik</div><span class="brand-sub">Атлас врача · A0 → A2</span></div></div>` +
-    NAV.map((g) => `<div class="nav-group"><div class="nav-group-title">${g.group}</div>
-      ${g.items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${icon(ico)}</span><span>${label}</span><span class="badge" data-badge="${id}"></span></button>`).join('')}
-    </div>`).join('');
-  bottomNav.innerHTML = BOTTOM.map(([id, ico, label]) =>
-    `<button data-nav="${id}"><span class="ico">${icon(ico)}</span><span>${label}</span></button>`).join('');
-
-  document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
+function bindNavButtons(rootEl) {
+  rootEl.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
     closeMenu();
     if (b.dataset.nav === '__menu') { openMenu(); return; }
     ctx.go(b.dataset.nav);
   }));
+}
+
+function toggleNavGroup(btn) {
+  const wrap = btn.closest('.nav-group');
+  const collapsed = !wrap.classList.contains('collapsed');
+  wrap.classList.toggle('collapsed', collapsed);
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  const next = new Set(getSettings().navCollapsed || []);
+  if (collapsed) next.add(btn.dataset.navGroup); else next.delete(btn.dataset.navGroup);
+  setSetting('navCollapsed', [...next]);
+}
+
+function buildNav() {
+  const collapsed = new Set(getSettings().navCollapsed || []);
+  sidebar.innerHTML = `<div class="sidebar-brand"><span class="brand-mark">${icon('cross')}</span><div><div class="brand-title">Deutsch Klinik</div><span class="brand-sub">Атлас врача · A0 → A2</span></div></div>` +
+    NAV.map((g) => {
+      const isCollapsed = collapsed.has(g.group);
+      return `<div class="nav-group${isCollapsed ? ' collapsed' : ''}"><button type="button" class="nav-group-title" data-nav-group="${esc(g.group)}" aria-expanded="${!isCollapsed}"><span>${esc(g.group)}</span><span class="chev">${icon('chevronRight')}</span></button>
+      <div class="nav-group-items">${g.items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${icon(ico)}</span><span>${label}</span><span class="badge" data-badge="${id}"></span></button>`).join('')}</div>
+    </div>`;
+    }).join('');
+  bindNavButtons(sidebar);
+  sidebar.querySelectorAll('[data-nav-group]').forEach((btn) => btn.addEventListener('click', () => toggleNavGroup(btn)));
+}
+
+/** Нижняя панель телефона: выбранные разделы (3–7) плюс всегдашняя кнопка «Ещё». */
+function renderBottomNav() {
+  const saved = getSettings().bottomNav;
+  const wanted = (Array.isArray(saved) ? saved : DEFAULT_BOTTOM).filter((id) => NAV_IDS.has(id));
+  const sections = wanted.length >= 3 ? wanted.slice(0, 7) : DEFAULT_BOTTOM;
+  const byId = new Map(NAV.flatMap((g) => g.items).map(([id, ico, label]) => [id, [ico, label]]));
+  bottomNav.innerHTML = sections.map((id) => {
+    const [ico, label] = byId.get(id);
+    return `<button data-nav="${id}"><span class="ico">${icon(ico)}</span><span>${label}</span></button>`;
+  }).join('') + `<button data-nav="__menu"><span class="ico">${icon('more')}</span><span>Ещё</span></button>`;
+  bindNavButtons(bottomNav);
 }
 
 const menuBtn = document.getElementById('menuBtn');
@@ -207,17 +240,24 @@ menuBtn.setAttribute('aria-label', 'Открыть меню');
 menuBtn.setAttribute('aria-controls', 'sidebar');
 menuBtn.setAttribute('aria-expanded', 'false');
 
+function drawerFocusables() {
+  return [...sidebar.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])')]
+    .filter((el) => !el.closest('.nav-group.collapsed'));
+}
 function openMenu() {
   sidebar.classList.add('open');
   backdrop.hidden = false;
   menuBtn.setAttribute('aria-expanded', 'true');
   menuBtn.setAttribute('aria-label', 'Закрыть меню');
+  drawerFocusables()[0]?.focus?.();
 }
 function closeMenu() {
+  const wasOpen = sidebar.classList.contains('open');
   sidebar.classList.remove('open');
   backdrop.hidden = true;
   menuBtn.setAttribute('aria-expanded', 'false');
   menuBtn.setAttribute('aria-label', 'Открыть меню');
+  if (wasOpen) menuBtn.focus?.();
 }
 backdrop.addEventListener('click', closeMenu);
 menuBtn.addEventListener('click', () =>
@@ -240,7 +280,22 @@ themeBtn.addEventListener('click', () => {
   ctx.toast('Тема: ' + next.name);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeMenu();
+  if (e.key === 'Escape') { closeMenu(); return; }
+  // Focus trap открытого мобильного меню: Tab не должен уводить за пределы drawer.
+  if (e.key !== 'Tab' || !sidebar.classList.contains('open')) return;
+  const items = drawerFocusables();
+  if (!items.length) return;
+  const active = document.activeElement;
+  if (!sidebar.contains(active)) {
+    e.preventDefault();
+    items[0].focus?.();
+  } else if (e.shiftKey && active === items[0]) {
+    e.preventDefault();
+    items[items.length - 1].focus?.();
+  } else if (!e.shiftKey && active === items[items.length - 1]) {
+    e.preventDefault();
+    items[0].focus?.();
+  }
 });
 const speechBtn = document.getElementById('speechStatus');
 const updateSpeechStatus = () => {
@@ -299,6 +354,8 @@ function updateBadges() {
   const label = NAV.flatMap((g) => g.items).find(([id]) => id === mode)?.[2] || 'Обзор';
   const sec = document.getElementById('topbarSection');
   if (sec) sec.textContent = label;
+  const sub = document.getElementById('topbarSub');
+  if (sub) sub.textContent = ctx.subLabel || TOPBAR_TAGLINE;
 }
 
 function currentMode() {
@@ -329,7 +386,8 @@ function render() {
   view.onkeydown = null;
   const mode = currentMode();
   ctx.mode = mode;
-  if (mode === 'lessons' || mode === 'dialogues') {
+  ctx.subLabel = '';
+  if (mode === 'lessons' || mode === 'dialogues' || mode === 'reading') {
     // Deep link открывает конкретную плитку. Если id в хэше нет, не трогаем
     // pendingTileId: так работают переходы с дашборда («Продолжить урок»).
     const deepId = parseDeepId(location.hash, mode);
@@ -367,11 +425,13 @@ function render() {
         else renderDashboard(view, ctx);
     }
     enhanceSelects(view);
-    updateBadges();
   }, (err) => {
     console.error(`Режим «${mode}» (${modeTitle(mode)}) упал при отрисовке:`, err);
     renderModeError(view, ctx, mode, err);
   });
+  // Шапка и активный пункт меню обновляются в любом случае — иначе после
+  // сбоя рендера заголовок и aria-current остаются от прошлого раздела.
+  updateBadges();
   if (ok) {
     window.scrollTo(0, 0);
     // Смена раздела: фокус на заголовок, чтобы скринридер объявил новую страницу.
@@ -380,6 +440,16 @@ function render() {
 }
 
 window.addEventListener('hashchange', render);
+window.addEventListener('dk:bottomnav-changed', () => {
+  renderBottomNav();
+  updateBadges();
+});
+window.addEventListener('dk:state-reset', () => {
+  modeFilters.clear();
+  buildNav();
+  renderBottomNav();
+  updateBadges();
+});
 window.addEventListener('dk:save-error', () => {
   ctx.toast('Не удалось сохранить прогресс — сделайте экспорт JSON в Настройках');
 });
@@ -404,6 +474,7 @@ document.addEventListener('visibilitychange', (event) => {
 });
 refreshKnownWords();
 buildNav();
+renderBottomNav();
 initVerbForms();
 render();
 if (typeof MutationObserver !== 'undefined') {

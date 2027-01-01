@@ -1,0 +1,64 @@
+{
+  "name": "Deutsch Klinik — тренажёр немецкого для врача",
+  "short_name": "Deutsch Klinik",
+  "description": "Личный офлайн-тренажёр бытового и медицинского немецкого с нуля (A0–A2)",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "id": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "background_color": "#f4f2ec",
+  "theme_color": "#f4f2ec",
+  "orientation": "any",
+  "categories": [
+    "education",
+    "medical"
+  ],
+  "shortcuts": [
+    {
+      "name": "Карточки SRS",
+      "short_name": "Карточки",
+      "url": "./index.html#cards"
+    },
+    {
+      "name": "Мои ошибки",
+      "short_name": "Ошибки",
+      "url": "./index.html#mistakes"
+    },
+    {
+      "name": "Грамматика",
+      "short_name": "Грамматика",
+      "url": "./index.html#grammar"
+    }
+  ],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%230b1220'/%3E%3Cpath d='M84 40h24v44h44v24h-44v44H84v-44H40V84h44z' fill='%2335d0ba'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import { esc, filtersHTML, bindFilters, currentEntries, entryWordHTML, speakBtn,
 import { runDrill } from './drill.js';
 import { shuffle } from '../answer.js';
 import { icon } from '../ui/icons.js';
+import { syncHash } from '../ui/deep-link.js';
 import { renderSatzbauLauncher } from './satzbau.js';
 
 export const DRILL_CONFIG = {
@@ -250,6 +251,13 @@ export function renderDrillLauncher(root, ctx, mode) {
       clearMistakeAndQueue(b.dataset.clearId);
       renderResults();
     }));
+
+    // Пришли по «Продолжить» с дашборда (#режим/resume): сразу в раунд.
+    // syncHash убирает сегмент, чтобы возвращение в лаунчер не крутилось по кругу.
+    if (saved && typeof location !== 'undefined' && location.hash.split('/')[1] === 'resume') {
+      syncHash(mode);
+      box.querySelector('#resumeBtn')?.click();
+    }
   };
 
   root.innerHTML = `<div class="section">

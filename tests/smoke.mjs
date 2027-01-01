@@ -2009,8 +2009,8 @@ await check('манифест, sw.js и CI: maskable-иконка, waitUntil(cac
   assert.deepEqual(manifest.display_override, ['standalone', 'minimal-ui']);
   assert.equal(manifest.start_url, './index.html');
   assert.ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length >= 3, 'нет ярлыков в манифесте');
-  const appSrc = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
-  const navModes = new Set([...appSrc.matchAll(/\['([a-z]+)', '[a-z]+', '/g)].map((m) => m[1]));
+  const navSrc = fs.readFileSync(path.join(ROOT, 'js/ui/nav-model.js'), 'utf8');
+  const navModes = new Set([...navSrc.matchAll(/\['([a-z]+)', '[a-z]+', '/g)].map((m) => m[1]));
   assert.ok(navModes.size > 10, 'не удалось разобрать навигацию');
   for (const sc of manifest.shortcuts) {
     assert.ok(sc.name && sc.url, 'у ярлыка нет имени или адреса');
@@ -2620,6 +2620,371 @@ await check('навигация: aria-current у активного раздел
   assert.ok(skip, 'в index.html нет ссылки «к содержимому»');
   assert.equal(document.getElementById('view').getAttribute('tabindex'), '-1', 'у #view нет tabindex для перехода по ссылке');
   assert.ok(fs.readFileSync(path.join(ROOT, 'css/app.css'), 'utf8').includes('.skip-link:focus'), 'ссылка «к содержимому» не появляется при фокусе');
+});
+
+console.log('7d. P0: названия разделов, черновик ввода и шапка при сбое рендера');
+await check('MODE_TITLES знает все разделы навигации', async () => {
+  const { modeTitle } = await import(path.join(ROOT, 'js/ui/error-screen.js'));
+  for (const mode of MODES) {
+    assert.notEqual(modeTitle(mode), 'Раздел', `нет названия для раздела «${mode}»`);
+  }
+});
+await check('черновик обычного текстового ответа сохраняется и восстанавливается', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  store.saveActiveSession('drill:typing', {
+    kind: 'drill', mode: 'typing', title: 'Ввод с клавиатуры', subtitle: '',
+    questions: [{ kind: 'type', prompt: 'Переведите: врач', answer: 'der Arzt' }],
+    idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: false,
+    backLabel: 'К режиму', timed: false, seconds: 60, timeLeft: 60,
+  });
+  go('typing');
+  click('#resumeBtn');
+  const input = view.querySelector('#answerInput');
+  assert.ok(input, 'нет поля ответа');
+  input.value = 'der Ar';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(store.getActiveSession('drill:typing').typedDraft, 'der Ar', 'черновик не записан в сессию');
+  go('cards');
+  go('typing');
+  click('#resumeBtn');
+  assert.equal(view.querySelector('#answerInput').value, 'der Ar', 'черновик не восстановлен после перехода');
+  store.resetAll();
+  go('home');
+});
+await check('шапка и активный пункт меню обновляются даже при падении рендера раздела', async () => {
+  const origError = console.error;
+  console.error = () => {};
+  let proto = Object.getPrototypeOf(view), desc = null;
+  while (proto && !desc) { desc = Object.getOwnPropertyDescriptor(proto, 'innerHTML'); proto = Object.getPrototypeOf(proto); }
+  assert.ok(desc?.set, 'не удалось найти сеттер innerHTML в linkedom');
+  let thrown = false;
+  Object.defineProperty(view, 'innerHTML', {
+    configurable: true,
+    get() { return desc.get.call(this); },
+    set(v) {
+      if (!thrown && location.hash === '#tenses') { thrown = true; throw new Error('boom'); }
+      desc.set.call(this, v);
+    },
+  });
+  try {
+    go('home');
+    go('tenses');
+    assert.ok(view.textContent.includes('не открылся'), 'экран ошибки не показан');
+    assert.equal(document.getElementById('topbarSection').textContent, 'Времена немецкого');
+    assert.ok(document.querySelector('[data-nav="tenses"]').classList.contains('active'), 'активный пункт не обновлён');
+  } finally {
+    delete view.innerHTML;
+    console.error = origError;
+    go('home');
+  }
+});
+
+await check('P0: словарь без дубля, селект сбрасывает позицию, чтение защищено от чужого id', () => {
+  const dict = fs.readFileSync(path.join(ROOT, 'js/modes/dictionary.js'), 'utf8');
+  assert.doesNotMatch(dict, /refreshKnownWords\?\.\(\);\s*\n\s*ctx\.refreshKnownWords/, 'дублирующий refreshKnownWords после удаления карточки');
+  const select = fs.readFileSync(path.join(ROOT, 'js/ui/select.js'), 'utf8');
+  assert.ok(select.includes("menu.style.left = ''") && select.includes("menu.style.right = ''"), 'селект не сбрасывает inline-позицию меню');
+  const reading = fs.readFileSync(path.join(ROOT, 'js/modes/reading.js'), 'utf8');
+  assert.ok(reading.includes('if (!t) { list(); return; }'), 'reading.open не проверяет существование текста');
+});
+await check('P0: README совпадает с навигацией, светлый манифест в кэше и сборке', () => {
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes('## Режимы (19 разделов)'), 'README: неверное число разделов');
+  assert.ok(readme.includes('**Времена немецкого**'), 'README: нет строки раздела «Времена»');
+  const night = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  const paper = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest-paper.webmanifest'), 'utf8'));
+  assert.equal(paper.theme_color, '#f4f2ec', 'светлый манифест: theme_color не совпадает с темой «Бумага»');
+  assert.equal(paper.background_color, '#f4f2ec', 'светлый манифест: background_color не совпадает с темой «Бумага»');
+  const paperRest = { ...paper }; const nightRest = { ...night };
+  delete paperRest.theme_color; delete paperRest.background_color;
+  delete nightRest.theme_color; delete nightRest.background_color;
+  assert.deepEqual(paperRest, nightRest, 'манифесты расходятся сильнее, чем в цветах темы');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes("'./manifest-paper.webmanifest'"), 'светлый манифест не precache-ится service worker-ом');
+  const build = fs.readFileSync(path.join(ROOT, 'scripts/build.mjs'), 'utf8');
+  assert.ok(build.includes('manifest-paper.webmanifest'), 'сборка не учитывает светлый манифест');
+  const app = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+  assert.ok(app.includes('manifest-paper.webmanifest'), 'applyTheme не переключает манифест под светлую тему');
+});
+
+console.log('7e. P1: продолжить занятие с дашборда, сессии диалогов и чтения');
+const goHash = (hash) => {
+  location.hash = hash;
+  window.dispatchEvent(new window.Event('hashchange'));
+};
+// Кнопки, которые уводят через ctx.go (присваивание location.hash): в браузере
+// hashchange прилетает сам, в linkedom-окружении — только вручную.
+const clickNav = (sel) => {
+  click(sel);
+  window.dispatchEvent(new window.Event('hashchange'));
+};
+const p1SaveQuizSession = (st, entry) => st.saveActiveSession('drill:quiz', {
+  kind: 'drill', mode: 'quiz', title: 'Квиз', subtitle: '',
+  questions: [{ kind: 'choice', prompt: 'Как будет «врач»?', answer: 'der Arzt', options: ['der Arzt', 'die Ärztin', 'das Krankenhaus'], entryId: entry.id }],
+  idx: 0, correct: 0, answered: 0, mistakes: [], locked: false, scheduleSrs: false,
+  backLabel: 'К режиму', timed: false, seconds: 60, timeLeft: 60,
+});
+await check('дашборд: блок продолжения только при сессиях, кнопка ведёт сразу в раунд', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  go('home');
+  assert.ok(!view.textContent.includes('Продолжить занятие'), 'блок есть без незавершённых тренировок');
+  p1SaveQuizSession(store, Object.values(BY_ID)[0]);
+  go('home');
+  assert.ok(view.textContent.includes('Продолжить занятие'), 'нет блока продолжения на дашборде');
+  assert.ok(view.textContent.includes('Задание 1 из 1'), 'нет подписи прогресса сессии');
+  assert.ok(view.querySelector('[data-resume="drill:quiz"]'), 'нет кнопки продолжения');
+  clickNav('[data-resume="drill:quiz"]');
+  assert.equal(location.hash, '#quiz/resume', 'дашборд не вёл в авто-продолжение');
+  assert.ok(view.querySelector('#qCard'), 'тренировка не открылась сразу с дашборда');
+  assert.ok(!view.querySelector('#resumeBtn'), 'открылся лаунчер вместо самой тренировки');
+  store.resetAll();
+  go('home');
+});
+await check('дашборд: «убрать» удаляет сессию из списка продолжения', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  store.resetAll();
+  p1SaveQuizSession(store, Object.values(BY_ID)[0]);
+  go('home');
+  click('[data-drop="drill:quiz"]');
+  assert.equal(store.getActiveSession('drill:quiz'), null, 'сессия не удалена кнопкой «убрать»');
+  assert.ok(!view.textContent.includes('Продолжить занятие'), 'блок остался после удаления сессии');
+  store.resetAll();
+  go('home');
+});
+await check('диалог: шаг и история сохраняются и восстанавливаются с дашборда', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { DIALOGUES } = await import(path.join(ROOT, 'js/data/dialogues.js'));
+  const dlg = DIALOGUES[0];
+  store.resetAll();
+  goHash(`#dialogues/${dlg.id}`);
+  assert.ok(view.textContent.includes('Ваш ход'), 'диалог не открылся по глубокой ссылке');
+  click('[data-ci="0"]');
+  click('#dlgNext');
+  const saved = store.getActiveSession('dialogue');
+  assert.ok(saved, 'сессия диалога не записана после ответа');
+  assert.equal(saved.entityId, dlg.id, 'сессия диалога привязана не к тому сценарию');
+  assert.equal(saved.answered, 1, 'счётчик ответов диалога не сохранён');
+  assert.ok(saved.stream.length >= 2, 'история реплик не сохранена');
+  const savedStreamLen = saved.stream.length;
+  go('home');
+  clickNav('[data-resume="dialogue"]');
+  assert.equal(location.hash, `#dialogues/${dlg.id}`, 'дашборд не вёл в диалог по ссылке');
+  assert.ok(view.textContent.includes('Ваш ход'), 'диалог не продолжился на ходу игрока');
+  assert.ok(view.querySelectorAll('.msg').length >= savedStreamLen, 'история реплик не восстановлена');
+  let guard = 0;
+  while (!view.querySelector('#dlgFinish') && guard++ < 40) {
+    if (view.querySelector('[data-ci="0"]')) click('[data-ci="0"]');
+    if (view.querySelector('#dlgNext')) click('#dlgNext');
+    else break;
+  }
+  assert.ok(view.querySelector('#dlgFinish'), 'восстановленный диалог не дошёл до финала');
+  click('#dlgFinish');
+  assert.equal(store.getActiveSession('dialogue'), null, 'сессия диалога не очищена после завершения');
+  assert.ok(store.isDone('doneDialogues', dlg.id), 'диалог не отмечен пройденным');
+  store.resetAll();
+  go('home');
+});
+await check('чтение: ссылка #reading/:id, сохранение вопроса и восстановление', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  const text = TEXTS.find((t) => t.questions.length >= 2) || TEXTS[0];
+  store.resetAll();
+  goHash(`#reading/${text.id}`);
+  assert.equal(location.hash, `#reading/${text.id}`, 'хэш ссылки на текст не сохранился');
+  assert.ok(view.textContent.includes(text.title), 'текст не открылся по глубокой ссылке');
+  const q0 = text.questions[0];
+  click(`[data-qo="${q0.correct}"]`);
+  const afterAnswer = store.getActiveSession('reading');
+  assert.ok(afterAnswer?.entityId === text.id && afterAnswer.qAnswered === true, 'ответ на вопрос чтения не записан в сессию');
+  click('#qNext');
+  assert.equal(store.getActiveSession('reading')?.qi, 1, 'номер вопроса чтения не продвинулся');
+  go('home');
+  clickNav('[data-resume="reading"]');
+  assert.ok(
+    view.textContent.includes(`Вопрос 2 из ${text.questions.length}`),
+    'чтение не продолжилось со второго вопроса',
+  );
+  goHash('#reading/zz99');
+  assert.ok(view.textContent.includes('Чтение с подсказкой'), 'несуществующий id текста не показал список');
+  goHash(`#reading/${text.id}`);
+  let guard = 0;
+  while (store.getActiveSession('reading') && guard++ < 40) {
+    const opt = view.querySelector('[data-qo="0"]');
+    if (opt && !opt.disabled) opt.dispatchEvent(new window.Event('click', { bubbles: true }));
+    const next = view.querySelector('#qNext');
+    assert.ok(next, 'нет кнопки перехода к следующему вопросу');
+    next.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  assert.equal(store.getActiveSession('reading'), null, 'сессия чтения не очищена после завершения');
+  assert.ok(store.isDone('doneTexts', text.id), 'текст не отмечен прочитанным');
+  store.resetAll();
+  go('home');
+});
+await check('авто-продолжение: #cards/resume открывает сессию, без сессии — обычный лаунчер', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { BY_ID } = await import(path.join(ROOT, 'js/data/index.js'));
+  const entries = Object.values(BY_ID).slice(0, 3);
+  store.resetAll();
+  goHash('#quiz/resume');
+  assert.ok(view.querySelector('#startBtn'), 'без сессии по #quiz/resume открылся не лаунчер');
+  assert.ok(!view.querySelector('#resumeBtn'), 'кнопка продолжения есть без сохранённой сессии');
+  store.saveActiveSession('cards', {
+    kind: 'cards', mode: 'cards', title: 'Повторение',
+    queue: entries.map((e) => e.id), i: 0, done: 0, sessionCorrect: 0, sessionMax: entries.length,
+    direction: 'ru_de', currentDirection: 'ru_de', flipped: false, flipNow: 0, flipSeed: 1, requeued: {},
+  });
+  goHash('#cards/resume');
+  assert.ok(view.querySelector('#flipBtn') || view.querySelector('[data-rate]'), 'сессия карточек не продолжилась автоматически');
+  assert.ok(!view.querySelector('#resumeBtn'), 'открылся стартовый экран карточек вместо сессии');
+  store.resetAll();
+  go('home');
+});
+
+console.log('7f. P2: сворачиваемые группы, панель разделов, крошки в топбаре, фильтры, focus trap');
+await check('группы бокового меню сворачиваются по клику и помнят состояние', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('home');
+  const btn = document.querySelector('[data-nav-group="Тренировки"]');
+  assert.ok(btn, 'нет кнопки-заголовка группы «Тренировки»');
+  assert.equal(btn.getAttribute('aria-expanded'), 'true', 'группа изначально не развёрнута');
+  click('[data-nav-group="Тренировки"]', document);
+  assert.ok(btn.closest('.nav-group').classList.contains('collapsed'), 'группа не свернулась по клику');
+  assert.equal(btn.getAttribute('aria-expanded'), 'false', 'aria-expanded не обновлён при сворачивании');
+  assert.ok(store.getSettings().navCollapsed.includes('Тренировки'), 'состояние свёрнутой группы не сохранено');
+  click('[data-nav-group="Тренировки"]', document);
+  assert.ok(!btn.closest('.nav-group').classList.contains('collapsed'), 'группа не развернулась обратно');
+  assert.deepEqual(store.getSettings().navCollapsed, [], 'список свёрнутых групп не очищен');
+  store.resetAll();
+  go('home');
+});
+await check('настройки: панель разделов перестраивается чекбоксами в пределах 3–7', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('settings');
+  // linkedom не отражает атрибут checked в свойство — синхронизируем один раз
+  document.querySelectorAll('[data-bottom-id]').forEach((b) => {
+    Object.defineProperty(b, 'checked', { value: b.hasAttribute('checked'), writable: true, configurable: true });
+  });
+  const box = (id) => document.querySelector(`[data-bottom-id="${id}"]`);
+  const setChecked = (id, val) => {
+    const b = box(id);
+    assert.ok(b, `нет чекбокса панели для ${id}`);
+    b.checked = val;
+    b.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  assert.ok(box('quiz')?.checked, 'квиз по умолчанию не отмечен на панели');
+  setChecked('quiz', false);
+  assert.ok(!document.querySelector('#bottomNav [data-nav="quiz"]'), 'квиз остался на панели после снятия отметки');
+  assert.ok(document.querySelector('#bottomNav [data-nav="__menu"]'), 'кнопка «Ещё» пропала с панели');
+  setChecked('dictionary', true);
+  assert.ok(document.querySelector('#bottomNav [data-nav="dictionary"]'), 'словарь не появился на панели');
+  setChecked('home', false);
+  setChecked('lessons', false);
+  assert.ok(box('lessons').checked, 'панель позволила остаться меньше чем с тремя кнопками');
+  for (const id of ['grammar', 'dialogues', 'shadow', 'reading']) setChecked(id, true);
+  setChecked('typing', true);
+  assert.ok(!box('typing').checked, 'панель позволила больше семи кнопок');
+  click('#resetBottomBtn');
+  assert.ok(box('quiz').checked, 'сброс панели не вернул квиз');
+  assert.ok(document.querySelector('#bottomNav [data-nav="quiz"]'), 'панель не перестроилась после сброса');
+  assert.equal(store.getSettings().bottomNav, null, 'после сброса bottomNav не вернулся к умолчанию');
+  store.resetAll();
+  go('home');
+});
+await check('крошки в топбаре: название элемента внутри, на списке — обычная строка', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  const { DIALOGUES } = await import(path.join(ROOT, 'js/data/dialogues.js'));
+  const { TEXTS } = await import(path.join(ROOT, 'js/data/texts.js'));
+  store.resetAll();
+  goHash(`#dialogues/${DIALOGUES[0].id}`);
+  assert.equal(document.getElementById('topbarSection').textContent, 'Диалоги');
+  assert.ok(
+    document.getElementById('topbarSub').textContent.includes(DIALOGUES[0].title),
+    'нет названия диалога второй строкой топбара',
+  );
+  goHash('#dialogues');
+  assert.equal(document.getElementById('topbarSub').textContent, 'Атлас врача · A0 → A2', 'подзаголовок не сбросился на списке диалогов');
+  goHash(`#reading/${TEXTS[0].id}`);
+  assert.ok(
+    document.getElementById('topbarSub').textContent.includes(TEXTS[0].title),
+    'нет названия текста второй строкой топбара',
+  );
+  go('home');
+  assert.equal(document.getElementById('topbarSub').textContent, 'Атлас врача · A0 → A2', 'подзаголовок не сбросился на обзоре');
+  store.resetAll();
+  go('home');
+});
+await check('фильтры: выбор сохраняется без строки поиска, сброс возвращает дефолты', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('quiz');
+  const trackSel = view.querySelector('[data-filter="track"]');
+  assert.ok(trackSel, 'нет селекта дорожки на лаунчере квиза');
+  setSelect('[data-filter="track"]', 'klinik');
+  const query = view.querySelector('[data-filter="query"]');
+  assert.ok(query, 'нет поля поиска на лаунчере квиза');
+  query.value = 'терапия';
+  query.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const raw = localStorage.getItem('deutsch_klinik_filters_v1');
+  assert.ok(raw, 'фильтры не записаны в localStorage');
+  const saved = JSON.parse(raw);
+  assert.equal(saved.quiz?.track, 'klinik', 'выбранная дорожка не сохранена');
+  assert.ok(!('query' in (saved.quiz || {})), 'строка поиска попала в сохранённые фильтры');
+  go('home');
+  go('quiz');
+  assert.equal(view.querySelector('[data-filter="track"]')?.value, 'klinik', 'фильтр не уцелел после ухода и возврата');
+  click('[data-filter-reset]');
+  const saved2 = JSON.parse(localStorage.getItem('deutsch_klinik_filters_v1'));
+  assert.equal(saved2.quiz?.track, 'all', 'сброс фильтров не записан в хранилище');
+  store.resetAll();
+  go('home');
+});
+await check('focus trap: открытое меню ловит Tab внутри и возвращает фокус по Esc', async () => {
+  const store = await import(path.join(ROOT, 'js/store.js'));
+  store.resetAll();
+  go('home');
+  const menuBtn = document.getElementById('menuBtn');
+  const sidebar = document.getElementById('sidebar');
+  // linkedom не ведёт фокус: патчим focus() и activeElement, как в тестах доступности выше
+  const proto = window.HTMLElement.prototype;
+  const origFocus = proto.focus;
+  let currentFocus = null;
+  proto.focus = function () { currentFocus = this; return origFocus?.call(this); };
+  const origActiveDesc = Object.getOwnPropertyDescriptor(document, 'activeElement');
+  Object.defineProperty(document, 'activeElement', { configurable: true, get: () => currentFocus });
+  try {
+    assert.ok(!sidebar.classList.contains('open'), 'меню открыто до клика');
+    menuBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+    assert.ok(sidebar.classList.contains('open'), 'меню не открылось по кнопке');
+    assert.ok(sidebar.contains(currentFocus), 'фокус не ушёл внутрь открытого меню');
+    const focusables = [...sidebar.querySelectorAll('button:not([disabled])')]
+      .filter((el) => !el.closest('.nav-group.collapsed'));
+    assert.ok(focusables.length > 2, 'в меню подозрительно мало фокусируемых элементов');
+    const last = focusables[focusables.length - 1];
+    last.focus();
+    assert.equal(currentFocus, last, 'не удалось сфокусировать последний элемент меню');
+    key('Tab');
+    assert.equal(currentFocus, focusables[0], 'Tab на последнем элементе не закольцевался на первый');
+    const shiftTab = new window.Event('keydown', { bubbles: true, cancelable: true });
+    Object.defineProperty(shiftTab, 'key', { value: 'Tab' });
+    Object.defineProperty(shiftTab, 'shiftKey', { value: true });
+    document.dispatchEvent(shiftTab);
+    assert.equal(currentFocus, last, 'Shift+Tab на первом элементе не закольцевался на последний');
+    key('Escape');
+    assert.ok(!sidebar.classList.contains('open'), 'Esc не закрыл меню');
+    assert.equal(currentFocus, menuBtn, 'фокус не вернулся на кнопку меню после Esc');
+  } finally {
+    proto.focus = origFocus;
+    if (origActiveDesc) Object.defineProperty(document, 'activeElement', origActiveDesc);
+    else delete document.activeElement;
+    store.resetAll();
+    go('home');
+  }
 });
 
 console.log('8. Статические файлы');

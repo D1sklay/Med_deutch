@@ -24,6 +24,7 @@ export function renderLessons(root, ctx) {
     root.onkeydown = null;
     // Возврат к списку убирает id из адреса: иначе F5 снова открывал урок.
     syncHash('lessons');
+    ctx.setSubLabel?.('');
     const done = getState().doneLessons;
     const pct = Math.round((done.length / LESSONS.length) * 100);
     const groups = ['A0', 'A1', 'A2'];
@@ -70,6 +71,7 @@ export function renderLessons(root, ctx) {
     const l = LESSONS.find((x) => x.id === id);
     if (!l) return list();
     syncHash('lessons', l.id);
+    ctx.setSubLabel?.(l.title);
     const entries = l.items.map((eid) => ctx.getEntry(eid)).filter(Boolean);
     const savedPractice = getActiveSession(practiceKeyOf(l));
     const savedControl = getActiveSession(controlKeyOf(l));

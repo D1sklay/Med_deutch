@@ -3,6 +3,7 @@ import { icon } from '../ui/icons.js';
 import { allVoicesForUI, ttsAvailable, germanVoices, getTTSStatus, stopSpeaking } from '../audio.js';
 import { esc } from '../ui/common.js';
 import { refreshSelectEl } from '../ui/select.js';
+import { NAV, NAV_IDS, DEFAULT_BOTTOM } from '../ui/nav-model.js';
 
 export function renderSettings(root, ctx) {
   root.onkeydown = null;
@@ -12,6 +13,8 @@ export function renderSettings(root, ctx) {
   const st = getState();
   const streak = getStreak(st.stats);
   const saveErr = getLastSaveError();
+  const savedBottom = (Array.isArray(s.bottomNav) ? s.bottomNav : []).filter((id) => NAV_IDS.has(id));
+  const bottomCurrent = savedBottom.length >= 3 ? savedBottom : DEFAULT_BOTTOM;
 
   const currentEngine = () => getSettings().ttsEngine || 'auto';
   const voiceNoticeHTML = () => {
@@ -91,6 +94,15 @@ export function renderSettings(root, ctx) {
       <div class="field" style="margin-top:10px">
         <label class="small muted" for="showHints"><input type="checkbox" id="showHints" ${s.showHints ? 'checked' : ''}> показывать первую букву по кнопке при вводе</label>
       </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2 class="card__title">${icon('grid')} Панель разделов</h2>
+      <p class="small muted">Кнопки внизу экрана на телефоне: выберите от 3 до 7 разделов. Кнопка «Ещё» в конце открывает полное меню и не отключается.</p>
+      <div class="bottom-pick" style="margin-top:12px">
+        ${NAV.flatMap((g) => g.items).map(([id, ico, label]) => `<label class="bottom-pick__item"><input type="checkbox" data-bottom-id="${id}"${bottomCurrent.includes(id) ? ' checked' : ''}><span class="ico">${icon(ico)}</span><span>${esc(label)}</span></label>`).join('')}
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn sm ghost" id="resetBottomBtn">Вернуть панель по умолчанию</button></div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
@@ -220,6 +232,31 @@ export function renderSettings(root, ctx) {
       ctx.toast(reg.waiting ? 'Найдена новая версия — перезагрузите страницу' : 'У вас актуальная версия');
     } catch (_) { ctx.toast('Не удалось проверить обновление'); }
   });
+  const notifyBottomChanged = () => {
+    try { window.dispatchEvent(new (window.CustomEvent || globalThis.CustomEvent)('dk:bottomnav-changed')); } catch (_) {}
+  };
+  root.querySelectorAll('[data-bottom-id]').forEach((cb) => cb.addEventListener('change', () => {
+    const checked = [...root.querySelectorAll('[data-bottom-id]')].filter((x) => x.checked).map((x) => x.dataset.bottomId);
+    if (cb.checked && checked.length > 7) {
+      cb.checked = false;
+      ctx.toast('На панели помещается не больше 7 кнопок');
+      return;
+    }
+    if (!cb.checked && checked.length < 3) {
+      cb.checked = true;
+      ctx.toast('На панели должно остаться минимум 3 кнопки');
+      return;
+    }
+    setSetting('bottomNav', checked);
+    notifyBottomChanged();
+  }));
+  root.querySelector('#resetBottomBtn')?.addEventListener('click', () => {
+    setSetting('bottomNav', null);
+    root.querySelectorAll('[data-bottom-id]').forEach((cb) => { cb.checked = DEFAULT_BOTTOM.includes(cb.dataset.bottomId); });
+    notifyBottomChanged();
+    ctx.toast('Панель разделов сброшена к обычной');
+  });
+
   root.querySelector('#resetBtn').addEventListener('click', () => {
     if (confirm('Удалить весь прогресс, ошибки и свои карточки? Это нельзя отменить.')) {
       resetAll();

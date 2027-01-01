@@ -160,7 +160,25 @@ a { color: var(--accent); text-decoration-color: var(--accent-line); text-underl
 .nav-group-title {
   font: 700 10px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .14em;
   color: var(--faint); padding: 8px 12px 6px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left;
+  border-radius: var(--r-full);
 }
+.nav-group-title:hover { color: var(--muted); background: var(--surface-2); }
+.nav-group-title .chev { display: inline-flex; transition: transform .16s; transform: rotate(90deg); }
+.nav-group-title .chev .icon { width: 14px; height: 14px; }
+.nav-group-title[aria-expanded="false"] .chev { transform: rotate(0deg); }
+.nav-group.collapsed .nav-group-items { display: none; }
+.bottom-pick {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 14px;
+}
+.bottom-pick__item {
+  display: flex; align-items: center; gap: 8px; font-size: 13.5px;
+  cursor: pointer; padding: 5px 6px; border-radius: var(--r-md);
+}
+.bottom-pick__item:hover { background: var(--surface-2); }
+.bottom-pick__item .ico { display: inline-flex; width: 20px; height: 20px; opacity: .85; }
+.bottom-pick__item .ico .icon { width: 19px; height: 19px; }
 .nav-item {
   position: relative; display: flex; align-items: center; gap: 10px;
   width: 100%; padding: 9px 11px; margin-bottom: 2px; border: 0; border-radius: var(--r-full);

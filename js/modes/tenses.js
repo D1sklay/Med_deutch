@@ -3,6 +3,7 @@ import { getActiveSession, setSetting } from '../store.js';
 import { esc } from '../ui/common.js';
 import { icon } from '../ui/icons.js';
 import { runDrill } from './drill.js';
+import { syncHash } from '../ui/deep-link.js';
 
 const SESSION_KEY = 'drill:tenses';
 const ROUND_SIZE = 16;
@@ -498,6 +499,11 @@ export function renderTensesLauncher(root, ctx) {
     }));
     root.querySelector('#startTensesBtn')?.addEventListener('click', () => start(false));
     root.querySelector('#resumeTensesBtn')?.addEventListener('click', () => start(true));
+    // Пришли по «Продолжить» с дашборда (#tenses/resume): сразу в раунд.
+    if (canResume && typeof location !== 'undefined' && location.hash.split('/')[1] === 'resume') {
+      syncHash('tenses');
+      root.querySelector('#resumeTensesBtn')?.click();
+    }
   };
 
   const start = (resume) => {
