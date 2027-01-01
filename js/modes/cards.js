@@ -273,6 +273,15 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
     if (!el) return;
     const SWIPE_MIN = 70;
     let drag = null;
+    let rafId = 0;
+    // Трансформацию применяем не чаще раза за кадр: pointermove может прилетать
+    // чаще обновления экрана, и запись стиля на каждое событие заставляет браузер
+    // на каждый чих перерисовывать карточку с тенью и градиентом — отсюда лаг.
+    const scheduleFrame = (cb) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : (cb(), 0));
+    const applyDrag = () => {
+      rafId = 0;
+      if (drag?.active) el.style.transform = `translate3d(${drag.dx}px, 0, 0) rotate(${drag.dx / 22}deg)`;
+    };
     el.addEventListener('pointerdown', (e) => {
       if (e.pointerType && e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
       if (e.target?.closest?.('[data-speak], [data-verb-forms], [data-fav]')) return;
@@ -285,20 +294,27 @@ function startSession(root, entries, ctx, { resume = false } = {}) {
       if (!drag.active && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
         drag.active = true;
         el.style.transition = 'none';
+        // Свой слой у карточки: сдвиг и поворот едут по композитору без перерисовки тени.
+        el.style.willChange = 'transform';
       }
       if (drag.active) {
         drag.dx = dx;
         // Синтетический клик после pointerup не должен переворачивать карточку.
         swallowUntil = Date.now() + 500;
-        el.style.transform = `translateX(${dx}px) rotate(${dx / 22}deg)`;
+        if (!rafId) rafId = scheduleFrame(applyDrag);
       }
     });
     const endDrag = (e, commit) => {
       if (!drag || e.pointerId !== drag.id) return;
       const { dx, active } = drag;
       drag = null;
+      if (rafId) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       el.style.transition = '';
       el.style.transform = '';
+      el.style.willChange = '';
       if (!commit || !active) return;
       swallowUntil = Date.now() + 500;
       if (Math.abs(dx) < SWIPE_MIN) return;

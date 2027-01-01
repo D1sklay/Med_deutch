@@ -3403,7 +3403,7 @@ await check('неверный артикль показывает подсказ
       click('#nextBtn');
       continue;
     }
-    const stem = (view.querySelector('.q-prompt')?.textContent || '').match(/Артикль:\s*(\S+)/)?.[1] || '';
+    const stem = (view.querySelector('.q-prompt')?.textContent || '').replace(/^.*?Артикль:\s*/, '').trim();
     click('[data-opt="der"]');
     const feedback = view.querySelector('#feedbackSlot .feedback');
     assert.ok(feedback, 'нет блока обратной связи');
